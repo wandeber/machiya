@@ -5,6 +5,13 @@ description: Find an existing project task and exchange the user's message with 
 
 # Converse With A Task
 
+Start each conversation in the task project's absolute directory or its assigned
+worktree. Pass that path as `repo_dir` for discovery and launch, and keep it on
+continuation so the correct project instructions and tools apply. Use the
+configured company and department IDs for room launches, including linked
+worktrees. Never substitute the control server's working directory.
+
+
 Resolve the existing conversation the user means, deliver the requested message,
 and obtain the relevant response. Keep the user's present conversation as the
 requester even when a separate coordinator participates. This skill owns task

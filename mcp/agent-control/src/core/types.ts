@@ -879,6 +879,7 @@ export interface AgentStatusSnapshot {
   message?: string;
   updatedAt?: string;
   data?: Record<string, unknown>;
+  codexQuotaFailure?: { thread: string; failure: import("../usage/codex-quota-policy.js").CodexQuotaFailure };
 }
 
 export interface ReadLatestOptions {

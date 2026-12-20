@@ -208,6 +208,7 @@ function dashboardSnapshot(runId: string): DashboardSnapshot {
       starting: 0,
       running: 0,
       waiting_for_input: 0,
+      waiting_for_quota: 0,
       completed: 0,
       failed: 0,
       blocked: 0,

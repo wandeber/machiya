@@ -18,6 +18,7 @@ export type { SceneMember } from "./office-motion";
 const statusColors: Record<SceneMember["state"], string> = {
   working: "#9fefb6",
   waiting: "#ffcb8a",
+  quota: "#9bd5f7",
   queued: "#ddbeff",
   completed: "#b3d8ff",
   failed: "#ffa9a3",

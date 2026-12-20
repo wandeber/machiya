@@ -1,5 +1,6 @@
 import { PermissionRequests, permissionOwnerMatches } from "./permission-requests.js";
 import { agentConversationThreadId } from "./agent-conversation-identity.js";
+import { isCodexQuotaNotice } from "../usage/codex-quota-policy.js";
 export function sessionObservationKey(agent) {
     return JSON.stringify([agent.work_generation, agent.work_revision, agent.backend_handle]);
 }
@@ -85,6 +86,8 @@ export class RunWakePolicy {
     }
     wakes(event, observer, owners) {
         const payload = event.payload;
+        if (event.type === "agent.status_changed" && isCodexQuotaNotice(payload.reason))
+            return true;
         const observerThreadId = agentConversationThreadId(observer);
         const sameThread = (id) => {
             const agent = id ? this.store.getAgent(id) : null;
@@ -154,6 +157,11 @@ export class RunWakePolicy {
       left join flow_step_instances s on s.step_instance_id = json_extract(e.payload_json, '$.step_instance_id')
       where e.run_id in (select value from json_each(?)) and ((e.type = 'flow.notification' and s.status = 'active' and json_extract(e.payload_json, '$.reason') = 'coordinator_gate')
         or (e.type = 'agent.status_changed' and json_extract(e.payload_json, '$.permission_state') = 'pending')
+        or (e.type = 'agent.status_changed' and json_extract(e.payload_json, '$.reason') in ('codex_quota_exhausted','codex_quota_paused','codex_quota_reset_updated')
+          and exists (select 1 from agents a where a.agent_id=e.agent_id and a.status='waiting_for_quota'
+            and a.unregistered_at is null and not exists (select 1 from events later join event_order lo using(event_id)
+              where later.agent_id=e.agent_id and later.type=e.type and lo.sequence>o.sequence
+              and json_extract(later.payload_json,'$.reason') in ('codex_quota_exhausted','codex_quota_paused','codex_quota_reset_updated'))))
         or e.type = 'question.requested') order by o.sequence`).all(JSON.stringify(this.runIds(runId)));
         for (const row of rows) {
             if (String(row.run_id) !== runId && !this.store.db.prepare("select 1 from run_observers where run_id = ? and thread_id = ?")

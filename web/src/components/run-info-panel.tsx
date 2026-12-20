@@ -18,7 +18,7 @@ export function RunInfoPanel({ naturalHeight = false,
 }) {
   const elapsed = run ? formatDuration(elapsedFrom(run.created_at, run.status === "active" ? null : run.updated_at)) : "0s";
   const running = snapshot.status_counts.running ?? 0;
-  const waiting = snapshot.status_counts.waiting_for_input ?? 0;
+  const waiting = (snapshot.status_counts.waiting_for_input ?? 0) + (snapshot.status_counts.waiting_for_quota ?? 0);
   const consumption = modelUsage(snapshot);
   const costs = snapshot.costs;
   const models = [...new Set([...consumption.rows.map(row => row.model), ...(costs?.models.map(row => row.model) ?? [])])].sort();

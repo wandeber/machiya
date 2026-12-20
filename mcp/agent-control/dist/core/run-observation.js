@@ -7,6 +7,7 @@ import { ObserverCursors } from "../storage/observer-cursors.js";
 import { ControllerError } from "./errors.js";
 import { resolveAdminKey, verifyAdminKey } from "./identity.js";
 import { EVENT_TYPES } from "./types.js";
+import { isCodexQuotaNotice } from "../usage/codex-quota-policy.js";
 // Match the complete subscription before applying the event batch limit. Owner subscriptions may be source-scoped.
 const MATCHING_OBSERVER_SUBSCRIPTION = `exists (
   select 1 from subscriptions s
@@ -15,7 +16,8 @@ const MATCHING_OBSERVER_SUBSCRIPTION = `exists (
       select 1 from observer_subscriptions os
       where os.subscription_id = s.subscription_id and os.observer_agent_id = s.subscriber_agent_id
     ))
-    and s.event_type = e.type
+    and (s.event_type = e.type or (s.event_type = 'agent.failed' and e.type = 'agent.status_changed'
+      and json_extract(e.payload_json, '$.reason') in ('codex_quota_exhausted','codex_quota_paused','codex_quota_resumed','codex_quota_reset_updated')))
     and (s.run_id is null or s.run_id = e.run_id)
     and (s.source_agent_id is null or s.source_agent_id = e.agent_id)
 )`;
@@ -374,8 +376,17 @@ function publicEvent(event, owners = [], notificationStatus) {
         : undefined;
     const phase = typeof event.payload.step_id === "string" ? event.payload.step_id : typeof event.payload.target_step_id === "string" ? event.payload.target_step_id : undefined;
     const flow = typeof event.payload.flow_instance_id === "string" ? event.payload.flow_instance_id : undefined;
+    const quotaNotice = isCodexQuotaNotice(event.payload.reason);
+    const summary = event.payload.reason === "codex_quota_exhausted" ? "Codex account limit reached; work is waiting for capacity."
+        : event.payload.reason === "codex_quota_paused" ? "Automatic Codex quota recovery is paused."
+            : event.payload.reason === "codex_quota_resumed" ? "Codex continued the original thread."
+                : event.payload.reason === "codex_quota_reset_updated" ? "Codex quota reset estimate changed."
+                    : `${event.type.replace(/[._]/g, " ")}${phase ? `: ${phase}` : ""}`;
     return { event_id: event.event_id, run_id: event.run_id, type: event.type, created_at: event.created_at, agent_id: event.agent_id,
         ...compactFlowEvent(event),
+        ...(quotaNotice ? {
+            status: event.payload.status, reason: event.payload.reason, estimated_reset_at: event.payload.estimated_reset_at
+        } : {}),
         ...(typeof event.payload.question_id === "string" ? { question_id: event.payload.question_id, question_title: event.payload.title } : {}),
         ...(typeof event.payload.permission_request_id === "string" ? { permission_request_id: event.payload.permission_request_id, permission_state: event.payload.permission_state } : {}),
         ...(event.payload.reason === "coordinator_gate" && event.payload.decision ? {
@@ -383,7 +394,7 @@ function publicEvent(event, owners = [], notificationStatus) {
                 .filter(([key]) => ["key", "artifact_key", "owner", "authority"].includes(key)))
         } : {}),
         ...(typeof event.payload.step_instance_id === "string" ? { step_instance_id: event.payload.step_instance_id } : {}),
-        summary: `${event.type.replace(/[._]/g, " ")}${phase ? `: ${phase}` : ""}`,
+        summary,
         ...(flow ? { flow_instance_id: flow } : {}), ...(phase ? { step_id: phase } : {}),
         ...(ownerAction ? { orchestrator_action: ownerAction } : {}), ...(notificationStatus ? { notification_status: notificationStatus } : {}) };
 }

@@ -5,6 +5,13 @@ description: Discover, configure, or invoke reusable Agent Control agents by nam
 
 # Configured Agents
 
+Start each conversation in the task project's absolute directory or its assigned
+worktree. Pass that path as `repo_dir` for discovery and launch, and keep it on
+continuation so the correct project instructions and tools apply. Use the
+configured company and department IDs for room launches, including linked
+worktrees. Never substitute the control server's working directory.
+
+
 Resolve saved agent identities through Agent Control. A saved definition contains
 instructions, an independent execution harness, model/provider/reasoning selection, and ordered capability
 settings. An execution is a separate worker created from that definition.

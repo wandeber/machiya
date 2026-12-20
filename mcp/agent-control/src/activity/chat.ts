@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { cliQueueState, queueCliMessage, resolveCliContinuity } from "../adapters/attached-cli-bridge.js";
 import { readCodexSession } from "../adapters/codex-session.js";
 import { defaultCodexControlSocket } from "../adapters/codex-socket.js";
@@ -258,7 +259,7 @@ export class ChatService {
 
   private checkRoom(directory: string, location: ChatLocation) {
     const company = this.offices.list().companies.find(c => c.id === location.companyId);
-    if (!company?.departments.some(d => d.id === location.departmentId) || realpathSync(directory) !== company.repo) {
+    if (!company?.departments.some(d => d.id === location.departmentId) || !isOfficeProject(directory, company.repo)) {
       throw invalid("The room or its project has changed. Reopen the door and try again.");
     }
   }
@@ -298,4 +299,20 @@ export class ChatService {
       return { ...result, projectId: projectKey(directory) };
     } };
   }
+}
+
+// Only an explicit room selection associates a linked checkout with the main
+// office. Keep the actual working directory for its own instructions and tools.
+export function isOfficeProject(directory: string, project: string) {
+  try {
+    const target = realpathSync(directory);
+    const main = realpathSync(project);
+    if (sameNativePath(target, main)) return true;
+    const env = { ...process.env };
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[key];
+    const linked = (cwd: string) => execFileSync("git", ["-C", cwd, "worktree", "list", "--porcelain", "-z"],
+      { env, encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).split("\0")
+      .filter(field => field.startsWith("worktree ")).map(field => field.slice(9));
+    return linked(main).some(path => sameNativePath(path, target)) && linked(target).some(path => sameNativePath(path, main));
+  } catch { return false; }
 }

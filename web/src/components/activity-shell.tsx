@@ -21,7 +21,7 @@ import { AgentCharacter, useAgentAppearances } from "./agent-character";
 import { ActivityBot } from "./activity-bot";
 
 const sourceIcons = { codex: Terminal, "codex-cli": SquareTerminal, pi: Pi, openchamber: Box, control: Layers3 };
-const stateIcons = { working: Activity, waiting: CirclePause, queued: Clock3, completed: Check, failed: CircleX, stopped: CircleStop, unknown: CircleDashed };
+const stateIcons = { working: Activity, waiting: CirclePause, quota: Clock3, queued: Clock3, completed: Check, failed: CircleX, stopped: CircleStop, unknown: CircleDashed };
 const sources = Object.keys(sourceNames) as ActivitySource[];
 
 async function readActivity<T>(path: string, signal: AbortSignal): Promise<T> {

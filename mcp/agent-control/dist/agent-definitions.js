@@ -1,3 +1,4 @@
+import { launchDirectory } from "./core/launch-context.js";
 import { agentConversationThreadId } from "./core/agent-conversation-identity.js";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -154,7 +155,7 @@ export class AgentDefinitionService {
             definitionId: parsed.definition_id,
             name: parsed.name
         });
-        const repoDir = resolve(parsed.repo_dir ?? process.cwd());
+        const repoDir = launchDirectory(this.controller, parsed);
         const inventory = await loadAgentDefinitionInventory(repoDir, true);
         const configuredAgent = compileAgentConfiguration(selected.definition, selected.revision, inventory, repoDir);
         const baseAuth = deps.authOptions({ allowStoredAdminKey: true });

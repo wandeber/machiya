@@ -31,6 +31,26 @@ for one CLI worker. An optional `profile` selects a TOML configuration inside
 that home. Account-bound workers verify the signed-in user and workspace
 before launch and continuation. See [Codex account setup](desktop/README.md#codex-account-limits).
 
+Opt in for each account under **Usage → Account limits → Codex quota recovery**
+on macOS, or with `agentctl usage quota-recovery enable <account>` on macOS and Linux.
+Launch a managed worker with that account selected. A confirmed account limit
+keeps the run pending, and `run_wait`
+delivers a quota notice with the estimated reset when Codex supplies one.
+Keep Agent Control running to check for restored capacity, or use **Check now**
+(`agentctl usage quota-recovery check`).
+The same thread resumes when a fresh reading confirms capacity. The account
+can separately opt in to spending existing credits; Agent Control does not
+buy or redeem them. Disabling recovery pauses existing waits. Hitting a
+context-window or session budget limit does not start a quota wait. Enable **Include future limits** (CLI `--external`) separately for local
+Desktop, external and attached CLI threads. Only subsequent failures with
+verified ownership, original model, permissions and exclusive control qualify.
+Missing or uncertain ordinary-use decisions keep recovery on hold. Flows, Pi
+and OpenChamber remain outside automatic recovery.
+
+Pass the absolute task project or worktree as `repo_dir` when launching a
+worker, flow or configured agent. An existing run keeps its directory. Explicit
+room selections accept linked Git worktrees and preserve their working folder.
+
 The managed CLI backend requires a local Codex installation. Named profiles
 use persistent `$CODEX_HOME/<profile>.config.toml` files. It uses detached supervision,
 private durable JSONL/state files, exact-session continuation and the same

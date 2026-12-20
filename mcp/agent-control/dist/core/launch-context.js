@@ -1,8 +1,26 @@
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { ControllerError } from "./errors.js";
 import { verifyAdminKey } from "./identity.js";
 import { currentCodexThreadId } from "./caller-context.js";
 import { agentConversationThreadId } from "./agent-conversation-identity.js";
 import { readCodexSession } from "../adapters/codex-session.js";
+/** Shared MCP servers can be running in an unrelated repository. Only the
+ * authenticated launcher, the run, or an explicit project supplies a cwd. */
+export function launchDirectory(controller, input) {
+    const agentToken = typeof input.agent_token === "string" ? input.agent_token : undefined;
+    const run = typeof input.run_id === "string" ? controller.getRun(input.run_id, { agentToken }) : undefined;
+    const thread = currentCodexThreadId();
+    const directory = input.repo_dir ?? run?.repo_dir ?? (agentToken ? controller.requireAgentToken(agentToken).repo_dir :
+        thread ? readCodexSession(thread)?.cwd : undefined);
+    if (typeof directory !== "string" || !isAbsolute(directory) || !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new ControllerError("Supply the existing absolute repo_dir of the task project or worktree.", "validation");
+    }
+    if (run?.repo_dir && realpathSync(run.repo_dir) !== realpathSync(directory)) {
+        throw new ControllerError("The launch directory must match the existing run. Start a new run for another worktree.", "validation");
+    }
+    return realpathSync(directory);
+}
 /** Bootstrap local launches without exposing a coordinator token in task text. */
 export function prepareLaunchOwner(controller, input) {
     if (input.agentToken) {

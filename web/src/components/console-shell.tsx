@@ -486,7 +486,7 @@ function resolveFlowSelectionAgentId(
 
 function agentSelectionWeight(status: string): number {
   if (status === "running") return 6;
-  if (status === "waiting_for_input") return 5;
+  if (status === "waiting_for_input" || status === "waiting_for_quota") return 5;
   if (status === "starting") return 4;
   if (status === "queued") return 3;
   if (status === "planned") return 2;

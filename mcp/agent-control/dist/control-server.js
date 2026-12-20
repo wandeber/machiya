@@ -15,6 +15,8 @@ import { ControllerError, errorToPayload } from "./core/errors.js";
 import { resolveAdminKey } from "./core/identity.js";
 import { ActivityMonitor } from "./activity/monitor.js";
 import { codexAccountChoices } from "./usage/codex-cli-profiles.js";
+import { verifyCodexAccount } from "./adapters/codex-account.js";
+import { resolveQuotaAlias, codexQuotaAccountPolicy, disableCodexQuotaPolicy, setCodexQuotaPolicy } from "./usage/codex-quota-policy.js";
 import { ChatService } from "./activity/chat.js";
 import { compatibleAudio, DictationEngine, localDictationModel } from "./activity/dictation.js";
 import { OFFICE_CONSOLE_POLL, OfficeConsoleBroker, officeConsolePollSchema } from "./office-console-broker.js";
@@ -94,6 +96,7 @@ export async function startControlServer(options) {
         const activityRoute = request.url?.startsWith("/api/control/activity") === true;
         const chatRoute = request.url?.startsWith("/api/control/chat/") === true;
         const usageRoute = request.url?.startsWith("/api/control/usage") === true;
+        const quotaRecoveryRoute = request.url?.startsWith("/api/control/usage/codex-recovery") === true;
         if (options.desktop || approvalRoute || catalogRoute || activityRoute || chatRoute || usageRoute) {
             if (!uiOrigin || !isConsoleRequest(request)) {
                 if (options.desktop) {
@@ -106,7 +109,7 @@ export async function startControlServer(options) {
             response.setHeader("Access-Control-Allow-Origin", uiOrigin);
             response.setHeader("Vary", "Origin");
             response.setHeader("Access-Control-Allow-Headers", questionRoute ? "Content-Type, X-Agent-Control-Permission, Range" : "Content-Type, X-Agent-Control-Permission");
-            response.setHeader("Access-Control-Allow-Methods", chatRoute || questionRoute ? "GET, POST, OPTIONS" : activityRoute || usageRoute ? "GET, OPTIONS" : catalogRoute || options.desktop ? "GET, POST, DELETE, OPTIONS" : "POST, OPTIONS");
+            response.setHeader("Access-Control-Allow-Methods", chatRoute || questionRoute || (quotaRecoveryRoute && recovery) ? "GET, POST, OPTIONS" : activityRoute || usageRoute ? "GET, OPTIONS" : catalogRoute || options.desktop ? "GET, POST, DELETE, OPTIONS" : "POST, OPTIONS");
         }
         else
             setCorsHeaders(response);
@@ -190,7 +193,36 @@ export async function startControlServer(options) {
             }
             if (usageRoute) {
                 response.setHeader("Cache-Control", "no-store");
-                if (request.method !== "GET")
+                if (url.pathname === "/api/control/usage/codex-recovery" && request.method === "GET") {
+                    const accounts = recovery && process.platform !== "win32" ? await codexAccountChoices() : [];
+                    sendJson(response, 200, await Promise.all(accounts.map(async (account) => {
+                        await resolveQuotaAlias(store.db, account.id);
+                        return { ...account, ...codexQuotaAccountPolicy(store.db, account.id) };
+                    })));
+                }
+                else if (quotaRecoveryRoute && recovery && process.platform !== "win32" && request.method === "POST") {
+                    if (url.pathname === "/api/control/usage/codex-recovery/check") {
+                        await recovery.check();
+                        sendJson(response, 200, { checked: true });
+                    }
+                    else if (url.pathname === "/api/control/usage/codex-recovery") {
+                        const { accountId, enabled, allowCredits, external = false } = await readJson(request, 2048);
+                        if (typeof accountId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(accountId) ||
+                            typeof enabled !== "boolean" || typeof allowCredits !== "boolean" || typeof external !== "boolean") {
+                            throw new ControllerError("Choose a Codex account and its quota recovery preferences.", "validation");
+                        }
+                        if (enabled)
+                            setCodexQuotaPolicy(store.db, await verifyCodexAccount(accountId), true, allowCredits, external);
+                        else {
+                            await resolveQuotaAlias(store.db, accountId);
+                            disableCodexQuotaPolicy(store.db, accountId);
+                        }
+                        sendJson(response, 200, codexQuotaAccountPolicy(store.db, accountId));
+                    }
+                    else
+                        sendJson(response, 404, { error: "Unknown quota recovery operation." });
+                }
+                else if (request.method !== "GET")
                     sendJson(response, 405, { error: "Usage is read-only." });
                 else if (url.pathname === "/api/control/usage")
                     sendJson(response, 200, await usage.read(url.searchParams));

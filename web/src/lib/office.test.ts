@@ -65,3 +65,10 @@ it("drops stale light and input indicators when the office disconnects", () => {
     status: "unknown", working: 0, waiting: false,
   });
 });
+
+it("keeps a quota wait visible without asking for input", () => {
+  const floor = commonOffice([{ ...session, state: "quota" }], 999_999);
+  expect(floor.present).toHaveLength(1);
+  expect(departmentSignal(floor.projects[0].states)).toMatchObject({ waiting: false, caption: "Waiting for quota" });
+  expect(departmentSignal(["quota", "waiting"]).waiting).toBe(true);
+});

@@ -76,6 +76,7 @@ export function officePose(status?: Seat["status"]): ActivityState | "idle" {
     case "planned": case "queued": return "queued";
     case "starting": case "running": return "working";
     case "blocked": case "waiting_for_input": return "waiting";
+    case "waiting_for_quota": return "quota";
     case "unknown": case "stopping": return "unknown";
     case "failed": case "stopped": case "completed": return status;
     default: return "idle";
@@ -100,6 +101,7 @@ export function departmentSignal(
   const working = states.filter(state => state === "working").length;
   const waiting = states.includes("waiting");
   if (waiting) return { status: "waiting", caption: working ? working + " working · Waiting" : "Waiting for input", working, waiting };
+  if (states.includes("quota")) return { status: "quota", caption: "Waiting for quota", working, waiting };
   if (working) return { status: "working", caption: working + " working", working, waiting };
   if (states.includes("queued")) return { status: "queued", caption: "Queued", working, waiting };
   if (job === "failed" || job === "interrupted" || states.includes("failed")) {

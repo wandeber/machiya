@@ -1,3 +1,5 @@
+import { externalQuotaSince, codexQuotaPolicy } from "../usage/codex-quota-policy.js";
+import { verifyQuotaBeforeDispatch } from "../usage/codex-capacity.js";
 import Database from "../storage/database.js";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
@@ -163,19 +165,28 @@ catch {
 } };
 function withDispatchFence(entry, action) {
     const fence = entry.dispatch_fence;
-    if (!fence)
+    const policy = entry.continuity.quota_policy;
+    const database = fence?.database ?? policy?.database;
+    if (!database)
         return action();
     // Hold the controller's write reservation through spawn. A cancellation
     // committed before dispatch wins even if the sending MCP process has died.
-    if (!existsSync(fence.database))
+    if (!existsSync(database))
         return undefined;
-    const db = takeLock(fence.database);
+    const db = takeLock(database);
     if (!db)
         throw new ControllerError("Controller cancellation is being reconciled; dispatch will retry.", "backend_unavailable");
     try {
+        if (policy) {
+            const owner = entry.continuity.codex_account?.owner;
+            if (!owner || externalQuotaSince(db, owner) !== policy.since || codexQuotaPolicy(db, owner)?.revision !== policy.revision)
+                return;
+        }
+        if (!fence)
+            return action();
         const allowed = db.prepare(`select json_extract(a.backend_handle_json, '$.manual_stop_at') as paused from agents a join runs r on r.run_id = a.run_id
       where a.agent_id = ? and a.run_id = ? and a.unregistered_at is null
-      and a.status not in ('stopping', 'stopped') and r.status not in ('stopping', 'stopped')`).get(fence.agent_id, fence.run_id);
+      and a.status not in ('stopping', 'stopped') and r.status not in ('stopping', 'stopped','paused','cancelled')`).get(fence.agent_id, fence.run_id);
         if (!allowed)
             return;
         if (entry.continuity.quota_turn) {
@@ -238,7 +249,9 @@ export async function superviseAttachedCli(threadId) {
                 continue;
             }
             if (account) {
-                const verified = await verifyCodexAccount(account.id, account).catch(() => undefined);
+                const verified = value.continuity.quota_policy
+                    ? session.quotaFailure && await verifyQuotaBeforeDispatch(account, session.quotaFailure, value.continuity.quota_policy.allowCredits) && account
+                    : await verifyCodexAccount(account.id, account).catch(() => undefined);
                 const latest = readCodexSession(threadId, account.home);
                 if (!verified || !isCliSession(latest, verified) || latest?.cwd !== value.continuity.cwd || latest.model !== value.continuity.model ||
                     latest.path !== session.path || latest.lastIndex !== session.lastIndex || hasRolloutWriter(latest.path) ||

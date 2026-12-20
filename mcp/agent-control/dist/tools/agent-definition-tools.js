@@ -95,7 +95,7 @@ export const AGENT_DEFINITION_TOOL_DEFINITIONS = [
                 prompt: string("Task prompt; choose this or prompt_file."),
                 prompt_file: string("Canonical prompt file; choose this or prompt."),
                 title: string("Optional execution title."),
-                repo_dir: string("Project directory."),
+                repo_dir: string("Absolute task project or worktree directory. Keep it across continuations."),
                 run_id: string("Optional existing run."),
                 phase: string("Execution phase."),
                 role: string("Worker role."),

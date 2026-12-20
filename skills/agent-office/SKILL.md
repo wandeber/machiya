@@ -5,6 +5,13 @@ description: Use the local Agent Control Office from a Codex thread. Applies to 
 
 # Agent Office
 
+Start each conversation in the task project's absolute directory or its assigned
+worktree. Pass that path as `repo_dir` for discovery and launch, and keep it on
+continuation so the correct project instructions and tools apply. Use the
+configured company and department IDs for room launches, including linked
+worktrees. Never substitute the control server's working directory.
+
+
 Run `node` with the absolute path to this skill's [scripts/office.mjs](scripts/office.mjs), followed by a command from `--help`. The script discovers the loopback API from the bundled Agent Control console. It uses the installation's existing local runtime. It does not need a console URL, login token, or plugin settings change.
 
 ## Send a request to the user's inbox

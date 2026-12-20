@@ -341,7 +341,7 @@ export function AgentGraph({
               const status = (node.data as AgentNodeData).agent.status;
               if (status === "planned") return "#a78bfa";
               if (status === "running") return "#14b8a6";
-              if (status === "waiting_for_input") return "#f59e0b";
+              if (status === "waiting_for_input" || status === "waiting_for_quota") return "#f59e0b";
               if (status === "completed") return "#84cc16";
               if (status === "failed" || status === "blocked") return "#fb6b5f";
               return "#94a3b8";
@@ -495,5 +495,6 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function isFollowFocusAgentStatus(status: string): boolean {
-  return status === "starting" || status === "running" || status === "waiting_for_input" || status === "blocked" || status === "failed";
+  return status === "starting" || status === "running" || status === "waiting_for_input" ||
+    status === "waiting_for_quota" || status === "blocked" || status === "failed";
 }

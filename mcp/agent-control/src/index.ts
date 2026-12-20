@@ -3,6 +3,7 @@ import { createController } from "./core/factory.js";
 import { createMcpSession } from "./mcp-server.js";
 import { startSharedMcpService } from "./mcp-service.js";
 import { readServiceConfig } from "./service-config.js";
+import { CodexQuotaRecovery } from "./usage/codex-recovery.js";
 
 const shared = process.argv.includes("--http");
 // A service must never inherit the conversation that installed it.
@@ -16,8 +17,10 @@ if (shared) {
 } else {
   // Explicit CLI/debug compatibility; the installed plugin uses shared HTTP.
   const { controller, store } = createController(undefined, { interactiveOnly: process.argv.includes("--interactive-only") });
+  const recovery = new CodexQuotaRecovery(store, controller);
+  recovery.start();
   const session = createMcpSession(controller, store);
-  closeTransport = async () => { await session.close(); await controller.dispose(); store.close(); };
+  closeTransport = async () => { await session.close(); await recovery.close(); await controller.dispose(); store.close(); };
   session.server.onclose = () => { void shutdown(); };
   process.stdin.once("end", () => { void shutdown(); });
   process.stdin.once("close", () => { void shutdown(); });

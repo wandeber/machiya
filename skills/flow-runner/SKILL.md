@@ -5,6 +5,13 @@ description: Execute or resume an authorized Agent Control flow, or inspect and 
 
 # Flow Runner
 
+Start each conversation in the task project's absolute directory or its assigned
+worktree. Pass that path as `repo_dir` for discovery and launch, and keep it on
+continuation so the correct project instructions and tools apply. Use the
+configured company and department IDs for room launches, including linked
+worktrees. Never substitute the control server's working directory.
+
+
 Use this skill to run a declared workflow from a flow config. The flow config is
 the source of truth for steps, roles, artifacts, structured reports, and
 transitions. The coordinator applies the config; it does not invent hidden

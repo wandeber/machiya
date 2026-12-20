@@ -1,5 +1,5 @@
 export type ActivitySource = "codex" | "codex-cli" | "pi" | "openchamber" | "control";
-export type ActivityState = "working" | "waiting" | "queued" | "completed" | "stopped" | "failed" | "unknown";
+export type ActivityState = "working" | "quota" | "waiting" | "queued" | "completed" | "stopped" | "failed" | "unknown";
 export type SourceSignal = "connected" | "local" | "unavailable";
 
 export interface ActivityTask {
@@ -34,6 +34,8 @@ export interface ActivityItem {
   model?: string;
   provider?: string;
   state: ActivityState;
+  quotaResetAt?: number;
+  quotaPaused?: boolean;
   goalActive?: boolean;
   voiceActive?: boolean;
   tasks?: ActivityTask[];

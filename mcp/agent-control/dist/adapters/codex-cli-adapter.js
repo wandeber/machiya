@@ -1,3 +1,4 @@
+import { codexQuotaWait } from "../usage/codex-quota-policy.js";
 import { requireCodexExecutable } from "../core/executables.js";
 import { executionHarness } from "../core/harnesses.js";
 import { toolActivity } from "../core/tool-activity.js";
@@ -188,7 +189,7 @@ export class CodexCliAdapter {
             throw unsupported("A persisted Codex profile file is required for managed CLI continuity.");
         return createHash("sha256").update(readFileSync(path)).digest("hex");
     }
-    async launch(data, prompt, initial, agentToken, attachments = [], flowStart = false, quotaTurn) {
+    async launch(data, prompt, initial, agentToken, attachments = [], flowStart = false, recovery) {
         if (data.profile && this.profileHash(data.profile, data.codex_account?.home) !== data.profile_hash)
             throw unsupported("Codex profile changed since launch; review its model/provider before continuing.");
         const args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", data.sandbox, "-c", 'approval_policy="never"'];
@@ -222,7 +223,9 @@ export class CodexCliAdapter {
             writeFileSync(join(data.dir, "credential"), agentToken, { mode: 0o600 });
         if (!initial && data.codex_account)
             await verifyCodexAccount(data.codex_account.id, data.codex_account);
-        const job = { codex_account: data.codex_account, quota_turn: quotaTurn, executable: data.executable ?? process.env.AGENT_CONTROL_CODEX_CLI_BIN ?? "codex", args, cwd: data.cwd, prompt,
+        const job = { codex_account: data.codex_account, executable: data.executable ?? process.env.AGENT_CONTROL_CODEX_CLI_BIN ?? "codex", args, cwd: data.cwd, prompt,
+            ...(recovery ? { quota_turn: recovery.turn, quota_fence: recovery.fence,
+                idempotency_key: JSON.stringify(["quota", recovery.turn, recovery.fence.generation]) } : {}),
             ...(flowStart ? { idempotency_key: JSON.stringify([data.flow_instance_id, data.step_instance_id]) } : {}),
             ...(profilePath ? { profile_path: profilePath, profile_hash: data.profile_hash } : {}),
             ...(data.access_agent_id && data.access_db_path ? { interactive: { agent_id: data.access_agent_id, db_path: data.access_db_path,
@@ -261,7 +264,7 @@ export class CodexCliAdapter {
         this.state(data); // Reject a stale active supervisor before accepting more work.
         const recovery = message.metadata?.quota_recovery;
         const job = recovery ? { ...data, codex_account: recovery.account, model: recovery.model, reasoning_effort: recovery.effort } : data;
-        const messageId = await this.launch(job, message.message, false, undefined, [], false, recovery?.turn);
+        const messageId = await this.launch(job, message.message, false, undefined, [], false, recovery);
         return { delivered: false, queued: true, message_id: messageId, orchestrator_action: null };
     }
     state(data) {
@@ -282,8 +285,18 @@ export class CodexCliAdapter {
                 db.close();
             }
         }
-        return { status: permissionId ? "waiting_for_input" : state.status, updatedAt: state.updated_at,
-            data: { thread_id: state.thread_id, exit_code: state.exit_code, ...(state.error ? { error: state.error, reason: state.error.reason } : {}), ...(permissionId ? { permission_request_id: permissionId, reason: "backend_permission_request" } : {}) } };
+        const account = data.codex_account;
+        const wait = codexQuotaWait(handle.data);
+        const checkingDispatch = state.status === "running" && wait?.thread === state.thread_id && !state.runtime_turn_id;
+        const session = process.platform !== "win32" && account && !data.flow_instance_id && data.model_provider === "openai" &&
+            (state.status === "failed" || checkingDispatch) && state.thread_id ? readCodexSession(state.thread_id, account.home) : null;
+        const failure = session?.owner === account?.owner && session?.modelProvider === "openai" &&
+            session.cwd === data.cwd && session.status === "failed" ? session.quotaFailure : undefined;
+        const status = checkingDispatch && (!session?.turnId || session.turnId === wait?.failure.turn) ? "queued" : state.status;
+        return { status: permissionId ? "waiting_for_input" : status, updatedAt: state.updated_at,
+            ...(failure && state.thread_id ? { codexQuotaFailure: { thread: state.thread_id, failure } } : {}),
+            data: { thread_id: state.thread_id, exit_code: state.exit_code, quota_intervention: state.quota_intervention,
+                ...(state.error ? { error: state.error, reason: state.error.reason } : {}), ...(permissionId ? { permission_request_id: permissionId, reason: "backend_permission_request" } : {}) } };
     }
     readUsage(handle) {
         const data = handle.data;

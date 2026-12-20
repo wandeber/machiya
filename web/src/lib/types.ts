@@ -4,6 +4,7 @@ export type AgentStatus =
   | "starting"
   | "running"
   | "waiting_for_input"
+  | "waiting_for_quota"
   | "completed"
   | "failed"
   | "blocked"

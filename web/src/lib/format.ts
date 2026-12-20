@@ -44,6 +44,14 @@ export const STATUS_STYLE: Record<
     border: "border-amber-200",
     glow: "shadow-amber-200/70"
   },
+  waiting_for_quota: {
+    label: "Waiting for quota",
+    dot: "bg-signal-amber",
+    text: "text-amber-700",
+    bg: "bg-amber-50",
+    border: "border-amber-200",
+    glow: "shadow-amber-200/70"
+  },
   completed: {
     label: "Completed",
     dot: "bg-signal-lime",

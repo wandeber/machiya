@@ -1,4 +1,4 @@
-import type { QuotaContinuation } from "../usage/codex-recovery.js";
+import type { CodexQuotaFailure } from "../usage/codex-quota-policy.js";
 import { toolActivity } from "../core/tool-activity.js";
 import { cancelQueuedCliMessages, cliQueueState, ensureCliBridge, queueCliMessage, type CliContinuity, type DispatchFence } from "./attached-cli-bridge.js";
 import { discoverCliWriter, hasRolloutWriter, interruptCliWriter } from "./cli-writer.js";
@@ -17,7 +17,7 @@ interface Session {
   threadSource?: string;
   turnId?: string;
   turnStartedAt?: number;
-  quotaFailure?: { turn: string; at: number; bucket: string; exhaustedWindows: string[] };
+  quotaFailure?: CodexQuotaFailure;
   id: string; path: string; source?: string; originator?: string; cwd?: string; model: string | null; modelProvider?: string; effort?: string; approvalPolicy?: string; sandboxPolicy?: Record<string, unknown>; status: AgentStatus; updatedAt: string;
   messages: AgentMessage[]; usage: AgentUsageObservation | null; usageSamples: AgentUsageObservation[];
   events: Array<{ index: number; type: "agent.started" | "agent.failed" | "agent.completed" | "agent.stopped" | "agent.message"; turn_id?: string; text?: string }>;
@@ -129,8 +129,8 @@ export function readCodexSession(threadId: string, home = serviceCodexHome()): S
     const stat = statSync(path), signature = `${resolve(path)}:${stat.size}:${stat.mtimeMs}`;
     if (cache.get(key)?.signature === signature) return cache.get(key)!.session;
     const session: Session = { id: threadId, path, model: null, status: "unknown", updatedAt: stat.mtime.toISOString(), messages: [], usage: null, usageSamples: [], events: [], lastIndex: -1 };
-    let matched = false, bucket = "codex";
-    const exhausted = new Set<string>();
+    let matched = false, bucket = "codex", quotaPlan: string | undefined;
+    const exhausted = new Map<string, number | undefined>();
     for (const [index, line] of readFileSync(path, "utf8").split("\n").entries()) {
       let row; try { row = JSON.parse(line); } catch { continue; }
       const p = row.payload;
@@ -145,14 +145,18 @@ export function readCodexSession(threadId: string, home = serviceCodexHome()): S
         if (p.thread_id && p.thread_id !== threadId) continue;
         if (p.type === "task_started") {
           session.status = "running"; session.turnId = p.turn_id; session.turnStartedAt = Date.parse(row.timestamp); session.quotaFailure = undefined;
-          exhausted.clear(); bucket = "codex";
+          exhausted.clear(); bucket = "codex"; quotaPlan = undefined;
         }
         if (p.type === "token_count" && p.rate_limits) {
           const limit = p.rate_limits;
-          const id = limit.limit_id ?? "codex";
+          const id = typeof limit.limit_id === "string" && /^[\w-]{1,80}$/.test(limit.limit_id) ? limit.limit_id : "codex";
+          if (typeof limit.plan_type === "string" && /^[a-z0-9_]{1,32}$/.test(limit.plan_type)) quotaPlan = limit.plan_type;
           if (limit.rate_limit_reached_type) bucket = id;
           for (const window of ["primary", "secondary"]) {
-            if (limit[window]?.used_percent >= 100) exhausted.add(id + "/" + window);
+            if (typeof limit[window]?.used_percent === "number" && limit[window].used_percent >= 100) {
+              const time = limit[window]?.resets_at;
+              exhausted.set(id + "/" + window, Number.isSafeInteger(time) && time > 0 && time <= 8_640_000_000_000 ? time * 1000 : undefined);
+            }
           }
         }
         if (p.type === "task_complete" || p.type === "turn_aborted") {
@@ -161,7 +165,12 @@ export function readCodexSession(threadId: string, home = serviceCodexHome()): S
           const reason = p.error?.codex_error_info ?? p.error?.codexErrorInfo;
           if (session.status === "failed" && typeof p.turn_id === "string" && p.turn_id === session.turnId &&
               (reason === "usage_limit_exceeded" || reason === "usageLimitExceeded")) {
-            session.quotaFailure = { turn: p.turn_id, at: Date.parse(row.timestamp), bucket, exhaustedWindows: [...exhausted] };
+            const resets = [...exhausted.values()];
+            const resetsAt = resets.length && resets.every((time): time is number => time !== undefined) ? Math.max(...resets) : undefined;
+            const at = Date.parse(row.timestamp);
+            if (Number.isFinite(at)) session.quotaFailure = {
+              turn: p.turn_id, at, bucket, exhaustedWindows: [...exhausted.keys()], resetsAt, plan: quotaPlan
+            };
           }
         }
         const eventType = p.type === "task_started" ? "agent.started" : p.type === "task_complete"
@@ -281,9 +290,8 @@ export class CodexSessionAdapter implements AgentAdapter {
   async sendMessageWithReceipt(handle: AgentHandle, message: AgentMessageInput) {
     const account = boundAccount(handle.data);
     if (handle.data.cli_continuity && !handle.data.prefer_app_server && isCliSession(readCodexSession(String(handle.data.thread_id), account?.home), account)) {
-      const recovery = message.metadata?.quota_recovery as QuotaContinuation | undefined;
       const continuity = handle.data.cli_continuity as CliContinuity;
-      const id = queueCliMessage(recovery ? { ...continuity, codex_account: recovery.account, quota_turn: recovery.turn } : continuity, message.message, message.metadata?.dispatch_fence as DispatchFence | undefined);
+      const id = queueCliMessage(continuity, message.message, message.metadata?.dispatch_fence as DispatchFence | undefined);
       return { delivered: false as const, queued: true, message_id: id, orchestrator_action: null };
     }
     if (account) throw new ControllerError("Reattach to the owning CLI account before sending.", "backend_unavailable");

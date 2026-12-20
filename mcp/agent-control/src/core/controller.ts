@@ -1,5 +1,6 @@
 import type { QuotaContinuation } from "../usage/codex-recovery.js";
 import { boundAccount } from "../adapters/codex-account.js";
+import { isCodexQuotaNotice, codexQuotaPolicy, codexQuotaWait, type CodexQuotaWait } from "../usage/codex-quota-policy.js";
 import { codexInboxThread } from "../activity/codex.js";
 import { ActivityMonitor } from "../activity/monitor.js";
 import { NativeInbox } from "./native-inbox.js";
@@ -12,7 +13,7 @@ import { UserQuestions, type UserQuestionContent, type UserQuestionAnswers } fro
 import { CanvasPositionStore, type CanvasPosition } from "./canvas-positions.js";
 import { RunConversationUsage, hasRunConversationUsage } from "./run-conversation-usage.js";
 import { currentMcpThreadId } from "./caller-context.js";
-import { agentConversationThreadId } from "./agent-conversation-identity.js";
+import { agentConversationThreadId, supervisorState } from "./agent-conversation-identity.js";
 import { AgentAccessStore, type AccessPolicy, type AgentAccessSnapshot } from "./agent-access.js";
 import { PermissionRequests, permissionOwnerMatches, type PermissionDecision } from "./permission-requests.js";
 import { sessionObservationKey } from "./run-wake-policy.js";
@@ -6420,14 +6421,44 @@ export class AgentController {
     return this.sendMessage(agentId, message, undefined, currentMcpThreadId());
   }
 
-  async sendMessage(agentId: string, message: string, selection?: { model: string; provider: string; effort?: string }, sourceThreadId?: string, recovery?: QuotaContinuation): Promise<AgentSendResult> {
+  async resumeCodexQuota(agentId: string, message: string, recovery: QuotaContinuation) {
+    const agent = this.getAgent(agentId);
+    const wait = codexQuotaWait(agent.backend_handle);
+    const policy = codexQuotaPolicy(this.store.db, recovery.account.owner);
+    if (agent.backend !== "codex-cli" || agent.status !== "waiting_for_quota" || wait?.paused ||
+        wait?.failure.turn !== recovery.turn || wait.generation !== agent.work_generation ||
+        wait.policyRevision !== policy?.revision || policy?.enabled !== 1 ||
+        Number(agent.backend_handle?.manual_stop_at) >= recovery.startedAt ||
+        !stableJsonEquals(boundAccount(agent.backend_handle), recovery.account)) return;
+    this.assertNewWorkAllowed(agent.run_id, "agent_send_message", agent);
+    // The supervisor's durable queue owns recovery idempotency. A missed
+    // response or controller restart can recover the same queue record.
+    await this.adapters.get(agent.backend).sendMessage(this.requireHandle(agent), {
+      message, metadata: { quota_recovery: recovery }
+    });
+    const queued = this.getAgent(agentId);
+    if (queued.status === "waiting_for_quota") this.armStatusWatcher(queued);
+  }
+
+  updateCodexQuotaReset(agentId: string, expected: CodexQuotaWait, resetsAt: number | undefined) {
+    this.store.immediateTransaction(() => {
+      const current = this.getAgent(agentId);
+      const wait = codexQuotaWait(current.backend_handle);
+      if (current.status !== "waiting_for_quota" || current.work_generation !== expected.generation || wait?.paused ||
+          !wait || !stableJsonEquals(wait, expected) || wait.failure.resetsAt === resetsAt) return;
+      if (wait.failure.resetsAt && resetsAt && Math.abs(wait.failure.resetsAt - resetsAt) < 60_000) return;
+      const quotaWait = { ...wait, failure: { ...wait.failure, resetsAt } };
+      this.store.updateAgent(agentId, { backendHandle: { ...current.backend_handle, codex_quota_wait: quotaWait } });
+      this.emit({ runId: current.run_id, agentId, type: "agent.status_changed",
+        payload: { status: "waiting_for_quota", reason: "codex_quota_reset_updated",
+          estimated_reset_at: resetsAt ? new Date(resetsAt).toISOString() : null } });
+    });
+  }
+
+  async sendMessage(agentId: string, message: string, selection?: { model: string; provider: string; effort?: string }, sourceThreadId?: string): Promise<AgentSendResult> {
     const existing = this.getAgent(agentId);
     const agent = existing.backend === "codex-session"
       ? await this.refreshAgentStatus(agentId) : existing;
-    if (recovery && (Number(agent.backend_handle?.manual_stop_at) >= recovery.startedAt ||
-        existing.work_generation !== agent.work_generation || !["codex-session", "codex-cli"].includes(agent.backend))) {
-      throw new ControllerError("Quota recovery was superseded.", "unsupported_operation");
-    }
     if (this.isAttachedParticipant(agent) && agent.backend !== "codex-session") {
       const adapter = this.adapters.get(agent.backend);
       if (!adapter.stageNotification) throw new ControllerError("Safe notification staging is unavailable.", "unsupported_operation");
@@ -6515,7 +6546,6 @@ export class AgentController {
       const input = {
         message,
         metadata: { agentToken: this.issueAgentToken(agentId),
-          ...(recovery ? { quota_recovery: recovery } : {}),
           ...(sourceThreadId && agent.backend === "pi-rpc" ? { source_thread_id: sourceThreadId } : {}),
           ...(agent.backend === "codex-session" && this.store.db.name !== ":memory:" ? {
             dispatch_fence: { database: this.store.db.name, agent_id: agentId, run_id: agent.run_id }
@@ -6779,7 +6809,7 @@ export class AgentController {
           );
           return { agent: uncertain, ordinaryFailure: false, rearmUncertainty: true };
         }
-        if (payload.reason === "backend_unavailable") {
+        if (payload.reason === "backend_unavailable" || current.status === "waiting_for_quota") {
           // A disconnected server is not evidence that its task failed. Keep
           // exact ownership and allow the next read to reconcile backend truth.
           // Do not reset the watcher here: that would turn its bounded probes
@@ -6852,7 +6882,24 @@ export class AgentController {
       }
       const cleanupPending =
         durableStopIntentBeforeStatusRead || this.hasDurableStopIntent(current);
-      const snapshotFailureReason = snapshot.failureReason ?? null;
+      const previousWait = codexQuotaWait(current.backend_handle);
+      const activeWait = previousWait?.generation === current.work_generation ? previousWait : undefined;
+      const failure = snapshot.codexQuotaFailure;
+      const account = boundAccount(current.backend_handle);
+      const policy = account && codexQuotaPolicy(this.store.db, account.owner);
+      let quotaWait = !cleanupPending && (snapshot.status === "queued" || snapshot.status === "blocked" ||
+        (snapshot.status === "waiting_for_input" && activeWait?.paused) ||
+        (failure?.failure.turn === activeWait?.failure.turn && failure?.thread === activeWait?.thread))
+        ? activeWait : undefined;
+      if (!quotaWait && !cleanupPending && failure && previousWait?.failure.turn !== failure.failure.turn &&
+          policy?.enabled === 1 && this.store.db.name !== ":memory:" &&
+          !(Number(current.backend_handle?.manual_stop_at) >= failure.failure.at)) {
+        quotaWait = { ...failure, generation: current.work_generation, policyRevision: policy.revision };
+      }
+      if (quotaWait && (policy?.enabled !== 1 || quotaWait.policyRevision !== policy.revision ||
+          snapshot.status === "blocked" || snapshot.data?.quota_intervention === true)) quotaWait = { ...quotaWait, paused: true };
+      const status = quotaWait ? "waiting_for_quota" : snapshot.status;
+      const snapshotFailureReason = quotaWait ? null : snapshot.failureReason ?? null;
       if (cleanupPending && !TERMINAL_STATUSES.has(snapshot.status)) {
         // A nonterminal backend observation proves cleanup is not complete; it
         // cannot revoke the durable stop predicate. Preserve an existing stop
@@ -6888,21 +6935,35 @@ export class AgentController {
         this.saveActivity(current, snapshot.data.activity);
       }
       const changed =
-        snapshot.status !== current.status ||
+        status !== current.status ||
         snapshotFailureReason !== current.failure_reason;
+      const quotaChanged = !stableJsonEquals(previousWait ?? null, quotaWait ?? null);
+      const backendHandle = quotaChanged ? { ...current.backend_handle, codex_quota_wait: quotaWait } : undefined;
       let updated = changed
         ? this.store.updateAgent(current.agent_id, {
-            status: snapshot.status,
-            failureReason: snapshotFailureReason
+            status,
+            failureReason: snapshotFailureReason,
+            ...(backendHandle ? { backendHandle } : {})
           })
-        : this.store.updateAgent(current.agent_id, {});
+        : this.store.updateAgent(current.agent_id, backendHandle ? { backendHandle } : {});
+      if (quotaWait && (changed || quotaChanged)) {
+        pendingEvents.push(this.store.createEvent({
+          runId: current.run_id, agentId: current.agent_id, type: "agent.status_changed",
+          payload: { status, reason: quotaWait.paused ? "codex_quota_paused" : "codex_quota_exhausted",
+            estimated_reset_at: quotaWait.failure.resetsAt ? new Date(quotaWait.failure.resetsAt).toISOString() : null }
+        }));
+      } else if (activeWait && current.status === "waiting_for_quota" && ["running", "completed"].includes(status)) {
+        pendingEvents.push(this.store.createEvent({
+          runId: current.run_id, agentId: current.agent_id, type: "agent.status_changed", payload: { status, reason: "codex_quota_resumed" }
+        }));
+      }
       if (current.backend === "codex-session" && typeof snapshot.data?.observed_event_index === "number") {
         const events = snapshot.data.observed_events as Array<{ index: number; type: EventType; turn_id?: string; text?: string; status?: AgentStatus; reason?: string }>;
         for (const event of events ?? []) pendingEvents.push(this.store.createEvent({ runId: current.run_id, agentId: current.agent_id,
           type: event.type, payload: { turn_id: event.turn_id, text: event.text, status: event.status, reason: event.reason, source: "codex.rollout" } }));
         updated = this.store.updateAgent(current.agent_id, { backendHandle: { ...current.backend_handle, observed_event_index: snapshot.data.observed_event_index } });
       }
-      if (changed && (current.backend !== "codex-session" || current.backend_handle?.remote_session || snapshot.status === "blocked" || current.status === "blocked")) {
+      if (changed && !quotaWait && (current.backend !== "codex-session" || current.backend_handle?.remote_session || snapshot.status === "blocked" || current.status === "blocked")) {
         pendingEvents.push(
           this.store.createEvent({
             runId: updated.run_id,
@@ -7057,9 +7118,9 @@ export class AgentController {
       const events = this.listEvents({
         runId: subscription.run_id ?? undefined,
         agentId: subscription.source_agent_id ?? undefined,
-        type: subscription.event_type,
-        limit: 20
-      }).filter((event) => Date.parse(event.created_at) >= Date.parse(subscription.created_at));
+        type: subscription.event_type === "agent.failed" ? undefined : subscription.event_type,
+        limit: 100
+      }).filter((event) => subscriptionMatches(subscription.event_type, event) && Date.parse(event.created_at) >= Date.parse(subscription.created_at));
       const deliveredEventId = refreshed?.last_delivered_event_id;
       const event = deliveredEventId
         ? events.find((candidate) => candidate.event_id === deliveredEventId) ?? events[0]
@@ -7400,6 +7461,21 @@ export class AgentController {
       agent = this.store.updateAgent(agentId, { backendHandle: { ...agent.backend_handle, manual_stop_at: Date.now() } });
     }
     if (mode === "interrupt") {
+      const wait = codexQuotaWait(agent.backend_handle);
+      if (agent.status === "waiting_for_quota" && wait) {
+        const paused = this.store.immediateTransaction(() => {
+          const current = this.getAgent(agentId);
+          const currentWait = codexQuotaWait(current.backend_handle);
+          if (current.status !== "waiting_for_quota" || !currentWait || current.work_generation !== currentWait.generation ||
+              !["failed", "queued", "blocked"].includes(String(supervisorState(current)?.status))) return;
+          return this.store.updateAgent(agentId, { backendHandle: { ...current.backend_handle, codex_quota_wait: { ...currentWait, paused: true } } });
+        });
+        if (paused) {
+          if (!wait.paused) this.emit({ runId: paused.run_id, agentId, type: "agent.status_changed",
+            payload: { status: paused.status, reason: "codex_quota_paused" } });
+          return paused;
+        }
+      }
       if (this.hasDurableStopIntent(agent)) this.assertNewWorkAllowed(agent.run_id, "agent_send_message", agent);
       if (agent.backend === "codex-session") agent = await this.refreshAgentStatus(agentId);
       return this.interruptAgentTurn(agent);
@@ -8067,7 +8143,7 @@ export class AgentController {
     const now = Date.now();
     for (const heartbeat of this.store.listHeartbeats()) {
       const agent = this.store.getAgent(heartbeat.agent_id);
-      if (!agent || TERMINAL_STATUSES.has(agent.status)) {
+      if (!agent || TERMINAL_STATUSES.has(agent.status) || agent.status === "waiting_for_quota") {
         continue;
       }
       const last = heartbeat.last_event_at ? Date.parse(heartbeat.last_event_at) : Date.parse(agent.updated_at);
@@ -9514,7 +9590,7 @@ export class AgentController {
           !subscription.source_agent_id || subscription.source_agent_id === event.agent_id;
         return (
           subscription.subscriber_agent_id === subscriberAgentId &&
-          subscription.event_type === event.type &&
+          subscriptionMatches(subscription.event_type, event) &&
           runMatches &&
           sourceMatches &&
           subscription.last_delivered_event_id !== event.event_id
@@ -9581,7 +9657,7 @@ export class AgentController {
         const runMatches = !subscription.run_id || subscription.run_id === event.run_id;
         const sourceMatches =
           !subscription.source_agent_id || subscription.source_agent_id === event.agent_id;
-        return runMatches && sourceMatches && subscription.event_type === event.type;
+        return runMatches && sourceMatches && subscriptionMatches(subscription.event_type, event);
       });
     const deliveredSubscriberEventKeys = new Set<string>();
 
@@ -10342,6 +10418,9 @@ function compactEventMessage(event: EventRecord, subscriber: AgentRecord, source
   }
   if (reason) {
     lines.push(`Reason: ${reason}`);
+    if (isCodexQuotaNotice(reason) && event.payload.estimated_reset_at) {
+      lines.push(`Estimated quota reset: ${event.payload.estimated_reset_at}`);
+    }
   }
   if (flowInstanceId) {
     lines.push(`Flow instance: ${flowInstanceId}`);
@@ -10473,6 +10552,9 @@ function controllerEventMessages(agent: AgentRecord, agents: AgentRecord[], even
       }
       if (reason) {
         lines.push(`Reason: ${reason}`);
+    if (isCodexQuotaNotice(reason) && event.payload.estimated_reset_at) {
+      lines.push(`Estimated quota reset: ${event.payload.estimated_reset_at}`);
+    }
       }
       return {
         id: event.event_id,
@@ -11000,4 +11082,11 @@ function deleteRuntimePath(result: PurgeResult, path: string): void {
 
 function userQuestionWorkerContract(agentId: string): string {
   return `Agent Control user questions: your registered agent_id is ${agentId}. For a material user decision, call question_ask with this agent_id, a stable request_key, a short title, and 1–3 questions ({id,prompt,options?:[{id,label,description?}]}). For a media review, include review_files with up to three project-relative media paths. For a requested delivery without a question, use inbox_send with notice=true, request_key, title and exact text or project-relative review_files (up to three files, 32 MiB total). The user sees them in the shared console. Use your own authenticated runtime identity; never borrow credentials. The default waits one hour and returns the user's saved answers. For independent work use wait=false, then question_wait. After timeout or interrupted transport recover this same question with question_get/question_wait; do not duplicate it or end the turn while required work remains. If these tools are unavailable, hand the question to the original conversation. Never answer for the user. A clarification is not a backend permission or flow-gate approval.`;
+}
+
+// Existing terminal subscriptions include failure. Send quota notices over that
+// channel without synthesizing a terminal event or subscribing to all statuses.
+function subscriptionMatches(type: string, event: EventRecord) {
+  return type === event.type || (type === "agent.failed" && event.type === "agent.status_changed" &&
+    isCodexQuotaNotice(event.payload.reason));
 }

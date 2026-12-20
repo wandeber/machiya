@@ -1,5 +1,5 @@
 import { resolveAdminKey } from "../core/identity.js";
-import { observeLaunchCoordinator, prepareLaunchOwner } from "../core/launch-context.js";
+import { launchDirectory, observeLaunchCoordinator, prepareLaunchOwner } from "../core/launch-context.js";
 import { launchWorker, startDetachedWatch } from "../cli/worker.js";
 import { defaultWorkerBackend } from "../core/harnesses.js";
 export function requesterOptions(input) {
@@ -11,7 +11,7 @@ export async function launchWorkerTool(controller, input) {
     return launchWorker({ backend: String(input.backend ?? defaultWorkerBackend((input.codex_account ?? input.profile))), title: String(input.title),
         prompt: input.prompt, promptFile: input.prompt_file,
         phase: String(input.phase ?? "task"), role: input.role,
-        repo: input.repo_dir ?? process.cwd(), runId: input.run_id,
+        repo: launchDirectory(controller, input), runId: input.run_id,
         codexAccount: input.codex_account, profile: input.profile, sandbox: input.sandbox,
         approvalPolicy: input.approval_policy,
         model: input.model, reasoningEffort: input.reasoning_effort,
@@ -29,7 +29,8 @@ export async function launchWorkerTool(controller, input) {
 }
 export async function launchFlowTool(controller, input) {
     const title = String(input.title);
-    const owner = prepareLaunchOwner(controller, { title, repoDir: input.repo_dir,
+    const repoDir = launchDirectory(controller, input);
+    const owner = prepareLaunchOwner(controller, { title, repoDir,
         runId: input.run_id, agentToken: input.agent_token,
         adminKey: input.admin_key ?? resolveAdminKey(), ...requesterOptions(input) });
     const projectDir = controller.getRun(owner.runId, { agentToken: owner.agentToken }).repo_dir;
@@ -38,7 +39,7 @@ export async function launchFlowTool(controller, input) {
     const requester = controller.ensureRequester(owner.runId, { ...requesterOptions(input), agentToken: owner.agentToken });
     const coordinatorObserver = observeLaunchCoordinator(controller, owner, owner.runId, requester);
     const start = controller.startFlow({ config, runId: owner.runId, runTitle: title, acceptanceContext: input.acceptance_context,
-        repoDir: input.repo_dir, agentToken: owner.agentToken,
+        repoDir, agentToken: owner.agentToken,
         adminKey: owner.agentToken ? undefined : input.admin_key ?? resolveAdminKey(),
         ownerTaskIdentity: input.owner_task_identity,
         ownerTaskPath: input.owner_task_path, ...requesterOptions(input) });

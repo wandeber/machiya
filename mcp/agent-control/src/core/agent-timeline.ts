@@ -92,8 +92,8 @@ function controlBoundaries(history: History[]): TimelineBoundary[] {
       boundaries.push({ at, kind: status === "running" ? "start" : "end", key: "controller" });
       running = status === "running";
     }
-    if ((status === "waiting_for_input" || status === "blocked") !== waiting) {
-      waiting = status === "waiting_for_input" || status === "blocked";
+    if ((status === "waiting_for_input" || status === "waiting_for_quota" || status === "blocked") !== waiting) {
+      waiting = status === "waiting_for_input" || status === "waiting_for_quota" || status === "blocked";
       boundaries.push({ at, kind: waiting ? "wait" : "resume", key: "control-wait" });
     }
   }

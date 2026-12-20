@@ -195,6 +195,7 @@ function agentStatusPriority(status: AgentStatus): number {
     case "running":
       return 0;
     case "waiting_for_input":
+    case "waiting_for_quota":
       return 1;
     case "starting":
       return 2;

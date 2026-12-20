@@ -12,6 +12,8 @@ import { join } from "node:path";
 import { ControllerError, workerError } from "../core/errors.js";
 import { AgentAccessStore } from "../core/agent-access.js";
 import { runInteractiveCliTurn } from "./codex-cli-interactive.js";
+import { verifyQuotaBeforeDispatch } from "../usage/codex-capacity.js";
+import { claimQuotaTurn, permitsCodexQuotaDispatch } from "../usage/codex-quota-policy.js";
 export function writeState(dir, state) { save(join(dir, "state.json"), state); }
 function save(path, value) {
     const temp = `${path}.${randomUUID()}.tmp`;
@@ -53,7 +55,7 @@ export function enqueueCliJob(dir, job, initial) {
             const previous = jobs(dir).find(entry => entry.job.idempotency_key === job.idempotency_key);
             if (previous) {
                 if (previous.fingerprint !== fingerprint)
-                    throw unavailable("CLI flow phase was already queued with different input.");
+                    throw unavailable("This CLI continuation was already queued with different input.");
                 return previous.id;
             }
         }
@@ -71,6 +73,22 @@ export function enqueueCliJob(dir, job, initial) {
         writeState(dir, { ...state, error: state.status === "running" ? state.error : undefined, status: state.status === "running" ? "running" : "queued", updated_at: new Date().toISOString() });
         return id;
     });
+}
+function quotaDispatch(job, action, thread) {
+    const { quota_fence: fence, quota_turn: turn, codex_account: account } = job;
+    if (!fence || !turn || !account)
+        return { allowed: false };
+    const db = new Database(fence.database, { fileMustExist: true });
+    try {
+        // Order a dispatch against a policy change or durable stop from another
+        // controller. For exec, the queue claim is the process-launch boundary.
+        return db.transaction(() => permitsCodexQuotaDispatch(db, account, fence, turn) &&
+            (!thread || claimQuotaTurn(db, thread, turn))
+            ? { allowed: true, value: action() } : { allowed: false }).immediate();
+    }
+    finally {
+        db.close();
+    }
 }
 export function requestCliStop(dir, mode) {
     return locked(dir, () => {
@@ -135,7 +153,11 @@ export async function supervise(dir) {
             // from another client. Revalidate outside the cancellation lock.
             const candidate = jobs(dir).find(entry => entry.status === "pending");
             const account = candidate?.job.codex_account;
-            const verified = !account || await verifyCodexAccount(account.id, account).catch(() => false);
+            const failedThread = candidate?.job.quota_turn && stateAt(dir).thread_id;
+            const failure = account && failedThread ? readCodexSession(failedThread, account.home)?.quotaFailure : undefined;
+            const verified = !account || (candidate?.job.quota_turn
+                ? failure && await verifyQuotaBeforeDispatch(account, failure, !!candidate.job.quota_fence?.allowCredits)
+                : await verifyCodexAccount(account.id, account).catch(() => false));
             let run;
             locked(dir, () => {
                 const all = jobs(dir);
@@ -161,25 +183,10 @@ export async function supervise(dir) {
                     next.status = "failed";
                     next.job.prompt = "";
                     saveJob(dir, next);
-                    writeState(dir, { ...state, status: "blocked", error: workerError(unavailable("Codex account changed before dispatch.")), updated_at: new Date().toISOString() });
+                    writeState(dir, { ...state, status: next.job.quota_turn ? "failed" : "blocked", quota_intervention: next.job.quota_turn ? true : undefined,
+                        error: workerError(unavailable("Codex account changed before dispatch.")), updated_at: new Date().toISOString() });
                     release();
                     return;
-                }
-                if (next.job.quota_turn) {
-                    const latest = session && account ? readCodexSession(session, account.home) : null;
-                    if (!latest || latest.quotaFailure?.turn !== next.job.quota_turn || latest.owner !== account?.owner ||
-                        hasRolloutWriter(latest.path) || all.some(job => job.id !== next.id && job.status === "pending")) {
-                        next.status = "cancelled";
-                        next.job.prompt = "";
-                        saveJob(dir, next);
-                        if (all.some(job => job.status === "pending")) {
-                            run = Promise.resolve();
-                            return;
-                        }
-                        writeState(dir, { ...state, status: "blocked", updated_at: new Date().toISOString() });
-                        release();
-                        return;
-                    }
                 }
                 const profileValid = !next.job.profile_path || (existsSync(next.job.profile_path) && createHash("sha256").update(readFileSync(next.job.profile_path)).digest("hex") === next.job.profile_hash);
                 if ((!next.initial && !session) || !profileValid) {
@@ -191,10 +198,33 @@ export async function supervise(dir) {
                     release();
                     return;
                 }
-                next.status = "dispatched";
-                saveJob(dir, next);
+                const claim = () => {
+                    next.status = "dispatched";
+                    saveJob(dir, next);
+                    writeState(dir, { ...state, error: undefined, quota_intervention: undefined, status: "running",
+                        turn_id: next.id, runtime_turn_id: undefined, updated_at: new Date().toISOString() });
+                };
+                if (next.job.quota_turn) {
+                    const latest = session && account ? readCodexSession(session, account.home) : null;
+                    if (!latest || latest.quotaFailure?.turn !== next.job.quota_turn || latest.owner !== account?.owner ||
+                        hasRolloutWriter(latest.path) || all.some(job => job.id !== next.id && job.status === "pending") ||
+                        latest.model !== next.job.quota_fence?.model || latest.cwd !== next.job.cwd ||
+                        !quotaDispatch(next.job, claim, session).allowed) {
+                        next.status = "cancelled";
+                        next.job.prompt = "";
+                        saveJob(dir, next);
+                        if (all.some(job => job.status === "pending")) {
+                            run = Promise.resolve();
+                            return;
+                        }
+                        writeState(dir, { ...state, status: "failed", quota_intervention: true, updated_at: new Date().toISOString() });
+                        release();
+                        return;
+                    }
+                }
+                else
+                    claim();
                 const args = [...next.job.args, ...(session ? ["resume", session] : []), "-"];
-                writeState(dir, { ...state, error: undefined, status: "running", turn_id: next.id, runtime_turn_id: undefined, updated_at: new Date().toISOString() });
                 appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.prompt", text: next.job.prompt, created_at: new Date().toISOString() }) + "\n", { mode: 0o600 });
                 let interactive = state.transport === "app-server" || Boolean(next.job.interactive?.approval_policy || next.job.interactive?.snapshot_path);
                 if (next.job.interactive) {
@@ -268,7 +298,12 @@ async function runInteractiveTurn(dir, entry, session) {
             dispatch: send => locked(dir, () => {
                 if (existsSync(join(dir, "cancelled")))
                     throw unavailable("The CLI worker was cancelled before dispatch.");
-                return send();
+                if (!entry.job.quota_turn)
+                    return send();
+                const dispatched = quotaDispatch(entry.job, send);
+                if (!dispatched.allowed)
+                    throw unavailable("Quota recovery was paused before dispatch.");
+                return dispatched.value;
             })
         });
         locked(dir, () => {

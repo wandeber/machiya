@@ -5,6 +5,13 @@ description: Run the Agent Control development-flow-v1 workflow with user-owned 
 
 # Development Flow
 
+Start each conversation in the task project's absolute directory or its assigned
+worktree. Pass that path as `repo_dir` for discovery and launch, and keep it on
+continuation so the correct project instructions and tools apply. Use the
+configured company and department IDs for room launches, including linked
+worktrees. Never substitute the control server's working directory.
+
+
 Use catalog flow `development-flow-v1` and `flow-runner` for execution. This
 skill owns the visible conversation's clarification and decision responsibilities;
 the configured runtime owns phases, evidence, routing, and worker continuity.

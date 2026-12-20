@@ -1,3 +1,4 @@
+import { launchDirectory } from "./core/launch-context.js";
 import { agentConversationThreadId } from "./core/agent-conversation-identity.js";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -190,7 +191,7 @@ export class AgentDefinitionService {
       definitionId: parsed.definition_id,
       name: parsed.name
     });
-    const repoDir = resolve(parsed.repo_dir ?? process.cwd());
+    const repoDir = launchDirectory(this.controller, parsed);
     const inventory = await loadAgentDefinitionInventory(repoDir, true);
     const configuredAgent = compileAgentConfiguration(
       selected.definition,

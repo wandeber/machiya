@@ -1,6 +1,6 @@
 import type { AgentController } from "../core/controller.js";
 import { resolveAdminKey } from "../core/identity.js";
-import { observeLaunchCoordinator, prepareLaunchOwner } from "../core/launch-context.js";
+import { launchDirectory, observeLaunchCoordinator, prepareLaunchOwner } from "../core/launch-context.js";
 import { launchWorker, startDetachedWatch } from "../cli/worker.js";
 import type { EventType } from "../core/types.js";
 import { defaultWorkerBackend } from "../core/harnesses.js";
@@ -15,7 +15,7 @@ export async function launchWorkerTool(controller: AgentController, input: Recor
   return launchWorker({ backend: String(input.backend ?? defaultWorkerBackend((input.codex_account ?? input.profile) as string | undefined)), title: String(input.title),
     prompt: input.prompt as string | undefined, promptFile: input.prompt_file as string | undefined,
     phase: String(input.phase ?? "task"), role: input.role as string | undefined,
-    repo: (input.repo_dir as string | undefined) ?? process.cwd(), runId: input.run_id as string | undefined,
+    repo: launchDirectory(controller, input), runId: input.run_id as string | undefined,
     codexAccount: input.codex_account as string | undefined, profile: input.profile as string | undefined, sandbox: input.sandbox as "read_only" | "workspace" | undefined,
     approvalPolicy: input.approval_policy as "on-request" | undefined,
     model: input.model as string | undefined, reasoningEffort: input.reasoning_effort as string | undefined,
@@ -34,7 +34,8 @@ export async function launchWorkerTool(controller: AgentController, input: Recor
 
 export async function launchFlowTool(controller: AgentController, input: Record<string, unknown>) {
   const title = String(input.title);
-  const owner = prepareLaunchOwner(controller, { title, repoDir: input.repo_dir as string | undefined,
+  const repoDir = launchDirectory(controller, input);
+  const owner = prepareLaunchOwner(controller, { title, repoDir,
     runId: input.run_id as string | undefined, agentToken: input.agent_token as string | undefined,
     adminKey: (input.admin_key as string | undefined) ?? resolveAdminKey(), ...requesterOptions(input) });
   const projectDir = controller.getRun(owner.runId, { agentToken: owner.agentToken }).repo_dir;
@@ -43,7 +44,7 @@ export async function launchFlowTool(controller: AgentController, input: Record<
   const requester = controller.ensureRequester(owner.runId, { ...requesterOptions(input), agentToken: owner.agentToken });
   const coordinatorObserver = observeLaunchCoordinator(controller, owner, owner.runId, requester);
   const start = controller.startFlow({ config, runId: owner.runId, runTitle: title, acceptanceContext: input.acceptance_context as string | undefined,
-    repoDir: input.repo_dir as string | undefined, agentToken: owner.agentToken,
+    repoDir, agentToken: owner.agentToken,
     adminKey: owner.agentToken ? undefined : (input.admin_key as string | undefined) ?? resolveAdminKey(),
     ownerTaskIdentity: input.owner_task_identity as string | undefined,
     ownerTaskPath: input.owner_task_path as string | undefined, ...requesterOptions(input) });

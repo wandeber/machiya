@@ -1,3 +1,5 @@
+import { externalQuotaSince, codexQuotaPolicy } from "../usage/codex-quota-policy.js";
+import { verifyQuotaBeforeDispatch } from "../usage/codex-capacity.js";
 import Database from "../storage/database.js";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
@@ -12,7 +14,7 @@ import { ControllerError } from "../core/errors.js";
 import { readCodexSession, isCliSession } from "./codex-session.js";
 import { hasRolloutWriter, discoverCliWriter, type CliWriter } from "./cli-writer.js";
 
-export interface CliContinuity { codex_account?: CodexAccountBinding; quota_turn?: string; thread_id: string; cwd: string; model: string; profile?: string; fingerprint: string; executable: string; effort?: string; approval_policy?: string; sandbox_policy?: Record<string, unknown> }
+export interface CliContinuity { codex_account?: CodexAccountBinding; quota_turn?: string; quota_policy?: { database: string; since: number; revision: number; allowCredits: boolean }; thread_id: string; cwd: string; model: string; profile?: string; fingerprint: string; executable: string; effort?: string; approval_policy?: string; sandbox_policy?: Record<string, unknown> }
 export interface DispatchFence { database: string; agent_id: string; run_id: string; }
 interface QueuedMessage { id: string; continuity: CliContinuity; prompt: string; state: "pending" | "dispatched" | "completed" | "failed" | "uncertain" | "cancelled"; error?: string; baseline?: number; writer?: { pid: number; started: string }; dispatch_fence?: DispatchFence }
 const bridgeDir = (id: string) => join(defaultControlHome(), "attached-cli", id);
@@ -119,16 +121,23 @@ const pause = () => new Promise(resolve => setTimeout(resolve, 1000));
 const birth = (pid: number) => { try { return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 function withDispatchFence<T>(entry: QueuedMessage, action: () => T): T | undefined {
   const fence = entry.dispatch_fence;
-  if (!fence) return action();
+  const policy = entry.continuity.quota_policy;
+  const database = fence?.database ?? policy?.database;
+  if (!database) return action();
   // Hold the controller's write reservation through spawn. A cancellation
   // committed before dispatch wins even if the sending MCP process has died.
-  if (!existsSync(fence.database)) return undefined;
-  const db = takeLock(fence.database);
+  if (!existsSync(database)) return undefined;
+  const db = takeLock(database);
   if (!db) throw new ControllerError("Controller cancellation is being reconciled; dispatch will retry.", "backend_unavailable");
   try {
+    if (policy) {
+      const owner = entry.continuity.codex_account?.owner;
+      if (!owner || externalQuotaSince(db, owner) !== policy.since || codexQuotaPolicy(db, owner)?.revision !== policy.revision) return;
+    }
+    if (!fence) return action();
     const allowed = db.prepare(`select json_extract(a.backend_handle_json, '$.manual_stop_at') as paused from agents a join runs r on r.run_id = a.run_id
       where a.agent_id = ? and a.run_id = ? and a.unregistered_at is null
-      and a.status not in ('stopping', 'stopped') and r.status not in ('stopping', 'stopped')`).get(fence.agent_id, fence.run_id);
+      and a.status not in ('stopping', 'stopped') and r.status not in ('stopping', 'stopped','paused','cancelled')`).get(fence.agent_id, fence.run_id);
     if (!allowed) return;
     if (entry.continuity.quota_turn) {
       const session = readCodexSession(entry.continuity.thread_id, entry.continuity.codex_account?.home);
@@ -172,7 +181,9 @@ export async function superviseAttachedCli(threadId: string) {
       }
       if (!session || !["completed", "stopped", "failed"].includes(session.status) || hasRolloutWriter(session.path)) { await pause(); continue; }
       if (account) {
-        const verified = await verifyCodexAccount(account.id, account).catch(() => undefined);
+        const verified = value.continuity.quota_policy
+          ? session.quotaFailure && await verifyQuotaBeforeDispatch(account, session.quotaFailure, value.continuity.quota_policy.allowCredits) && account
+          : await verifyCodexAccount(account.id, account).catch(() => undefined);
         const latest = readCodexSession(threadId, account.home);
         if (!verified || !isCliSession(latest, verified) || latest?.cwd !== value.continuity.cwd || latest.model !== value.continuity.model ||
             latest.path !== session.path || latest.lastIndex !== session.lastIndex || hasRolloutWriter(latest.path) ||

@@ -141,7 +141,7 @@ function Room({onEnter, enterOnMount, helpersReady, onEmpty, department:d, data,
     const seat = recent?.members.find(m => m.definitionId === definitionId);
     const status = running && seat ? seat.status : session?.status;
     const signal = branch?.item.state;
-    const current = signal === "waiting" || signal === "working" || signal === "queued";
+    const current = signal === "quota" || signal === "waiting" || signal === "working" || signal === "queued";
     const finished = seat?.finishedAt && now - seat.finishedAt < deskPauseMs;
     const pose = officePose(status);
     const terminal = pose === "completed" || pose === "failed" || pose === "stopped";
@@ -181,7 +181,7 @@ function Room({onEnter, enterOnMount, helpersReady, onEmpty, department:d, data,
   const addHelpers = (parent:string, nodes:ActivityBranch[]) => {
     for (const { item, children } of nodes) {
       if (roots.has(item.id)) continue;
-      if (!item.voiceActive && !item.questionPending && !children.some(child => child.active) && !["working","queued","waiting"].includes(item.state) && now - item.updatedAt > 600_000) continue;
+      if (!item.voiceActive && !item.questionPending && !children.some(child => child.active) && !["working","queued","waiting","quota"].includes(item.state) && now - item.updatedAt > 600_000) continue;
       const resting = ["completed","failed","stopped"].includes(item.state) && now - item.updatedAt > deskPauseMs;
       members.push({definitionId:"subagent/" + conversationKey(item), name:item.name, model:item.model, state:offline ? "unknown" : resting ? "idle" : item.state,
         conversationId:item.id,

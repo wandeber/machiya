@@ -38,6 +38,7 @@ import type {
 } from "../core/types.js";
 
 import { initializeObservationSchema } from "./observation-schema.js";
+import { initializeCodexQuotaPolicy } from "../usage/codex-quota-policy.js";
 
 type Row = Record<string, unknown>;
 
@@ -92,6 +93,7 @@ export class SqliteStore {
       this.migrate();
       initializeObservationSchema(this.db);
       initializeQuestionSchema(this.db);
+      initializeCodexQuotaPolicy(this.db);
     } catch (error) {
       // A failed transactional migration has already rolled its data changes
       // back. Close this constructor-owned connection as well so a caller can

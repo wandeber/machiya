@@ -18,6 +18,10 @@ import { createController } from "./core/factory.js";
 import { flowConfigJsonSchema } from "./core/flow-config-schema.js";
 import { loadFlowConfigFile, parseFlowConfigText } from "./core/flow-config-loader.js";
 import { AGENT_CONTROL_ADMIN_KEY_ENV, AGENT_CONTROL_TOKEN_ENV, resolveAdminKey } from "./core/identity.js";
+import { verifyCodexAccount } from "./adapters/codex-account.js";
+import { codexAccountChoices } from "./usage/codex-cli-profiles.js";
+import { resolveQuotaAlias, codexQuotaAccountPolicy, disableCodexQuotaPolicy, setCodexQuotaPolicy } from "./usage/codex-quota-policy.js";
+import { CodexQuotaRecovery } from "./usage/codex-recovery.js";
 const { controller, store, credentialStore } = createController();
 const program = new Command();
 program
@@ -736,6 +740,33 @@ goal
     .requiredOption("--goal <goalId>", "Goal id.")
     .action((options) => output(controller.deleteGoal(options.goal)));
 const usage = program.command("usage").description("Manage optional agent usage snapshots.");
+const quotaRecovery = usage.command("quota-recovery").description("Manage recovery for account-bound Codex CLI workers.");
+quotaRecovery.command("list").action(async () => {
+    const accounts = process.platform === "win32" ? [] : await codexAccountChoices();
+    output(await Promise.all(accounts.map(async (account) => {
+        await resolveQuotaAlias(store.db, account.id);
+        return { ...account, ...codexQuotaAccountPolicy(store.db, account.id) };
+    })));
+});
+quotaRecovery.command("enable").argument("<account>", "Codex account ID.")
+    .option("--allow-credits", "Permit recovery to spend existing credits.")
+    .option("--external", "Also resume verified local Desktop, external and attached CLI threads after opt-in.")
+    .action(async (account, options) => {
+    if (process.platform === "win32")
+        throw new Error("Quota recovery requires verifiable CLI writer ownership.");
+    setCodexQuotaPolicy(store.db, await verifyCodexAccount(account), true, !!options.allowCredits, !!options.external);
+    output(codexQuotaAccountPolicy(store.db, account));
+});
+quotaRecovery.command("disable").argument("<account>", "Codex account ID.")
+    .action(async (account) => {
+    await resolveQuotaAlias(store.db, account);
+    disableCodexQuotaPolicy(store.db, account);
+    output(codexQuotaAccountPolicy(store.db, account));
+});
+quotaRecovery.command("check").action(async () => {
+    await new CodexQuotaRecovery(store, controller).check();
+    output({ checked: true });
+});
 usage
     .command("record")
     .requiredOption("--run <runId>", "Run id.")

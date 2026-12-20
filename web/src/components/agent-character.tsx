@@ -34,6 +34,7 @@ const appearancesKey = ["office", "appearances"] as const;
 const frameForState: Record<CharacterState, number> = {
   working: 0,
   waiting: 2,
+  quota: 4,
   queued: 4,
   completed: 6,
   stopped: 8,

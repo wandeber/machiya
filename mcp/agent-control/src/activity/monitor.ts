@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { codexQuotaWait } from "../usage/codex-quota-policy.js";
 import { boundAccount } from "../adapters/codex-account.js";
 import { codexNamespace, serviceCodexHome } from "../usage/codex-cli-profiles.js";
 import { createHash } from "node:crypto";
@@ -21,6 +22,7 @@ function controllerState(status: string, updated: number, now: number): Activity
     case "planned": return "unknown";
     case "queued": return "queued";
     case "blocked": case "waiting_for_input": return "waiting";
+    case "waiting_for_quota": return "quota";
     case "completed": case "stopped": case "failed": return status;
     default: return "unknown";
   }
@@ -41,8 +43,8 @@ export function managed(agent: AgentRecord, now: number, openChamberId?: string)
     if (!sameNativePath(account.home, primary)) namespace = codexNamespace(account.home);
   }
   const identity = typeof native === "string" && native ? `${source === "codex-cli" ? "codex" : source}:${namespace}${native}` : openChamberId;
-  const updatedAt = supervisor ? Date.parse(String(supervisor.updated_at)) : Date.parse(agent.updated_at);
-  let state = controllerState(String(supervisor?.status ?? agent.status), updatedAt, now);
+  const updatedAt = supervisor && agent.status !== "waiting_for_quota" ? Date.parse(String(supervisor.updated_at)) : Date.parse(agent.updated_at);
+  let state = controllerState(agent.status === "waiting_for_quota" ? agent.status : String(supervisor?.status ?? agent.status), updatedAt, now);
   if (state === "waiting" && (agent.role === "observer" || agent.role === "orchestrator")) state = "unknown";
   const item: Observation = {
     id: identity ?? `control:${agent.agent_id}`, agentId: agent.agent_id, runId: agent.run_id,
@@ -50,6 +52,11 @@ export function managed(agent: AgentRecord, now: number, openChamberId?: string)
     updatedAt, state, source,
     definitionId: typeof agent.backend_handle?.definition_id === "string" ? agent.backend_handle.definition_id : undefined
   };
+  if (state === "quota") {
+    const wait = codexQuotaWait(agent.backend_handle);
+    item.quotaResetAt = wait?.failure.resetsAt;
+    item.quotaPaused = wait?.paused;
+  }
   const path = supervisor?.session_file;
   if (source === "pi" && typeof native === "string" && typeof path === "string") {
     if (Array.isArray(supervisor?.deliveries)) {
@@ -96,6 +103,7 @@ function mergeManaged(store: SqliteStore, agents: AgentRecord[], items: Map<stri
     delete item.agentId;
   }
   const owners = new Map<string, string>();
+  const quotaWaits = new Set<string>();
   for (const agent of agents) {
     const candidate = managed(agent, now, agent.backend === "opencode-server" ? launches.get(`${agent.run_id}/${agent.agent_id}`) : undefined);
     const id = candidate.id;
@@ -107,8 +115,9 @@ function mergeManaged(store: SqliteStore, agents: AgentRecord[], items: Map<stri
       // Its own turn is more informative than a passive observer's registration.
       if (agent.role === "observer" || (previous.agentId && previous.updatedAt > candidate.updatedAt)) continue;
       const supervised = candidate.source === "pi" || candidate.source === "codex-cli";
-      const useController = (supervised || (previous.state === "unknown" && agent.backend !== "codex-session"))
-        && candidate.state !== "unknown" && candidate.updatedAt >= previous.updatedAt;
+      const useController = agent.status === "waiting_for_quota" ||
+        (supervised || (previous.state === "unknown" && agent.backend !== "codex-session")) &&
+        candidate.state !== "unknown" && candidate.updatedAt >= previous.updatedAt;
       if (!useController) {
         candidate.state = previous.state;
         candidate.updatedAt = previous.updatedAt;
@@ -127,6 +136,7 @@ function mergeManaged(store: SqliteStore, agents: AgentRecord[], items: Map<stri
       candidate.directory ||= previous.directory;
     }
     if (pending.has(agent.agent_id)) candidate.state = "waiting";
+    if (agent.status === "waiting_for_quota") quotaWaits.add(agent.agent_id);
     items.set(id, candidate);
   }
   // Several managed records can share one native thread. Mark its final
@@ -155,7 +165,8 @@ function mergeManaged(store: SqliteStore, agents: AgentRecord[], items: Map<stri
 
   const visible = new Set<string>();
   for (const item of items.values()) {
-    if (item.updatedAt < since && !pending.has(item.agentId ?? "") && item.state !== "working" && !item.voiceActive && !item.questionPending) continue;
+    if (item.updatedAt < since && !pending.has(item.agentId ?? "") && !quotaWaits.has(item.agentId ?? "") &&
+        item.state !== "working" && !item.voiceActive && !item.questionPending) continue;
     let current: Observation | undefined = item;
     while (current && !visible.has(current.id)) {
       visible.add(current.id);

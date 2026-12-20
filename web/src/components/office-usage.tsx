@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownRight, ChartNoAxesColumn, ChevronDown, ChevronLeft, ChevronRight, Clock3, Gauge, Layers3, Repeat2, X } from "lucide-react";
 import { agentDefinitionHttp } from "@/lib/api";
 import { isCurrent, type ActivityDelivery, type ActivityItem } from "@/lib/activity";
@@ -170,6 +170,44 @@ function providerLabel(meter: QuotaMeter) {
   return meter.providerLabel ?? providers[meter.provider] ?? meter.provider;
 }
 
+type RecoveryAccount = { id: string; label: string; enabled: boolean; allowCredits: boolean; external?: boolean };
+const recoveryPath = "/api/control/usage/codex-recovery";
+const recoveryKey = ["office", "usage", "codex-recovery"];
+
+function CodexQuotaRecoverySettings() {
+  const client = useQueryClient();
+  const accounts = useQuery({
+    queryKey: recoveryKey,
+    queryFn: ({ signal }) => agentDefinitionHttp<RecoveryAccount[]>(recoveryPath, { signal }),
+    staleTime: 60_000
+  });
+  const save = useMutation({
+    mutationFn: ({ id, enabled, allowCredits, external }: RecoveryAccount) =>
+      agentDefinitionHttp(recoveryPath, { method: "POST", body: JSON.stringify({ accountId: id, enabled, allowCredits, external }) }),
+    onSuccess: () => client.invalidateQueries({ queryKey: recoveryKey })
+  });
+  const check = useMutation({
+    mutationFn: () => agentDefinitionHttp(recoveryPath + "/check", { method: "POST" })
+  });
+  if (!accounts.data?.length) return null;
+  return <section className={styles.limits} aria-label="Codex quota recovery">
+    <h3>Codex quota recovery</h3>
+    <p>Resume managed work started with the selected account when Codex confirms capacity.</p>
+    {accounts.data.map(account => <fieldset key={account.id} disabled={save.isPending} className={styles.account}>
+      <legend>{account.label}</legend>
+      <label><input type="checkbox" checked={account.enabled}
+        onChange={event => save.mutate({ ...account, enabled: event.currentTarget.checked })} /> Resume when capacity returns</label>
+      <label><input type="checkbox" checked={!!account.external} disabled={!account.enabled}
+        onChange={event => save.mutate({ ...account, external: event.currentTarget.checked })} /> Include future limits on verified local Desktop and external or attached CLI threads</label>
+      <label><input type="checkbox" checked={account.allowCredits} disabled={!account.enabled}
+        onChange={event => save.mutate({ ...account, allowCredits: event.currentTarget.checked })} /> Allow use of existing credits</label>
+    </fieldset>)}
+    <div><button className="office-btn" disabled={check.isPending || !accounts.data.some(account => account.enabled)}
+      onClick={() => check.mutate()}>{check.isPending ? "Checking…" : "Check now"}</button></div>
+    {(save.isError || check.isError) && <p role="alert">{(save.error ?? check.error)?.message}</p>}
+  </section>;
+}
+
 function AccountLimits({ selected }: { selected?: string }) {
   const limits = useLimits();
   const meterList = useRef<HTMLDivElement>(null);
@@ -250,6 +288,7 @@ function AccountLimits({ selected }: { selected?: string }) {
         </article>;
       })}
     </div>}
+    <CodexQuotaRecoverySettings />
   </section>;
 }
 

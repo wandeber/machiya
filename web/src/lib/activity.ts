@@ -2,7 +2,7 @@ import type { ActivityItem, ActivitySource, ActivityState } from "../../../mcp/a
 export type { ActivityDelivery, ActivityItem, ActivityPage, ActivitySnapshot, ActivitySource, ActivityState, ActivityTask, NativeQuestionGroup } from "../../../mcp/agent-control/src/activity/types";
 
 export const sourceNames = { codex: "Codex", "codex-cli": "Codex CLI", pi: "Pi", openchamber: "OpenChamber", control: "Agent Control" };
-export const stateNames = { working: "Working", waiting: "Waiting", queued: "Queued", completed: "Completed", failed: "Failed", stopped: "Stopped", unknown: "No signal" };
+export const stateNames = { working: "Working", waiting: "Waiting", quota: "Waiting for quota", queued: "Queued", completed: "Completed", failed: "Failed", stopped: "Stopped", unknown: "No signal" };
 
 export function activitySourceLabel(item: Pick<ActivityItem, "source" | "codexProfile">) {
   const source = sourceNames[item.source];
@@ -23,7 +23,7 @@ export interface ActivityBranch {
 export const conversationKey = (item: ActivityItem) => item.agentId ? "control:" + item.agentId : item.id;
 
 export function isCurrent(state: ActivityState) {
-  return state === "working" || state === "waiting" || state === "queued";
+  return state === "quota" || state === "working" || state === "waiting" || state === "queued";
 }
 
 /** Filters keep ancestors for context, but never count them as extra matches. */

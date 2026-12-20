@@ -117,6 +117,11 @@ export async function runInteractiveCliTurn(job: InteractiveCliJob, control: Int
       });
   };
   const notification = (message: { method: string; params?: unknown }) => {
+    if (message.method === "account/rateLimits/updated" || message.method === "account/updated") {
+      // Only a wake-up signal. The watcher will verify owner and capacity again.
+      try { db.prepare("delete from codex_quota_watch where id=2").run(); } catch { /* Older controller. */ }
+      return;
+    }
     const p = record(message.params);
     if (!threadId || p.threadId !== threadId) return;
     if (message.method === "thread/settings/updated") { confirmAccess(record(p.threadSettings)); return; }
