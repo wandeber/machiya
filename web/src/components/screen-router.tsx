@@ -11,7 +11,7 @@ import { OfficeShell } from "./office-shell";
 import { OfficeUsage, type UsageView } from "./office-usage";
 import { ActivityShell } from "./activity-shell";
 import { OfficeSettings } from "./office-settings";
-import { isOfficeSection, type SettingsSection } from "./settings-navigation";
+import { isOfficeSection, isSettingsSection, type SettingsSection, type SettingsTarget } from "./settings-navigation";
 import { getMcpAppClient, shouldTryMcpApp, subscribeMcpConsoleState } from "@/lib/mcp-app";
 import { useBrowserOfficeControl } from "./browser-office-control";
 import { applyWidgetOperation } from "./office-widget-control";
@@ -48,8 +48,11 @@ export function ScreenRouter() {
   const [sceneRequest, setSceneRequest] = useState<{ outside: boolean }>();
   const finishSceneRequest = useCallback(() => setSceneRequest(undefined), []);
   const lastSettingsSection = useRef<SettingsSection>(shouldTryMcpApp() ? "agents" : "settings");
+  const previousScreen = useRef<Exclude<Screen, SettingsSection>>(shouldTryMcpApp() ? "subagents" : "office");
+  const lastConversation = useRef<DesktopConversation>({});
   const selectScreen = useCallback((next: Screen) => {
-    if (next === "agents" || next === "flows" || isOfficeSection(next)) lastSettingsSection.current = next;
+    if (isSettingsSection(next)) lastSettingsSection.current = next;
+    else previousScreen.current = next;
     setScreen(next);
   }, []);
   const navigate = useCallback((next: Screen) => {
@@ -92,20 +95,33 @@ export function ScreenRouter() {
     });
   });
   const openDesktopChat = useCallback((target: DesktopConversation) => {
+    lastConversation.current = target;
     setDesktopChat(target);
     selectScreen("conversations");
     window.location.hash = desktopConversationHash(target);
   }, [selectScreen]);
   const recordDesktopChat = useCallback((target: DesktopConversation) => {
+    lastConversation.current = target;
     window.history.replaceState(window.history.state, "", desktopConversationHash(target));
   }, []);
+  const navigateSettings = (target: SettingsTarget) => {
+    if (target !== "back") return navigate(target);
+    const previous = previousScreen.current;
+    if (previous === "conversations") return openDesktopChat(lastConversation.current);
+    if (previous === "usage") {
+      selectScreen("usage");
+      selectReport(usageView);
+      return;
+    }
+    navigate(previous);
+  };
   const navigateDesktop = useCallback((next: DesktopDestination) => {
     if (next === "building" || next === "office") {
       setSceneRequest({ outside: next === "building" });
       openOffice();
     } else if (next === "conversations") {
       if (window.location.hash.split("?")[0] !== "#/conversations") openDesktopChat({});
-    } else if (next === "settings" && isOfficeSection(lastSettingsSection.current)) navigate(lastSettingsSection.current);
+    } else if (next === "settings") navigate(lastSettingsSection.current);
     else navigate(next);
   }, [navigate, openOffice, openDesktopChat]);
   useEffect(() => {
@@ -123,7 +139,8 @@ export function ScreenRouter() {
       const { hash, search } = window.location;
       const route = mode ? hash.slice(2).split("?")[0] : hash.slice(2);
       if (mode === "chat" || (mode === "main" && route === "conversations")) {
-        setDesktopChat(readDesktopConversation(hash));
+        lastConversation.current = readDesktopConversation(hash);
+        setDesktopChat(lastConversation.current);
         selectScreen("conversations");
         return;
       }
@@ -159,11 +176,11 @@ export function ScreenRouter() {
 
   if (!screen) return null;
   const fullConsole = screen === "console";
-  const settings = screen === "agents" || screen === "flows" || isOfficeSection(screen);
+  const settings = isSettingsSection(screen);
   const navigation = screen === "usage" ? <nav className="screen-navigation usage-navigation" aria-label="Agent Control screens">
     <button className="screen-navigation-link" type="button" onClick={openOffice}><ArrowLeft size={16} />Offices</button>
     <ConnectionIndicator /><RefreshButton labeled={false} />
-    <button className="screen-navigation-link" aria-label="Settings" title="Settings" type="button" onClick={() => navigate("settings")}><Settings size={16} /></button>
+    <button className="screen-navigation-link" aria-label="Settings" title="Settings" type="button" onClick={() => navigate(lastSettingsSection.current)}><Settings size={16} /></button>
   </nav> : <nav aria-label="Agent Control screens" className={screen === "office" ? "office-view-picker" : "screen-navigation"}>
     <strong>{screen === "activity" || screen === "office" ? <span className="activity-brand"><Activity size={18} /> Agent Control</span> : settings ? "Settings" : fullConsole ? "Full Console" : "Subagents"}</strong>
     {/* Fragment routes keep the single embedded MCP resource loaded.
@@ -185,21 +202,21 @@ export function ScreenRouter() {
   const office = screen === "office" || screen === "conversations";
   return (
     <ConsoleSelectionProvider>
-      <div className="agent-control-app" data-screen={screen} data-desktop={desktop}
+      <div className="agent-control-app" data-screen={screen} data-desktop={desktop} data-settings={settings || undefined}
         data-platform={desktop && window.__AGENT_CONTROL_PLATFORM__}>
-        {desktop === "main" && <DesktopNavigation screen={screen} onNavigate={navigateDesktop} unreadCounts={{
+        {desktop === "main" && !settings && <DesktopNavigation screen={screen} onNavigate={navigateDesktop} unreadCounts={{
           teams: teams.unread.size,
           mail: mail.query.data?.connections.reduce((n, item) => n + item.messages.filter(message => message.unread).length, 0),
           telegram: telegram.query.data?.chats.reduce((n, item) => n + item.unread, 0)
         }} />}
-        {!desktop && screen !== "office" && navigation}
+        {!desktop && screen !== "office" && (!settings || shouldTryMcpApp()) && navigation}
         <div className="agent-control-screen">
           {screen === "relay" ? <LiveUpdates relay={relay} onOpen={navigateDesktop}/> :
            screen === "telegram" ? <TelegramRoom room={telegram} onBack={() => navigateDesktop("building")} /> :
            screen === "mail" ? <MailRoom room={mail} onBack={() => navigateDesktop("building")}
              message={desktopMail} intent={browserOffice.mailIntent} finishMail={browserOffice.finishMail} mailReader={browserOffice.mailReader} /> :
            screen === "calendar" ? <CalendarRoom room={calendar} /> : screen === "teams" ? <TeamsRoom room={teams} onBack={() => navigateDesktop("building")} /> :
-           isOfficeSection(screen) ? <OfficeSettings section={screen} onSelect={navigate} desktop={desktop === "main"}/>
+           isOfficeSection(screen) ? <OfficeSettings section={screen} onSelect={navigateSettings} desktop={desktop === "main"}/>
            : screen === "usage" ? <OfficeUsage selection={{}} navigation={{ report: usageView, select: selectReport }} /> : office ? <OfficeShell navigation={!desktop && navigation}
             widgets={desktop === "main" ? [
               { id: "calendar", label: "Calendar", minWidth: 1, content: <CalendarRoomPreview room={calendar} onOpen={() => navigate("calendar")}/> },
@@ -211,7 +228,7 @@ export function ScreenRouter() {
             ] : undefined}
             onOpenConversation={() => navigate("subagents")} browser={desktop === "chat" ? undefined : browserOffice}
             desktop={desktop ? { mode: desktop, chat: screen === "conversations" ? desktopChat ?? {} : undefined, sceneRequest,
-              finishSceneRequest, openChat: openDesktopChat, recordChat: recordDesktopChat, openOffice, openTeams, teams } : undefined} /> : screen === "activity" ? <ActivityShell onOpenConversation={() => navigate("subagents")} /> : screen === "flows" ? <FlowsShell onNavigate={navigate} /> : screen === "agents" ? <AgentsShell onNavigate={navigate} /> : fullConsole ? <ConsoleShell onOpenConversation={() => navigate("subagents")} /> : <SubagentsShell />}
+              finishSceneRequest, openChat: openDesktopChat, recordChat: recordDesktopChat, openOffice, openTeams, teams } : undefined} /> : screen === "activity" ? <ActivityShell onOpenConversation={() => navigate("subagents")} /> : screen === "flows" ? <FlowsShell onNavigate={navigateSettings} /> : screen === "agents" ? <AgentsShell onNavigate={navigateSettings} /> : fullConsole ? <ConsoleShell onOpenConversation={() => navigate("subagents")} /> : <SubagentsShell />}
         </div>
       </div>
     </ConsoleSelectionProvider>

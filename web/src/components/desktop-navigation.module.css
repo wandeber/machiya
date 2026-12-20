@@ -64,10 +64,10 @@
   min-height: 36px;
 }
 
-.rail button:hover, .connection > button[aria-expanded="true"] { color: #fff; background: #333449; }
+.rail button:hover, .footer button:hover, .connection > button[aria-expanded="true"] { color: #fff; background: #333449; }
 .rail nav button[aria-current="page"] { color: #e6fff6; background: #354c50; font-weight: 625; }
 .rail nav button[aria-current="page"] svg { color: #a0efcf; }
-.rail button:focus-visible { outline: 2px solid #96e5c7; outline-offset: -2px; }
+.rail button:focus-visible, .footer button:focus-visible { outline: 2px solid #96e5c7; outline-offset: -2px; }
 .rail kbd { visibility: hidden; color: #a09eb6; font: 10px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 .rail nav button:is(:hover, :focus-visible) kbd { visibility: visible; }
 .rail nav button[aria-current="page"] kbd { color: #b7d2ca; }
@@ -95,6 +95,7 @@
   overflow: visible;
 }
 .footer {
+  font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   padding: 8px 8px 16px;
   --signal: #89d9be;
 }
@@ -150,6 +151,17 @@
   width: 100%;
   padding: 8px 10px;
   border-radius: 7px;
+}
+
+@media (max-width: 760px) {
+  :global([data-settings]) .footer { padding: 0; }
+  :global([data-settings]) .connection > button { display: flex; padding: 10px; }
+  :global([data-settings]) .connection > button > :not(:first-child) { display: none; }
+  :global([data-settings]) .connectionPanel {
+    --menu-origin: top right;
+    --menu-offset: -6px;
+    inset: calc(100% + 6px) 0 auto auto;
+  }
 }
 
 .rail[data-collapsed="true"] nav span,

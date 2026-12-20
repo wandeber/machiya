@@ -113,11 +113,16 @@ records goals and heartbeats, and delivers subscription events.
 
 ## Configured Agents
 
-**Settings** keeps only **Agents** and **Flows** in its sidebar. Each section
-opens a catalog in the main area; selecting an entry opens its configuration or
-flow diagram, with a Back button to return to the catalog. Subagents and Full
-Console remain execution views, and returning to Settings restores its last
-section. A direct flow link or MCP request with `flow_id` opens that flow's
+**Settings** opens a dedicated screen. Its sidebar groups **Camera & tour**,
+**Quota recovery** and **Usage & privacy** under **Preferences**, with **Agents**
+and **Flows** under **Automation**. In narrow windows, open the section menu at
+the top. **Back to app** returns to the previous view. Reopening Settings
+restores the last section.
+
+Select an agent or flow to see its configuration or diagram. The desktop
+shortcuts ⌘7 for Agents and ⌘6 for Flows still work (Ctrl on Windows).
+The embedded MCP panel keeps the two automation catalogs and its console
+controls. A direct flow link or MCP request with `flow_id` opens that flow's
 details without starting a run.
 
 The **Settings → Agents** section (`#/agents`) combines bundled development agents with a personal catalog of reusable agents.

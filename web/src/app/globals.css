@@ -1566,22 +1566,31 @@ select {
 .agent-control-app .react-flow__controls-button { background: var(--panel-solid); color: var(--foreground); border-color: var(--line); fill: currentColor; }
 .agent-control-app .react-flow__minimap { background: var(--panel-solid); }
 
-/* The sidebar only switches sections; catalogs and details share the main area. */
-.settings-shell { display:grid; grid-template-columns:200px minmax(0,1fr); min-height:0; background:var(--background); color:var(--foreground); }
-.settings-sidebar { min-height:0; border-right:1px solid var(--line); background:var(--panel); }
+/* Settings catalogs and detail editors share the same content area. */
 .settings-content { display:flex; flex-direction:column; min-width:0; min-height:0; }
 .settings-content > :is(.agent-editor,.flow-preview-main,.agents-screen-state) { flex:1; }
-.settings-navigation { display:flex; flex-direction:column; gap:4px; padding:12px; }
-.settings-section-link { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:8px; color:var(--muted); font-size:12px; text-align:left; }
-.settings-section-link:hover { background:var(--raised); color:var(--foreground); }
-.settings-section-link[aria-current="page"] { background:var(--raised); color:var(--foreground); font-weight:600; }
-.settings-section-link:focus-visible { outline:2px solid #2dd4bf; outline-offset:2px; }
-.settings-catalog { flex:1; min-height:0; overflow:auto; }
-.settings-catalog-inner { width:min(100%,1000px); margin:0 auto; padding:36px 36px 40px; }
+.settings-inner {
+  container: settings / inline-size;
+  width: min(100%, 960px);
+  margin: 0 auto;
+  padding: clamp(18px, 3.2vw, 36px) clamp(14px, 4vw, 48px) 56px;
+}
+.settings-inner > header h1 { font-size: 27px; font-weight: 670; letter-spacing: -.9px; line-height: 1.3; }
+.settings-catalog {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--text);
+  --panel: var(--surface);
+  --line: var(--border);
+  --muted: var(--subtle);
+  --foreground: var(--text);
+}
 .settings-catalog-heading { display:flex; justify-content:space-between; align-items:center; gap:20px; margin-bottom:28px; }
-.settings-catalog-heading h1 { font-size:24px; font-weight:600; letter-spacing:-.025em; }
 .settings-catalog-heading p { max-width:580px; margin-top:7px; font-size:12px; line-height:1.6; color:var(--muted); }
-.settings-catalog-heading > button { flex-shrink:0; }
+.settings-catalog-heading > button { flex-shrink:0; font-size:12px; color:var(--surface); background:var(--green); }
+.settings-catalog-heading > button:hover:enabled { background:color-mix(in srgb,var(--green) 88%,var(--text)); }
 .settings-catalog-toolbar { display:flex; align-items:center; gap:16px; margin-bottom:24px; }
 .settings-catalog-toolbar > span { color:var(--muted); font-size:11px; white-space:nowrap; }
 .settings-search { display:flex; align-items:center; gap:9px; width:min(100%,360px); min-width:0; padding:9px 11px; border:1px solid var(--line); border-radius:8px; color:var(--muted); background:var(--panel); }
@@ -1595,7 +1604,12 @@ select {
 .settings-entry + .settings-entry { border-top:1px solid var(--line); }
 .settings-entry:hover { background:color-mix(in srgb,var(--raised) 60%,var(--panel)); }
 .settings-entry-main { display:flex; align-items:center; gap:16px; flex:1; min-width:0; text-align:left; }
-.settings-entry .agent-avatar { flex-shrink:0; }
+.settings-entry .agent-avatar {
+  flex-shrink: 0;
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 9%, var(--surface));
+  border-color: color-mix(in srgb, var(--green) 22%, var(--surface));
+}
 .settings-entry-copy { flex:1; min-width:0; }
 .settings-entry-title { display:flex; align-items:baseline; min-width:0; gap:12px; }
 .settings-entry-title strong { min-width:0; font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -1611,8 +1625,8 @@ select {
 .settings-back:hover { color:var(--foreground); background:var(--raised); }
 .settings-back:focus-visible { outline:2px solid #8073d8; outline-offset:2px; }
 .flow-preview-heading .settings-back { margin:0 0 10px -6px; }
-@media (max-width:900px) { .settings-shell { grid-template-columns:170px minmax(0,1fr); } .settings-catalog-inner { padding:28px 22px; } .settings-entry { gap:12px; padding:15px; } }
-@media (max-width:650px) { .settings-shell { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); } .settings-sidebar { border-right:0; border-bottom:1px solid var(--line); } .settings-navigation { flex-direction:row; flex-wrap:wrap; padding:7px 10px; gap:6px; } .settings-section-link { flex:1 0 auto; justify-content:center; padding:7px 10px; } .settings-catalog-inner { padding:24px 16px; } .settings-catalog-heading { align-items:flex-start; gap:12px; margin-bottom:22px; } .settings-catalog-heading h1 { font-size:22px; } .settings-catalog-heading p { font-size:11px; } .settings-entry-main { gap:12px; } .settings-entry { gap:12px; padding:14px; } .settings-entry-title { gap:8px; } .settings-entry-title strong { font-size:13px; } .settings-entry-title small { font-size:10px; } .settings-entry-description { font-size:11px; } .settings-entry-open { font-size:0; gap:0; } .agent-editor-header { flex-wrap:wrap; } .agent-editor-actions { margin-left:auto; } }
+@media (max-width:900px) { .settings-entry { gap:12px; padding:15px; } }
+@media (max-width:650px) { .settings-catalog-heading { align-items:flex-start; gap:12px; margin-bottom:22px; } .settings-catalog-heading p { font-size:11px; } .settings-entry-main { gap:12px; } .settings-entry { gap:12px; padding:14px; } .settings-entry-title { gap:8px; } .settings-entry-title strong { font-size:13px; } .settings-entry-title small { font-size:10px; } .settings-entry-description { font-size:11px; } .settings-entry-open { font-size:0; gap:0; } .agent-editor-header { flex-wrap:wrap; } .agent-editor-actions { margin-left:auto; } }
 
 /* Reusable agents follow the compact density of Codex settings while keeping
    editing and capability ordering usable in the embedded panel. */

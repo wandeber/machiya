@@ -31,12 +31,10 @@
   overflow: hidden;
 }
 
-.agent-control-app[data-desktop="main"] .settings-shell {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+.agent-control-app[data-desktop="main"][data-settings] .agent-control-screen {
+  grid-area: 1 / 1 / -1 / -1;
 }
 
-.agent-control-app[data-desktop="main"] .settings-sidebar { display: none; }
 .agent-control-app[data-desktop] .office-shell[data-conversations="true"] { overflow: hidden; }
 /* Reveal the skyline behind the rail without rescaling its pixel art on every frame. */
 .agent-control-app[data-desktop="main"] .office-city { clip-path: inset(0 0 0 var(--desktop-rail-width)); }

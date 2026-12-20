@@ -12,9 +12,9 @@ import { useFlowPreview, type FlowDefinition, type FlowPromptPreview } from "@/l
 import { useConsoleSelection } from "./console-selection";
 import { PhaseEdgeOverlay } from "./flow-phase-graph";
 import { FlowQuestionNode } from "./flow-question-node";
-import { SettingsLayout, type SettingsSection } from "./settings-navigation";
+import { SettingsLayout, type SettingsTarget } from "./settings-navigation";
 
-export function FlowsShell({ onNavigate }: { onNavigate: (section: SettingsSection) => void }) {
+export function FlowsShell({ onNavigate }: { onNavigate: (section: SettingsTarget) => void }) {
   const { selectedFlowId, setSelectedFlowId, projectDir, registerRefresh, setConnection } = useConsoleSelection();
   const { data, definition, connection, refresh } = useFlowPreview(projectDir, selectedFlowId);
   const [query, setQuery] = useState("");
@@ -46,18 +46,21 @@ export function FlowsShell({ onNavigate }: { onNavigate: (section: SettingsSecti
   const showList = () => {
     setSelectedFlowId(null);
     if (!shouldTryMcpApp()) {
-      const url = new URL(window.location.href); url.searchParams.delete("flow_id");
+      const url = new URL(window.location.href);
+      // Replacing an unchanged history entry can restore the old hash after navigation.
+      if (!url.searchParams.has("flow_id")) return;
+      url.searchParams.delete("flow_id");
       window.history.replaceState(window.history.state, "", url.href);
     }
   };
-  const navigateSettings = (section: SettingsSection) => {
+  const navigateSettings = (section: SettingsTarget) => {
     showList();
     if (section !== "flows") onNavigate(section);
   };
   const flows = data?.flows.filter(flow => `${flow.flow_id ?? flow.directory_name} ${flow.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) ?? [];
 
   return <SettingsLayout section="flows" onSelect={navigateSettings}>
-    {!detailOpen ? <section className="settings-catalog agent-scroll" aria-label="Flow catalog"><div className="settings-catalog-inner">
+    {!detailOpen ? <section className="settings-catalog agent-scroll" aria-label="Flow catalog"><div className="settings-inner">
       <header className="settings-catalog-heading"><div><h1>Flows</h1><p>Explore workflows, their phases, and the agents that carry them out.</p></div></header>
       <div className="settings-catalog-toolbar"><label className="settings-search"><Search size={15} /><input aria-label="Search flows" placeholder="Search flows" value={query} onChange={event => setQuery(event.target.value)} /></label>{data ? <span>{data.flows.length} {data.flows.length === 1 ? "flow" : "flows"}</span> : null}</div>
       {data?.catalogs.map(catalog => {

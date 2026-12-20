@@ -50,7 +50,7 @@ import {
 import { AgentDefinitionSaveQueue, flushDeferredAgentSaves, saveDefinitionUpdate, type AgentSaveState } from "@/lib/agent-definition-save-queue";
 import { CharacterPicker } from "./agent-character";
 import { useConsoleSelection } from "./console-selection";
-import { SettingsLayout, type SettingsSection } from "./settings-navigation";
+import { SettingsLayout, type SettingsTarget } from "./settings-navigation";
 
 type CapabilityTab = "plugins" | "skills" | "mcp_servers";
 
@@ -60,7 +60,7 @@ interface SaveIssue {
   autosave: boolean;
 }
 
-export function AgentsShell({ onNavigate }: { onNavigate: (section: SettingsSection) => void }) {
+export function AgentsShell({ onNavigate }: { onNavigate: (section: SettingsTarget) => void }) {
   const { projectDir, selectionHydrated, registerRefresh, selectRun, setConnection, setSelectedAgentId } = useConsoleSelection();
   const [catalog, setCatalog] = useState<AgentCatalogResult | null>(null);
   const [inventory, setInventory] = useState<AgentDefinitionInventoryResult | null>(null);
@@ -371,7 +371,7 @@ export function AgentsShell({ onNavigate }: { onNavigate: (section: SettingsSect
     setLaunchPrompt("");
     setLaunchError(null);
   };
-  const navigateSettings = (section: SettingsSection) => {
+  const navigateSettings = (section: SettingsTarget) => {
     showList();
     if (section !== "agents") onNavigate(section);
   };
@@ -469,7 +469,7 @@ export function AgentsShell({ onNavigate }: { onNavigate: (section: SettingsSect
             />
           </section>
         </div>
-      </> : <section className="settings-catalog agent-scroll" aria-label="Agent catalog"><div className="settings-catalog-inner">
+      </> : <section className="settings-catalog agent-scroll" aria-label="Agent catalog"><div className="settings-inner">
         <header className="settings-catalog-heading"><div><h1>Agents</h1><p>Reusable agents, each with their own instructions and capabilities.</p></div><button className="agent-primary-button" type="button" disabled={blocked} onClick={() => void createAgent()}><Plus size={15} />Create agent</button></header>
         {issue ? <IssueBanner issue={issue} onRetry={issue.autosave && !issue.conflict ? () => { setIssue(null); queue.retry(); } : undefined} onRefresh={() => void refreshAndReapply()} /> : null}
         <div className="settings-catalog-toolbar"><label className="settings-search"><Search size={15} /><input aria-label="Search agents" placeholder="Search agents" value={query} onChange={event => setQuery(event.target.value)} /></label><span>{catalog.agents.length} {catalog.agents.length === 1 ? "agent" : "agents"}</span>{saveState !== "saved" ? <SaveStatus state={saveState} /> : null}</div>

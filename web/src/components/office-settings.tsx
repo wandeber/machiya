@@ -5,7 +5,7 @@ import { agentDefinitionHttp } from "@/lib/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Keyboard, MousePointer2, Route } from "lucide-react";
 import { idleLabel, idleSeconds, setOfficePreference, tourPace, useOfficePreferences, wheelModes, type OfficePreferences } from "@/lib/office-preferences";
-import { SettingsLayout, officeSections, type OfficeSection, type SettingsSection } from "./settings-navigation";
+import { SettingsLayout, settingsSection, type OfficeSection, type SettingsTarget } from "./settings-navigation";
 import { useConsoleSelection } from "./console-selection";
 import { AgentCharacter } from "./agent-character";
 import { UsagePrivacy } from "./office-cache";
@@ -75,7 +75,7 @@ function CameraSettings() {
 }
 
 export function OfficeSettings({ section, onSelect, desktop }: {
-  section: OfficeSection; onSelect: (id: SettingsSection) => void; desktop: boolean;
+  section: OfficeSection; onSelect: (id: SettingsTarget) => void; desktop: boolean;
 }) {
   const { registerRefresh, setConnection } = useConsoleSelection();
   const client = useQueryClient();
@@ -89,14 +89,10 @@ export function OfficeSettings({ section, onSelect, desktop }: {
     setConnection(health.isError ? "offline" : health.isPending ? "connecting" : "live");
   }, [health.isError, health.isPending, setConnection]);
   return <SettingsLayout section={section} onSelect={onSelect}>
-    <div className={styles.screen} key={section}><div className={styles.inner}>
-      <header className={styles.title} data-tauri-drag-region={desktop && window.__AGENT_CONTROL_PLATFORM__ === "macos" ? "" : undefined}>
-        <h1>Settings</h1>
+    <div className={styles.screen} key={section}><div className="settings-inner">
+      <header data-tauri-drag-region={desktop && window.__AGENT_CONTROL_PLATFORM__ === "macos" ? "" : undefined}>
+        <h1>{settingsSection(section).label}</h1>
       </header>
-      {desktop && <nav className={styles.tabs} aria-label="Settings sections">
-        {officeSections.map(({ id, icon: Icon, label }) => <button key={id} type="button" aria-current={section === id ? "page" : undefined}
-          onClick={() => onSelect(id)}><Icon size={16} aria-hidden="true"/>{label}</button>)}
-      </nav>}
       {section === "settings" ? <CameraSettings/> : section === "quota-recovery" ? <RecoverySettings/> : <UsagePrivacy/>}
     </div></div>
   </SettingsLayout>;
