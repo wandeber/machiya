@@ -1,3 +1,4 @@
+import { lastHumanTurn } from "./cache-turn.js";
 import { estimateTokenCost, loadPricing } from "../core/pricing.js";
 export const UNASSIGNED_COMPANY = "unassigned";
 const PAGE_SIZE = 30;
@@ -64,7 +65,7 @@ function included(scope, owner, sessionId) {
         && (!scope.botId || scope.botId === owner.botId)
         && (!scope.threadId || scope.threadId === sessionId);
 }
-export function summarizeUsage(records, attribution, scope, since, observedAt, threadPage = 0) {
+export function summarizeUsage(records, attribution, scope, since, observedAt, threadPage = 0, showLast = true) {
     const catalog = pricingCatalog();
     const totals = new Totals();
     const models = new Map();
@@ -99,7 +100,7 @@ export function summarizeUsage(records, attribution, scope, since, observedAt, t
         model.threads.add(entry.sessionId);
         let thread = threads.get(entry.sessionId);
         if (!thread) {
-            thread = { sum: new Totals(), entry, owner };
+            thread = { rows: [], sum: new Totals(), entry, owner };
             threads.set(entry.sessionId, thread);
         }
         if (entry.timestamp > thread.entry.timestamp) {
@@ -107,6 +108,8 @@ export function summarizeUsage(records, attribution, scope, since, observedAt, t
             thread.owner = owner;
         }
         thread.sum.add(entry, cost);
+        if (showLast)
+            thread.rows.push(entry);
     }
     const modelRows = Array.from(models, ([key, { sum, entry, threads, pricing }]) => ({
         ...sum.result(), key, provider: entry.provider, model: entry.model, harness: entry.harness, threads: threads.size,
@@ -115,7 +118,8 @@ export function summarizeUsage(records, attribution, scope, since, observedAt, t
     modelRows.sort((a, b) => ((b.tokens.input ?? 0) + (b.tokens.output ?? 0)) - ((a.tokens.input ?? 0) + (a.tokens.output ?? 0)) || a.key.localeCompare(b.key));
     const recent = [...threads.values()].sort((a, b) => b.entry.timestamp - a.entry.timestamp || a.entry.sessionId.localeCompare(b.entry.sessionId));
     const offset = threadPage * PAGE_SIZE;
-    const threadRows = recent.slice(offset, offset + PAGE_SIZE).map(({ sum, entry, owner }) => ({
+    const threadRows = recent.slice(offset, offset + PAGE_SIZE).map(({ sum, entry, owner, rows }) => ({
+        lastTurn: showLast ? lastHumanTurn(rows, since) : undefined,
         ...sum.result(), ...owner, threadId: entry.sessionId, latestAt: entry.timestamp, harness: entry.harness,
     }));
     return {

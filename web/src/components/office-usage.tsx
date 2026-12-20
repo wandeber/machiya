@@ -7,8 +7,9 @@ import { agentDefinitionHttp } from "@/lib/api";
 import { isCurrent, type ActivityDelivery, type ActivityItem } from "@/lib/activity";
 import { billboardLimits, isNativeCodexQuota, quotaForSession, quotaHarnesses, quotaRotationMs, remainingPercent } from "@/lib/office-quota";
 import type {
-  QuotaHarness, QuotaMeter, QuotaWindow, UsageDashboard, UsageDays, UsageHarness, UsageScope, UsageTokens, UsageTotals,
+  QuotaHarness, QuotaMeter, QuotaWindow, UsageDashboard, UsageDays, UsageScope, UsageTokens, UsageTotals,
 } from "../../../mcp/agent-control/src/usage/types";
+import { CachePerformance, harnessNames, LastTurn, turnCaption } from "./office-cache";
 import { OfficeDialog } from "./office-forms";
 import { useConsoleSelection } from "./console-selection";
 import sign from "./office-usage-sign.module.css";
@@ -21,15 +22,6 @@ const formatUsd = new Intl.NumberFormat(undefined, { style: "currency", currency
 const signAmount = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const formatPercent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const harnessNames: Record<UsageHarness, string> = {
-  codex: "Codex Desktop",
-  "codex-cli": "Codex CLI",
-  "codex-unknown": "Codex · client unknown",
-  openchamber: "OpenChamber",
-  opencode: "OpenCode",
-  "opencode-unknown": "OpenCode / OpenChamber",
-  pi: "Pi",
-};
 const badgeLabels: Record<QuotaHarness, string> = { codex: "Desktop", "codex-cli": "CLI", openchamber: "OpenChamber", opencode: "OpenCode" };
 const providers: Record<string, string> = {
   openai: "ChatGPT / Codex", "github-copilot": "GitHub Copilot", "opencode-go": "OpenCode Go",
@@ -386,6 +378,7 @@ export function OfficeUsage({ selection, sessions, onClose }: {
 }) {
   const [scope, setScope] = useState<OfficeUsageSelection>(selection);
   const [days, setDays] = useState<UsageDays>(7);
+  const [cache, setCache] = useState(false);
   const [view, setView] = useState<"models" | "threads">("models");
   const [page, setPage] = useState(0);
   const usage = useUsage({ ...scope, client: selection.client }, days, page);
@@ -414,13 +407,19 @@ export function OfficeUsage({ selection, sessions, onClose }: {
       <AccountLimits selected={selection.limitId} />
       <section className={styles.usage} aria-labelledby="office-observed-usage">
         <div className={styles.sectionTitle}><ChartNoAxesColumn size={17} /> <h3 id="office-observed-usage">{selection.client ? "Observed Codex usage" : "Observed usage"}</h3></div>
-        {selection.client && <p className={styles.explanation}>Usage combines the Codex sessions observed in this scope. The breakdown identifies clients and threads.</p>}
+        <div className={styles.filters}>
+          <div className={styles.period} role="group" aria-label="Usage report">
+            <button type="button" aria-pressed={!cache} onClick={() => setCache(false)}>Token usage</button>
+            <button type="button" aria-pressed={cache} onClick={() => setCache(true)}>Cache performance</button>
+          </div>
+        </div>
+        {!cache && selection.client && <p className={styles.explanation}>Usage combines the Codex sessions observed in this scope. The breakdown identifies clients and threads.</p>}
         <div className={styles.filters}>
           <div className={styles.period} aria-label="Usage period" role="group">
             {([1, 7, 30] as const).map(daysOption => <button key={daysOption} type="button" aria-pressed={days === daysOption}
               onClick={() => { setDays(daysOption); setPage(0); }}>{daysOption === 1 ? "24 hours" : daysOption + " days"}</button>)}
           </div>
-          {directory && <div className={styles.selects}>
+          {!cache && directory && <div className={styles.selects}>
             <label>Company<select aria-label="Company" value={scope.companyId ?? ""} onChange={event => select({ companyId: event.target.value || undefined })}>
               <option value="">All sessions</option>
               {directory.companies.map(company => <option value={company.id} key={company.id}>{company.name}</option>)}
@@ -448,9 +447,14 @@ export function OfficeUsage({ selection, sessions, onClose }: {
             <X size={15} />
           </button>
         </div>}
+        {cache ? <CachePerformance days={days} scope={scope}/> : <>
         {(usage.isPending || usage.isPlaceholderData) && <p role="status" className={styles.message}>Reading token counts from local sessions…</p>}
         {usage.isError && <p role="alert" className={styles.message}>Local usage is unavailable. <button onClick={() => void usage.refetch()}>Retry</button></p>}
         {result && <>
+          {scope.threadId && result.threads[0]?.lastTurn && <>
+            <LastTurn turn={result.threads[0].lastTurn} harness={result.threads[0].harness} />
+            <h4>Thread totals · Selected period</h4>
+          </>}
           <dl className={styles.summary}>
             <div><dt>Input tokens</dt><dd>{displayedTokens(result.totals, "input")}</dd></div>
             <div><dt>Output tokens</dt><dd>{displayedTokens(result.totals, "output")}</dd></div>
@@ -491,7 +495,8 @@ export function OfficeUsage({ selection, sessions, onClose }: {
               const name = row.title || sessionNames.get(row.threadId) || (row.threadId.length > 28 ? row.threadId.slice(0, 27) + "…" : row.threadId);
               return <button type="button" className={styles.row} title={row.threadId} key={row.threadId}
                 aria-label={"Filter to " + name} onClick={() => { select({ ...scope, threadId: row.threadId, threadName: name }); setView("models"); }}>
-                <span className={styles.identity}><ArrowDownRight size={14} /><span><strong>{name}</strong><small>{harnessNames[row.harness]} · {dateTime.format(row.latestAt)}</small></span></span>
+                <span className={styles.identity}><ArrowDownRight size={14} /><span><strong>{name}</strong><small>{harnessNames[row.harness]} · {dateTime.format(row.latestAt)}</small>
+                  {row.lastTurn && <small>{turnCaption(row.lastTurn)}</small>}</span></span>
                 <span><small>Input</small>{displayedTokens(row, "input")}</span>
                 <span><small>Output</small>{displayedTokens(row, "output")}</span>
                 <span><small>API USD</small>{displayedCost(row)}</span>
@@ -511,6 +516,7 @@ export function OfficeUsage({ selection, sessions, onClose }: {
             <p>— means unavailable. ≥ marks a subtotal from the records that reported that field.</p>
             <p>Local snapshot · {dateTime.format(result.observedAt)}</p>
           </details>
+        </>}
         </>}
       </section>
     </div>

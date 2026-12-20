@@ -41,13 +41,59 @@ function filter(query) {
 }
 export class UsageDashboardService {
     attribution;
+    history;
     codexLimitCache = new UsageCache();
     nativeCodexLimitsCache = new UsageCache();
     providerLimitsCache = new UsageCache();
     codexCaches = { 1: new UsageCache(), 7: new UsageCache(), 30: new UsageCache() };
     localCaches = { 1: new UsageCache(), 7: new UsageCache(), 30: new UsageCache() };
-    constructor(attribution) {
+    timer;
+    scan;
+    scannedAt = 0;
+    constructor(attribution, history) {
         this.attribution = attribution;
+        this.history = history;
+        if (history) {
+            this.timer = setInterval(() => this.observe(), CACHE_MS);
+            this.timer.unref();
+            this.observe();
+        }
+    }
+    observe() {
+        if (this.scan || !this.history)
+            return;
+        const history = this.history;
+        this.scan = (async () => {
+            const now = Date.now();
+            const since = history.collectionStart(now);
+            if (since === undefined) {
+                this.scannedAt = 0;
+                return;
+            }
+            const modified = Math.max(since, this.scannedAt - CACHE_MS);
+            const sources = await Promise.all([collectCodexUsage(since, modified), collectLocalUsage(since, modified)]);
+            const rows = sources.flatMap(source => source.entries);
+            history.rememberAccounts(rows);
+            history.capture(rows);
+            this.scannedAt = now;
+        })().catch(() => { this.scannedAt = 0; }).finally(() => { this.scan = undefined; });
+    }
+    async close() {
+        clearInterval(this.timer);
+        await this.scan;
+    }
+    cache(query, change) {
+        if (!this.history)
+            throw new Error("Cache history unavailable.");
+        const { duration, scope } = filter(query);
+        if (change !== undefined) {
+            this.history.update(change);
+            if (this.history.settings.collect)
+                this.observe();
+        }
+        if (scope.threadId)
+            scope.threadId = this.attribution().resolveThreadId(scope.threadId);
+        return this.history.report(duration, Date.now(), scope);
     }
     async read(query) {
         const { duration, page, scope, codexOnly } = filter(query);
@@ -59,10 +105,13 @@ export class UsageDashboardService {
         const sources = await Promise.all(codexOnly ? [codex] : [codex, readSource(this.localCaches[duration], collectLocalUsage, "OpenCode and Pi")]);
         const observedAt = Math.max(...sources.map(source => source.observedAt));
         const attribution = this.attribution();
+        const records = sources.flatMap(source => source.value.entries);
+        this.history?.rememberAccounts(records);
         return {
+            cacheAccounts: [...new Set(records.map(entry => entry.accountKey ?? "unknown"))].sort(),
             observedAt, since, coverage: sources.flatMap(source => source.value.coverage),
             companies: attribution.companies, departments: attribution.departments, bots: attribution.bots,
-            ...summarizeUsage(sources.flatMap(source => source.value.entries), attribution, scope, since, observedAt, page),
+            ...summarizeUsage(records, attribution, scope, since, observedAt, page, this.history?.settings.showLast),
         };
     }
     async limits(query) {

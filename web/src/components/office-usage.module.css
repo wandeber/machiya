@@ -106,7 +106,7 @@
 
 .usage { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 17px; }
 .filters { margin: 10px 0; display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-.period { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); background: var(--paper); border-radius: 9px; }
+.period { display: inline-flex; flex-wrap: wrap; max-width: 100%; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); background: var(--paper); border-radius: 9px; }
 .period button { padding: 4px 9px; min-height: 28px; border: 1px solid transparent; border-radius: 6px; color: var(--subtle); font-weight: 550; font-size: 12px; white-space: nowrap; }
 .period button:hover { color: var(--text); background: var(--raised); }
 .selects { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -126,7 +126,7 @@
 .summary dd { margin-top: 3px; font-size: clamp(14px, 2.45vw, 23px); font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
 .summary dd small { color: var(--subtle); display: inline-block; margin-inline-start: 6px; font-size: 10px; font-weight: 550; }
 .explanation { margin-top: 5px; }
-.resultsTop { margin: 12px 0 7px; display: flex; align-items: center; justify-content: space-between; }
+.resultsTop { margin: 12px 0 7px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-content: space-between; }
 .resultsTop > span { color: var(--subtle); font-size: 11px; }
 .rows { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .row, .rowHeader {

@@ -1,3 +1,4 @@
+import { lastHumanTurn } from "./cache-turn.js";
 import { estimateTokenCost, loadPricing, type CostAmount } from "../core/pricing.js";
 import type { UsageAttribution } from "./attribution.js";
 import type { UsageDashboard, UsageModelRow, UsageRecord, UsageScope, UsageThreadRow, UsageTokens, UsageTotals } from "./types.js";
@@ -70,13 +71,13 @@ function included(scope: UsageScope, owner: UsageScope, sessionId: string): bool
     && (!scope.threadId || scope.threadId === sessionId);
 }
 
-export function summarizeUsage(records: Iterable<UsageRecord>, attribution: UsageAttribution, scope: UsageScope, since: number, observedAt: number, threadPage = 0) {
+export function summarizeUsage(records: Iterable<UsageRecord>, attribution: UsageAttribution, scope: UsageScope, since: number, observedAt: number, threadPage = 0, showLast = true) {
   const catalog = pricingCatalog();
   const totals = new Totals();
   const models = new Map<string, {
     sum: Totals; entry: UsageRecord; threads: Set<string>; pricing: ReturnType<typeof price>;
   }>();
-  const threads = new Map<string, { sum: Totals; entry: UsageRecord; owner: UsageScope & { title?: string } }>();
+  const threads = new Map<string, { rows: UsageRecord[]; sum: Totals; entry: UsageRecord; owner: UsageScope & { title?: string } }>();
   const seen = new Set<string>();
   const resolvedScope = { ...scope, threadId: scope.threadId ? attribution.resolveThreadId(scope.threadId) : undefined };
   for (const entry of records) {
@@ -103,7 +104,7 @@ export function summarizeUsage(records: Iterable<UsageRecord>, attribution: Usag
     model.threads.add(entry.sessionId);
     let thread = threads.get(entry.sessionId);
     if (!thread) {
-      thread = { sum: new Totals(), entry, owner };
+      thread = { rows: [], sum: new Totals(), entry, owner };
       threads.set(entry.sessionId, thread);
     }
     if (entry.timestamp > thread.entry.timestamp) {
@@ -111,6 +112,7 @@ export function summarizeUsage(records: Iterable<UsageRecord>, attribution: Usag
       thread.owner = owner;
     }
     thread.sum.add(entry, cost);
+    if (showLast) thread.rows.push(entry);
   }
   const modelRows: UsageModelRow[] = Array.from(models, ([key, { sum, entry, threads, pricing }]) => ({
     ...sum.result(), key, provider: entry.provider, model: entry.model, harness: entry.harness, threads: threads.size,
@@ -119,7 +121,8 @@ export function summarizeUsage(records: Iterable<UsageRecord>, attribution: Usag
   modelRows.sort((a, b) => ((b.tokens.input ?? 0) + (b.tokens.output ?? 0)) - ((a.tokens.input ?? 0) + (a.tokens.output ?? 0)) || a.key.localeCompare(b.key));
   const recent = [...threads.values()].sort((a, b) => b.entry.timestamp - a.entry.timestamp || a.entry.sessionId.localeCompare(b.entry.sessionId));
   const offset = threadPage * PAGE_SIZE;
-  const threadRows: UsageThreadRow[] = recent.slice(offset, offset + PAGE_SIZE).map(({ sum, entry, owner }) => ({
+  const threadRows: UsageThreadRow[] = recent.slice(offset, offset + PAGE_SIZE).map(({ sum, entry, owner, rows }) => ({
+    lastTurn: showLast ? lastHumanTurn(rows, since) : undefined,
     ...sum.result(), ...owner, threadId: entry.sessionId, latestAt: entry.timestamp, harness: entry.harness,
   }));
   return {

@@ -1,8 +1,11 @@
+import { realpathSync } from "node:fs";
+import { sameNativePath } from "../core/paths.js";
+import { codexNamespace, serviceCodexHome } from "./codex-cli-profiles.js";
 import { label } from "../activity/local.js";
 import { supervisorState } from "../core/agent-conversation-identity.js";
 const roomKey = ({ companyId, departmentId }) => `${companyId}/${departmentId}`;
 export const usageBotId = (companyId, departmentId, definitionId) => `${roomKey({ companyId, departmentId })}/${definitionId}`;
-function nativeSession(agent) {
+function nativeSession(agent, primary) {
     const { backend } = agent;
     const supervised = backend === "codex-cli" || backend === "pi-rpc";
     const state = supervised ? supervisorState({ ...agent,
@@ -12,7 +15,8 @@ function nativeSession(agent) {
     if (typeof nativeId !== "string" || !nativeId)
         return undefined;
     const prefix = backend === "opencode-server" ? "openchamber" : backend === "pi-rpc" ? "pi" : "codex";
-    return `${prefix}:${nativeId}`;
+    const namespace = prefix === "codex" && agent.home && !sameNativePath(agent.home, primary) ? codexNamespace(agent.home) : "";
+    return `${prefix}:${namespace}${nativeId}`;
 }
 function agentWindow(agent) {
     return { since: Date.parse(agent.created_at), until: agent.unregistered_at ? Date.parse(agent.unregistered_at) : Infinity };
@@ -58,6 +62,7 @@ export function readUsageAttribution(store, definitions = []) {
         when backend in ('codex-session', 'codex-thread') and not coalesce(json_extract(backend_handle_json, '$.remote_session'), 0)
           then json_extract(backend_handle_json, '$.thread_id')
       end as nativeId,
+      json_extract(backend_handle_json, '$.codex_account.home') as home,
       json_extract(backend_handle_json, '$.dir') as dir,
       json_extract(backend_handle_json, '$.access_agent_id') as accessAgentId
       from agents where backend in ('codex-cli', 'codex-thread', 'codex-session', 'codex-subagent', 'pi-rpc', 'opencode-server')
@@ -92,8 +97,13 @@ export function readUsageAttribution(store, definitions = []) {
         const aliases = new Map();
         const titles = new Map();
         const claims = new Map();
+        let primary = serviceCodexHome();
+        try {
+            primary = realpathSync(primary);
+        }
+        catch { /* Missing primary home. */ }
         for (const agent of agents) {
-            const id = nativeSession(agent);
+            const id = nativeSession(agent, primary);
             if (!id)
                 continue;
             aliases.set(`control:${agent.agent_id}`, id);

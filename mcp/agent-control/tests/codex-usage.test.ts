@@ -1,8 +1,11 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as zlib from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { lastHumanTurn } from "../src/usage/cache-turn.js";
+import { continuation } from "../src/usage/codex-capacity.js";
+import { codexNamespace } from "../src/usage/codex-cli-profiles.js";
 import { collectCodexUsage } from "../src/usage/codex.js";
 
 const desktop = "00000000-0000-4000-8000-000000000001";
@@ -21,6 +24,8 @@ let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "agent-control-codex-usage-"));
   vi.stubEnv("CODEX_HOME", home);
+  vi.stubEnv("AGENT_CONTROL_HOME", home);
+  vi.stubEnv("AGENT_CONTROL_DESKTOP_CLI_HOME", undefined);
   await mkdir(join(home, "sessions"));
   await mkdir(join(home, "archived_sessions"));
 });
@@ -104,4 +109,32 @@ describe("Codex usage", () => {
     expect(result.entries).toMatchObject([{ sessionId: `codex:${desktop}`, model: "tail-model", input: 3, output: 10, cacheRead: 0 }]);
     expect(JSON.stringify(result)).not.toContain("private-content");
   });
+});
+
+it("resolves a named CLI profile and keeps the first request separate from follow-ups, compaction and recovery", async () => {
+  const extra = join(home, "other");
+  await mkdir(join(extra, "sessions"), { recursive: true });
+  await writeFile(join(home, "codex-cli-profiles.json"), JSON.stringify({ version: 1, profiles: [{ home: extra, id: "team" }] }));
+  const start = (offset: number, turn_id: string, text: string) => [
+    row(offset, "event_msg", { type: "task_started", turn_id, turn_attribution: { turn_trigger: "exec" } }),
+    row(offset + 1, "turn_context", { turn_id, model: "test", effort: "max" }),
+    row(offset + 2, "event_msg", { type: "item_completed", turn_id, item: { type: "UserMessage", content: [{ text }] } })
+  ];
+  const call = (offset: number, turn_id: string, cached: number) => row(offset, "token_usage_record", {
+    turn_id, thread_id: cli, response_id: "resp" + offset, usage: usage(100, 4, cached) });
+  await writeFile(join(extra, "sessions", "rollout-cli.jsonl"), rollout([
+    row(0, "session_meta", { id: cli, source: "exec", originator: "Codex Desktop", thread_source: "user", model_provider: "openai",
+      creator_user_id: "private-name", creator_account_id: "private-account" }),
+    ...start(1, "one", "private prompt"), call(10, "one", 0), ...start(60, "two", "second private prompt"),
+    call(70, "two", 0), call(80, "two", 90), ...start(90, "three", continuation), call(100, "three", 90),
+    ...start(120, "four", "text"), row(124, "compacted", {}), call(130, "four", 0),
+    ...start(150, "five", "# Delegated Worker Dispatch"), call(160, "five", 0)
+  ]));
+  const { entries } = await collectCodexUsage(started);
+  expect(entries[0].sessionId).toBe(`codex:${codexNamespace(await realpath(extra))}${cli}`);
+  expect(entries[0].harness).toBe("codex-cli");
+  expect(JSON.stringify(entries)).not.toContain("private");
+  expect(entries.map(entry => entry.turn?.kind)).toEqual(["automatic", "compaction", "automatic", "user", "user", "user"]);
+  expect(lastHumanTurn(entries, started)).toMatchObject({ gapMs: 50, calls: 2, effort: "max", model: "test",
+    first: { input: 100, cacheRead: 0 }, total: { input: 200, cacheRead: 90 }, following: "automatic" });
 });

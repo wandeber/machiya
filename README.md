@@ -8,6 +8,34 @@ The UI shows reported tokens and estimated USD costs per agent and per model,
 with a run total in Run Info. Prices are bundled for offline use and can be
 overridden globally or per project. See [token costs and pricing configuration](docs/pricing.md).
 
+Open a conversation or select **Usage → Threads** to see the first metered
+request of its last observed user turn. Input includes context, tools and
+instructions. Unreused input subtracts cache reads once. Expand **Whole turn**
+to include internal requests. Thread totals cover the selected period.
+Missing counters are shown as a dash. Native logs with incomplete turn markers
+may only support totals. OpenCode and OpenChamber share storage and can
+normalize missing cache counters to zero, so those zeros remain unknown.
+
+**Settings → Usage & privacy → Cache statistics** controls the last-turn display
+and optional local history independently. Display starts on and collection
+starts off. Choose accounts and clients before enabling collection. The
+console checks local usage every minute while enabled. It keeps numeric metrics,
+client, provider and model names and pseudonymous account, project, thread
+and turn references for 30 days by default. It sends no test prompts.
+Disabling collection stops new samples immediately. **Delete history** removes
+those samples without changing native logs. Paused periods stay excluded.
+
+**Usage → Cache performance** groups first requests by account, client, provider
+and model. A selected project or thread limits the report. Pauses approximate
+the time between a recorded response and the next user turn. A hit means
+some input was reused. The longest observed pause with a hit is independent
+of the estimated range. Comparisons require similar input sizes and matching
+account, model, client and observed configuration in the same thread.
+Compactions, retries, automatic continuations and uncertain identities can
+leave too few comparable turns. A sustained decline across three populated
+intervals can support an estimate. A hit after 24 hours leaves the upper bound
+unknown. These observations cannot establish a provider expiry guarantee.
+
 New standalone workers and saved definitions default to Pi. A saved agent's
 `harness` selects its executor independently of its model/provider. Explicit
 Codex selections and existing execution snapshots retain their original route;

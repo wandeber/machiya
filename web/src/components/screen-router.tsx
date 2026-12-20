@@ -10,7 +10,8 @@ import { AgentsShell } from "./agents-shell";
 import { OfficeShell } from "./office-shell";
 import { OfficeUsage } from "./office-usage";
 import { ActivityShell } from "./activity-shell";
-import type { SettingsSection } from "./settings-navigation";
+import { UsagePrivacy } from "./office-cache";
+import { SettingsLayout, type SettingsSection } from "./settings-navigation";
 import { getMcpAppClient, shouldTryMcpApp, subscribeMcpConsoleState } from "@/lib/mcp-app";
 import { useBrowserOfficeControl } from "./browser-office-control";
 import { applyWidgetOperation } from "./office-widget-control";
@@ -47,7 +48,7 @@ export function ScreenRouter() {
   const finishSceneRequest = useCallback(() => setSceneRequest(undefined), []);
   const lastSettingsSection = useRef<SettingsSection>("agents");
   const selectScreen = useCallback((next: Screen) => {
-    if (next === "agents" || next === "flows") lastSettingsSection.current = next;
+    if (next === "agents" || next === "flows" || next === "usage-privacy") lastSettingsSection.current = next;
     setScreen(next);
   }, []);
   const navigate = useCallback((next: Screen) => {
@@ -122,7 +123,7 @@ export function ScreenRouter() {
       if (mode === "main" && (route === "teams" || route === "calendar" || route === "mail" || route === "telegram" || route === "relay")) selectScreen(route);
       else if (route === "flows" || route === "console" || route === "agents" || route === "subagents") selectScreen(route);
       else if (!shouldTryMcpApp() && (route === "office" || (!hash && !new URLSearchParams(search).has("run_id")))) selectScreen("office");
-      else if (!shouldTryMcpApp() && (route === "activity" || route === "usage")) selectScreen(route);
+      else if (!shouldTryMcpApp() && (route === "activity" || route === "usage" || route === "usage-privacy")) selectScreen(route);
       else selectScreen("subagents");
     };
     syncScreen();
@@ -147,7 +148,7 @@ export function ScreenRouter() {
 
   if (!screen) return null;
   const fullConsole = screen === "console";
-  const settings = screen === "agents" || screen === "flows";
+  const settings = screen === "agents" || screen === "flows" || screen === "usage-privacy";
   const navigation = screen === "usage" ? <nav className="screen-navigation usage-navigation" aria-label="Agent Control screens">
     <button className="screen-navigation-link" type="button" onClick={openOffice}><ArrowLeft size={16} />Offices</button>
     <ConnectionIndicator /><RefreshButton labeled={false} />
@@ -185,7 +186,9 @@ export function ScreenRouter() {
            screen === "telegram" ? <TelegramRoom room={telegram} onBack={() => navigateDesktop("building")} /> :
            screen === "mail" ? <MailRoom room={mail} onBack={() => navigateDesktop("building")}
              message={desktopMail} intent={browserOffice.mailIntent} finishMail={browserOffice.finishMail} mailReader={browserOffice.mailReader} /> :
-           screen === "calendar" ? <CalendarRoom room={calendar} /> : screen === "teams" ? <TeamsRoom room={teams} onBack={() => navigateDesktop("building")} /> : screen === "usage" ? <OfficeUsage selection={{}} /> : office ? <OfficeShell navigation={!desktop && navigation}
+           screen === "calendar" ? <CalendarRoom room={calendar} /> : screen === "teams" ? <TeamsRoom room={teams} onBack={() => navigateDesktop("building")} /> :
+           screen === "usage-privacy" ? <SettingsLayout section="usage-privacy" onSelect={navigate}><UsagePrivacy /></SettingsLayout>
+           : screen === "usage" ? <OfficeUsage selection={{}} /> : office ? <OfficeShell navigation={!desktop && navigation}
             widgets={desktop === "main" ? [
               { id: "calendar", label: "Calendar", minWidth: 1, content: <CalendarRoomPreview room={calendar} onOpen={() => navigate("calendar")}/> },
               { id: "notifications", label: "Notifications", content: <NotificationWidget telegram={telegram} teams={teams} mail={mail}

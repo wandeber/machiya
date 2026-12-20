@@ -22,6 +22,7 @@ import { compatibleAudio, DictationEngine, localDictationModel } from "./activit
 import { OFFICE_CONSOLE_POLL, OfficeConsoleBroker, officeConsolePollSchema } from "./office-console-broker.js";
 import { resolveOfficeDestination } from "./office-console-destinations.js";
 import { readUsageAttribution } from "./usage/attribution.js";
+import { CacheHistory } from "./usage/cache-history.js";
 import { UsageDashboardService } from "./usage/service.js";
 import { TeamsRoom, TEAMS_ROOM_ROUTE } from "./rooms/teams-room.js";
 import { MicrosoftAccounts, MicrosoftError } from "./rooms/microsoft-accounts.js";
@@ -59,7 +60,7 @@ export async function startControlServer(options) {
     const offices = new GroupService(store, agentDefinitions, options.desktop ? "" : undefined);
     const chat = new ChatService(store, controller, activity, offices);
     const dictation = new DictationEngine();
-    const usage = new UsageDashboardService(() => readUsageAttribution(store, agentDefinitions.list().agents));
+    const usage = new UsageDashboardService(() => readUsageAttribution(store, agentDefinitions.list().agents), new CacheHistory(store.db));
     const officeConsole = new OfficeConsoleBroker(input => resolveOfficeDestination(input, { offices, activity, chat }), options.desktop, operation => operation.question_id.startsWith("codex:")
         ? operation.op === "select" && new NativeInbox(store).isPending(operation.question_id, operation.item_id)
         : controller.pendingConsoleQuestions().some(item => item.question_id === operation.question_id), mail && (input => mail.resolveMessage(input)));
@@ -96,6 +97,7 @@ export async function startControlServer(options) {
         const activityRoute = request.url?.startsWith("/api/control/activity") === true;
         const chatRoute = request.url?.startsWith("/api/control/chat/") === true;
         const usageRoute = request.url?.startsWith("/api/control/usage") === true;
+        const cacheRoute = request.url?.split("?")[0] === "/api/control/usage/cache";
         const quotaRecoveryRoute = request.url?.startsWith("/api/control/usage/codex-recovery") === true;
         if (options.desktop || approvalRoute || catalogRoute || activityRoute || chatRoute || usageRoute) {
             if (!uiOrigin || !isConsoleRequest(request)) {
@@ -109,7 +111,7 @@ export async function startControlServer(options) {
             response.setHeader("Access-Control-Allow-Origin", uiOrigin);
             response.setHeader("Vary", "Origin");
             response.setHeader("Access-Control-Allow-Headers", questionRoute ? "Content-Type, X-Agent-Control-Permission, Range" : "Content-Type, X-Agent-Control-Permission");
-            response.setHeader("Access-Control-Allow-Methods", chatRoute || questionRoute || (quotaRecoveryRoute && recovery) ? "GET, POST, OPTIONS" : activityRoute || usageRoute ? "GET, OPTIONS" : catalogRoute || options.desktop ? "GET, POST, DELETE, OPTIONS" : "POST, OPTIONS");
+            response.setHeader("Access-Control-Allow-Methods", chatRoute || questionRoute || cacheRoute || (quotaRecoveryRoute && recovery) ? "GET, POST, OPTIONS" : activityRoute || usageRoute ? "GET, OPTIONS" : catalogRoute || options.desktop ? "GET, POST, DELETE, OPTIONS" : "POST, OPTIONS");
         }
         else
             setCorsHeaders(response);
@@ -193,7 +195,11 @@ export async function startControlServer(options) {
             }
             if (usageRoute) {
                 response.setHeader("Cache-Control", "no-store");
-                if (url.pathname === "/api/control/usage/codex-recovery" && request.method === "GET") {
+                if (cacheRoute && (request.method === "GET" || request.method === "POST")) {
+                    const change = request.method === "POST" ? await readJson(request, 8192) : undefined;
+                    sendJson(response, 200, usage.cache(url.searchParams, change));
+                }
+                else if (url.pathname === "/api/control/usage/codex-recovery" && request.method === "GET") {
                     const accounts = recovery && process.platform !== "win32" ? await codexAccountChoices() : [];
                     sendJson(response, 200, await Promise.all(accounts.map(async (account) => {
                         await resolveQuotaAlias(store.db, account.id);
@@ -552,6 +558,7 @@ export async function startControlServer(options) {
             client.terminate();
         wss.close();
         officeConsole.close();
+        await usage.close();
         await recovery?.close();
         await stopRooms();
         dictation.close();

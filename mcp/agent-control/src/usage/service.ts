@@ -1,5 +1,6 @@
 import { ControllerError } from "../core/errors.js";
 import type { UsageAttribution } from "./attribution.js";
+import type { CacheHistory } from "./cache-history.js";
 import { collectCodexUsage } from "./codex.js";
 import { collectLocalUsage } from "./local.js";
 import { collectNativeCodexQuotas, collectCodexQuota, collectConnectedProviderQuotas } from "./quotas.js";
@@ -51,7 +52,49 @@ export class UsageDashboardService {
   private readonly codexCaches: Record<UsageDays, UsageCache<UsageSourceResult>> = { 1: new UsageCache(), 7: new UsageCache(), 30: new UsageCache() };
   private readonly localCaches: Record<UsageDays, UsageCache<UsageSourceResult>> = { 1: new UsageCache(), 7: new UsageCache(), 30: new UsageCache() };
 
-  constructor(private readonly attribution: () => UsageAttribution) {}
+  private timer?: ReturnType<typeof setInterval>;
+  private scan?: Promise<void>;
+  private scannedAt = 0;
+
+  constructor(private readonly attribution: () => UsageAttribution, private readonly history?: CacheHistory) {
+    if (history) {
+      this.timer = setInterval(() => this.observe(), CACHE_MS);
+      this.timer.unref();
+      this.observe();
+    }
+  }
+
+  private observe() {
+    if (this.scan || !this.history) return;
+    const history = this.history;
+    this.scan = (async () => {
+      const now = Date.now();
+      const since = history.collectionStart(now);
+      if (since === undefined) { this.scannedAt = 0; return; }
+      const modified = Math.max(since, this.scannedAt - CACHE_MS);
+      const sources = await Promise.all([collectCodexUsage(since, modified), collectLocalUsage(since, modified)]);
+      const rows = sources.flatMap(source => source.entries);
+      history.rememberAccounts(rows);
+      history.capture(rows);
+      this.scannedAt = now;
+    })().catch(() => { this.scannedAt = 0; }).finally(() => { this.scan = undefined; });
+  }
+
+  async close() {
+    clearInterval(this.timer);
+    await this.scan;
+  }
+
+  cache(query: URLSearchParams, change?: unknown) {
+    if (!this.history) throw new Error("Cache history unavailable.");
+    const { duration, scope } = filter(query);
+    if (change !== undefined) {
+      this.history.update(change);
+      if (this.history.settings.collect) this.observe();
+    }
+    if (scope.threadId) scope.threadId = this.attribution().resolveThreadId(scope.threadId);
+    return this.history.report(duration, Date.now(), scope);
+  }
 
   async read(query: URLSearchParams): Promise<UsageDashboard> {
     const { duration, page, scope, codexOnly } = filter(query);
@@ -64,10 +107,13 @@ export class UsageDashboardService {
     const sources = await Promise.all(codexOnly ? [codex] : [codex, readSource(this.localCaches[duration], collectLocalUsage, "OpenCode and Pi")]);
     const observedAt = Math.max(...sources.map(source => source.observedAt));
     const attribution = this.attribution();
+    const records = sources.flatMap(source => source.value.entries);
+    this.history?.rememberAccounts(records);
     return {
+      cacheAccounts: [...new Set(records.map(entry => entry.accountKey ?? "unknown"))].sort(),
       observedAt, since, coverage: sources.flatMap(source => source.value.coverage),
       companies: attribution.companies, departments: attribution.departments, bots: attribution.bots,
-      ...summarizeUsage(sources.flatMap(source => source.value.entries), attribution, scope, since, observedAt, page),
+      ...summarizeUsage(records, attribution, scope, since, observedAt, page, this.history?.settings.showLast),
     };
   }
 

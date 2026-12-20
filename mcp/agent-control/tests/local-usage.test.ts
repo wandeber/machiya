@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import Database from "../src/storage/database.js";
+import { lastHumanTurn } from "../src/usage/cache-turn.js";
 import { collectLocalUsage } from "../src/usage/local.js";
 
 let directory: string;
@@ -112,4 +113,28 @@ test("Pi counts native and managed responses, excluding repeated observations an
   expect(indexed["pi:partial:partial"]?.cacheWrite).toBeUndefined();
   expect(indexed["pi:partial:partial"]?.priceable).toBe(false);
   expect(result.coverage).toContainEqual({ source: "Pi", status: "available" });
+});
+
+test("matches native Pi and OpenChamber calls to user activity without leaking message text", async () => {
+  const db = new Database(join(directory, "opencode.db"));
+  db.exec("create table session (id text, time_created integer); create table message (id text, session_id text, time_created integer, time_updated integer, data text)");
+  db.prepare("insert into session values ('s', ?)").run(at(0));
+  const add = db.prepare("insert into message values (?, 's', ?, ?, ?)");
+  add.run("u", at(1), at(1), JSON.stringify({ role: "user", content: "private" }));
+  for (const n of [2,3]) add.run("a" + n, at(n), at(n), JSON.stringify({ role: "assistant", client: "openchamber", parentID: "u",
+    modelID: "example", providerID: "test", tokens: { input: 7, output: 1, cache: { read: 10, write: 3 } } }));
+  db.close();
+  mkdirSync(join(directory, "pi"));
+  writeFileSync(join(directory, "pi", "thread.jsonl"), [
+    { type: "session", version: 3, id: "pi", timestamp: date(0) },
+    { type: "message", id: "u", timestamp: date(1), message: { role: "user", content: "private" } },
+    { type: "message", id: "a", timestamp: date(2), message: { role: "assistant", usage: { input: 7, cacheRead: 0, cacheWrite: 3 } } },
+    { type: "compaction", id: "c", timestamp: date(3), usage: { input: 50, cacheRead: 0, cacheWrite: 0 } }
+  ].map(data => JSON.stringify(data)).join("\n"));
+  const { entries } = await collectLocalUsage(since);
+  expect(JSON.stringify(entries)).not.toContain("private");
+  expect(lastHumanTurn(entries.filter(entry => entry.harness === "pi"), since)).toMatchObject({
+    calls: 1, first: { input: 10, cacheRead: 0, cacheWrite: 3 }, following: "compaction" });
+  expect(lastHumanTurn(entries.filter(entry => entry.harness === "openchamber"), since)).toMatchObject({
+    calls: 2, first: { input: 20, cacheRead: 10, cacheWrite: 3 }, total: { input: 40 } });
 });

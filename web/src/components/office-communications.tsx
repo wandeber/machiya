@@ -8,6 +8,7 @@ import {
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { activitySourceLabel, conversationKey, isCurrent, sourceNames, stateNames, type ActivityItem } from "@/lib/activity";
 import { office, type Channel, type Company, type OfficePost, type ThreadSummary } from "@/lib/office";
+import { ConversationCache } from "./office-cache";
 import { ActivityConversation } from "./activity-shell";
 import { AgentCharacter, useAgentAppearances } from "./agent-character";
 import styles from "./office-communications.module.css";
@@ -467,6 +468,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
           <h2 id={titleId} ref={title} tabIndex={-1}>{current ? activityName(current) : channelTitle ?? "Conversations"}</h2>
           {current ? <p>{[current.model, activitySourceLabel(current), stateNames[current.state], current.project].filter(Boolean).join(" · ")}</p>
             : activeChannel && companyChannels && <p>{channelDescription(companyChannels, activeChannel)}</p>}
+          {current && onUsage && <ConversationCache threadId={current.id} open={() => onUsage(current)} />}
         </div>
         {current && onUsage && <button type="button" className={styles.close} aria-label="Thread usage"
           title="Thread usage" onClick={() => onUsage(current)}>

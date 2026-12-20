@@ -1,3 +1,6 @@
+import { realpathSync } from "node:fs";
+import { sameNativePath } from "../core/paths.js";
+import { codexNamespace, serviceCodexHome } from "./codex-cli-profiles.js";
 import { label } from "../activity/local.js";
 import { supervisorState } from "../core/agent-conversation-identity.js";
 import type { AgentDefinition } from "../core/agent-definitions.js";
@@ -23,6 +26,7 @@ type DefinitionLabel = Pick<AgentDefinition, "definition_id" | "name">;
 type AgentIdentity = Pick<AgentRecord, "agent_id" | "run_id" | "backend" | "unregistered_at" | "created_at" | "title" | "role">;
 interface AgentRow extends AgentIdentity {
   nativeId: unknown;
+  home: string | null;
   dir: string | null;
   accessAgentId: string | null;
 }
@@ -35,7 +39,7 @@ const roomKey = ({ companyId, departmentId }: Room) => `${companyId}/${departmen
 export const usageBotId = (companyId: string, departmentId: string, definitionId: string) =>
   `${roomKey({ companyId, departmentId })}/${definitionId}`;
 
-function nativeSession(agent: AgentRow): string | undefined {
+function nativeSession(agent: AgentRow, primary: string): string | undefined {
   const { backend } = agent;
   const supervised = backend === "codex-cli" || backend === "pi-rpc";
   const state = supervised ? supervisorState({ ...agent,
@@ -44,7 +48,8 @@ function nativeSession(agent: AgentRow): string | undefined {
   const nativeId = backend === "codex-cli" ? state?.thread_id : backend === "pi-rpc" ? state?.session_id : agent.nativeId;
   if (typeof nativeId !== "string" || !nativeId) return undefined;
   const prefix = backend === "opencode-server" ? "openchamber" : backend === "pi-rpc" ? "pi" : "codex";
-  return `${prefix}:${nativeId}`;
+  const namespace = prefix === "codex" && agent.home && !sameNativePath(agent.home, primary) ? codexNamespace(agent.home) : "";
+  return `${prefix}:${namespace}${nativeId}`;
 }
 
 function agentWindow(agent: AgentIdentity): Pick<Claim, "since" | "until"> {
@@ -92,6 +97,7 @@ export function readUsageAttribution(store: SqliteStore, definitions: readonly D
         when backend in ('codex-session', 'codex-thread') and not coalesce(json_extract(backend_handle_json, '$.remote_session'), 0)
           then json_extract(backend_handle_json, '$.thread_id')
       end as nativeId,
+      json_extract(backend_handle_json, '$.codex_account.home') as home,
       json_extract(backend_handle_json, '$.dir') as dir,
       json_extract(backend_handle_json, '$.access_agent_id') as accessAgentId
       from agents where backend in ('codex-cli', 'codex-thread', 'codex-session', 'codex-subagent', 'pi-rpc', 'opencode-server')
@@ -125,8 +131,10 @@ export function readUsageAttribution(store: SqliteStore, definitions: readonly D
     const aliases = new Map<string, string>();
     const titles = new Map<string, Claim[]>();
     const claims = new Map<string, Claim[]>();
+    let primary = serviceCodexHome();
+    try { primary = realpathSync(primary); } catch { /* Missing primary home. */ }
     for (const agent of agents) {
-      const id = nativeSession(agent);
+      const id = nativeSession(agent, primary);
       if (!id) continue;
       aliases.set(`control:${agent.agent_id}`, id);
       const title = label(agent.title);

@@ -19,6 +19,9 @@ export interface UsageRecord extends UsageTokens {
   provider?: string;
   model?: string;
   projectId?: string;
+  /** Native metering metadata. Never include request or response content. */
+  accountKey?: string;
+  turn?: UsageTurn;
   /** Set only when the token categories are comparable to API billing. */
   priceable?: boolean;
 }
@@ -100,9 +103,67 @@ export interface UsageThreadRow extends UsageTotals, UsageScope {
   title?: string;
   harness: UsageHarness;
   latestAt: number;
+  lastTurn?: TurnUsage;
+}
+
+export interface UsageTurn {
+  key: string;
+  startedAt: number;
+  kind: "user" | "automatic" | "compaction" | "retry" | "unknown";
+  config?: string;
+  effort?: string;
+  ambiguous?: boolean;
+}
+
+export interface TurnUsage {
+  startedAt: number;
+  provider?: string;
+  model?: string;
+  effort?: string;
+  account: string;
+  gapMs?: number;
+  first: UsageTokens;
+  calls: number;
+  total: UsageTokens;
+  following?: UsageTurn["kind"];
+}
+
+export interface CachePreferences {
+  showLast: boolean;
+  collect: boolean;
+  retentionDays: number;
+  excludedAccounts: string[];
+  excludedHarnesses: UsageHarness[];
+}
+
+export interface CacheBin {
+  throughMinutes: number | null;
+  samples: number;
+  hits: number;
+  /** Share of measured input tokens reused in this bin. */
+  reuse?: number;
+}
+
+export interface CacheGroup {
+  account: string;
+  harness: UsageHarness;
+  provider?: string;
+  model?: string;
+  observations: number;
+  longestMs?: number;
+  bins: CacheBin[];
+  estimate?: { fromMinutes: number; throughMinutes: number; confidence: "moderate" | "high" };
+}
+
+export interface CacheReport {
+  settings: CachePreferences;
+  accounts: string[];
+  groups: CacheGroup[];
+  stored: number;
 }
 
 export interface UsageDashboard {
+  cacheAccounts?: string[];
   observedAt: number;
   since: number;
   totals: UsageTotals;
