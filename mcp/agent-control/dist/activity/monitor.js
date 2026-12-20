@@ -1,11 +1,11 @@
-import { realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { codexQuotaWait } from "../usage/codex-quota-policy.js";
 import { boundAccount } from "../adapters/codex-account.js";
 import { codexNamespace, serviceCodexHome } from "../usage/codex-cli-profiles.js";
 import { createHash } from "node:crypto";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { agentConversationThreadId, supervisorState } from "../core/agent-conversation-identity.js";
-import { agentRuntimePath, sameNativePath } from "../core/paths.js";
+import { agentRuntimePath, defaultControlHome, sameNativePath } from "../core/paths.js";
 import { activeCodexVoiceThreads } from "../adapters/codex-voice-presence.js";
 import { NativeInbox } from "../core/native-inbox.js";
 import { codexActiveGoalItems, codexActivity, codexActivityHomes } from "./codex.js";
@@ -194,10 +194,44 @@ function mergeManaged(store, agents, items, voice, openCodeQuestions, now, since
         if (!visible.has(id))
             items.delete(id);
 }
+let moves;
+function movedProject(path) {
+    const home = defaultControlHome();
+    if (moves?.home !== home) {
+        const byPath = new Map();
+        moves = { home, byPath };
+        try {
+            const entries = JSON.parse(readFileSync(join(home, "project-moves.json"), "utf8"));
+            if (Array.isArray(entries))
+                for (const entry of entries) {
+                    const { from, to } = entry ?? {};
+                    if (typeof from !== "string" || typeof to !== "string" || !isAbsolute(from) || !isAbsolute(to))
+                        continue;
+                    const original = resolve(from), directory = resolve(to);
+                    if (original === directory || byPath.has(original) || byPath.has(directory))
+                        continue;
+                    if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory())
+                        continue;
+                    // Never merge another checkout that has reused the old path.
+                    if (existsSync(original) && realpathSync(original) !== realpathSync(directory))
+                        continue;
+                    const move = { original, directory };
+                    byPath.set(original, move);
+                    byPath.set(directory, move);
+                }
+        }
+        catch { /* Optional local mappings. Unknown paths keep their own identity. */ }
+    }
+    return moves.byPath.get(path);
+}
+function displayDirectory(path) {
+    return movedProject(path)?.directory ?? path;
+}
 // A label can change when a similarly named folder enters the history window.
 // Keep the identity stable across sources and never serialize the working path.
 export function projectKey(path) {
-    return createHash("sha256").update(resolve(path)).digest("hex").slice(0, 24);
+    const absolute = resolve(path);
+    return createHash("sha256").update(movedProject(absolute)?.original ?? absolute).digest("hex").slice(0, 24);
 }
 function activityProjects(items) {
     const projects = new Map();
@@ -205,8 +239,8 @@ function activityProjects(items) {
     for (const item of items) {
         if (!item.directory || typeof item.directory !== "string")
             continue;
-        const path = resolve(item.directory);
-        item.directory = path;
+        item.directory = resolve(item.directory);
+        const path = displayDirectory(item.directory);
         if (projects.has(path))
             continue;
         const project = basename(path) || path;
@@ -259,7 +293,7 @@ export class ActivityMonitor {
     }
     directories() {
         return [...this.observed.get(false)?.values() ?? []].sort((a, b) => b.updatedAt - a.updatedAt)
-            .flatMap(item => item.directory ? [item.directory] : []);
+            .flatMap(item => item.directory ? [displayDirectory(item.directory)] : []);
     }
     messages(id, before, includeTools = false) {
         const read = this.find(id)?.messages;
@@ -371,7 +405,7 @@ export class ActivityMonitor {
             if (messages) {
                 item.hasTranscript = true;
             }
-            snapshot.items.push({ ...item, ...(projects.get(directory ?? "") ?? { project: "" }) });
+            snapshot.items.push({ ...item, ...(projects.get(directory ? displayDirectory(directory) : "") ?? { project: "" }) });
         }
         const visibleDeliveries = deliveries.filter(delivery => items.has(delivery.to));
         if (visibleDeliveries.length)

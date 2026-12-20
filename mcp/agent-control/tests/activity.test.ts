@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ActivityMonitor } from "../src/activity/monitor.js";
+import { ActivityMonitor, projectKey } from "../src/activity/monitor.js";
 import { piMessages } from "../src/activity/pi.js";
 import { PermissionRequests } from "../src/core/permission-requests.js";
 import { UserQuestions } from "../src/core/user-questions.js";
@@ -291,6 +291,36 @@ it("keeps a project selection distinct and stable when full history contains ano
     expect(history.items.filter(item => item.projectId === projectId).map(item => item.project)).toEqual(["one/web", "one/web"]);
     expect(history.items.find(item => item.projectId !== projectId)?.project).toBe("two/web");
     expect(JSON.stringify(history)).not.toContain("/private/");
+  } finally { index.close(); store.close(); }
+});
+
+it("groups a moved project without rewriting session paths or losing its cache key", async () => {
+  const from = join(home, "previous"), to = join(home, "current"), other = join(home, "unrelated");
+  mkdirSync(to);
+  mkdirSync(other);
+  mkdirSync(join(home, "blocked"));
+  symlinkSync(to, from, "junction");
+  vi.stubEnv("AGENT_CONTROL_HOME", other);
+  const originalId = projectKey(from);
+  writeFileSync(join(home, "project-moves.json"), JSON.stringify([{ from, to }, { from: other, to: join(home, "blocked") }]));
+  vi.stubEnv("AGENT_CONTROL_HOME", home);
+  const index = new Database(join(home, "state_5.sqlite"));
+  const store = new SqliteStore();
+  new PermissionRequests(store.db);
+  try {
+    index.exec("create table threads(id, source, cwd, rollout_path, updated_at, archived)");
+    const add = index.prepare("insert into threads values (?, 'exec', ?, '', unixepoch(), 0)");
+    add.run("before", from);
+    add.run("after", to);
+    const monitor = new ActivityMonitor(store);
+    const { items } = await monitor.snapshot();
+    expect(items).toHaveLength(2);
+    expect(items.every(item => item.project === "current" && item.projectId === originalId)).toBe(true);
+    expect(new Set(monitor.directories())).toEqual(new Set([to]));
+    expect(items.map(item => monitor.find(item.id)?.directory).sort()).toEqual([from, to].sort());
+    expect(projectKey(to)).toBe(originalId);
+    expect(projectKey(other)).not.toBe(projectKey(join(home, "blocked")));
+    expect(JSON.stringify(items)).not.toContain(home);
   } finally { index.close(); store.close(); }
 });
 

@@ -7,6 +7,13 @@ Codex panel share the same local workspace. The plugin ID
 stay the same. Existing accounts, preferences, flows and conversations carry
 over without copying files or reconfiguring clients.
 
+For a folder rename, the optional local file `~/.agent-control/project-moves.json`
+can link previous and current absolute paths. For example, use
+`[{"from":"/work/old-name","to":"/work/new-name"}]`. On startup Machiya groups
+the histories under the new folder and retains the original project ID for
+links and usage. The old path can be absent or a symlink to the new folder.
+Session history and the native reply path stay intact.
+
 In **Conversations**, choose **Show in office** to find a worker or
 **View run in Subagents** for an associated run. The separate window action
 opens an independent reader. Returning to a conversation in the same window
@@ -328,13 +335,13 @@ user-managed `agentctl` executable.
 Register the Git marketplace once the repository is published:
 
 ```bash
-agentctl marketplace install wandeber/agent-control
+agentctl marketplace install wandeber/Machiya
 ```
 
 or directly:
 
 ```bash
-codex plugin marketplace add wandeber/agent-control --ref main
+codex plugin marketplace add wandeber/Machiya --ref main
 ```
 
 Then install the same plugin selector:
@@ -472,7 +479,7 @@ console can show the run tree.
 
 The [desktop app for macOS and Windows x64](desktop/README.md) provides a
 Tauri 2 workspace with native menus, a status icon, keyboard navigation and
-separate chat windows. Download the [latest DMG or Windows installer](https://github.com/wandeber/agent-control/releases/latest).
+separate chat windows. Download the [latest DMG or Windows installer](https://github.com/wandeber/Machiya/releases/latest).
 Windows support is in preview.
 It can run alongside the browser console against the same local state.
 

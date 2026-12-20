@@ -6,8 +6,8 @@
     "name": "wandeber",
     "url": "https://github.com/wandeber"
   },
-  "homepage": "https://github.com/wandeber/agent-control",
-  "repository": "https://github.com/wandeber/agent-control.git",
+  "homepage": "https://github.com/wandeber/Machiya",
+  "repository": "https://github.com/wandeber/Machiya.git",
   "license": "MIT",
   "keywords": [
     "agents",
@@ -32,7 +32,7 @@
       "Interactive",
       "Write"
     ],
-    "websiteURL": "https://github.com/wandeber/agent-control",
+    "websiteURL": "https://github.com/wandeber/Machiya",
     "defaultPrompt": [
       "Use $development-flow to clarify a software task and run development-flow-v1.",
       "Use $flow-author to design or refine declarative Machiya flow configs.",
