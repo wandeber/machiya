@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { QuotaMeter } from "../../../mcp/agent-control/src/usage/types";
-import { billboardLimits, quotaForSession } from "./office-quota";
+import { defaultPreferences, parseOfficePreferences } from "./office-preferences";
+import { billboardLimits, quotaForSession, nextBillboardChange, prioritizePlan } from "./office-quota";
 
 it("selects the quota for the harness and provider that started the turn", () => {
   const accounts: QuotaMeter[] = [
@@ -83,4 +84,38 @@ it("keeps explicit counts and unlimited quotas while omitting readings with no f
     ["Session", { kind: "unlimited" }]
   ]);
   expect(billboardLimits(windows.slice(0, 3))).toEqual([]);
+});
+
+it("waits only the remaining exposure, replacing stale requests with the latest plan", () => {
+  const ids = ["a", "b", "c"];
+  const first = { id: "a", since: 0 };
+  const next = prioritizePlan(first, "b", 7000, 10);
+  expect(nextBillboardChange(first, ids, defaultPreferences)).toEqual({ id: "b", at: 30000 });
+  expect(nextBillboardChange(next, ids, defaultPreferences)).toEqual({ id: "b", at: 10000 });
+  expect(nextBillboardChange(prioritizePlan(next, "c", 9000, 10), ids, defaultPreferences)).toEqual({ id: "c", at: 10000 });
+  expect(prioritizePlan(next, "a", 9000, 10).pending).toBeUndefined();
+  expect(prioritizePlan(next, "c", 10500, 10)).toEqual({ id: "c", since: 10500 });
+  expect(nextBillboardChange(next, ["a", "c"], { ...defaultPreferences, signRotate: false })).toBeUndefined();
+});
+
+it("respects independent sign controls and the ten second floor", () => {
+  const state = { id: "x", since: 2000, pending: "z" };
+  const ids = ["x","y","z"];
+  const options = { ...defaultPreferences, signPriority: false, signMinimum: 20, signInterval: 15 } as const;
+  expect(nextBillboardChange(state, ids, options)).toEqual({ id: "y", at: 22000 });
+  expect(nextBillboardChange(state, ids, { ...options, signRotate: false })).toBeUndefined();
+  expect(nextBillboardChange(state, ids, { ...defaultPreferences, signRotate: false })).toEqual({ id: "z", at: 12000 });
+  expect(parseOfficePreferences(() => "5").signMinimum).toBe(10);
+  expect(parseOfficePreferences(() => "60").signInterval).toBe(60);
+});
+
+it("resolves a named CLI profile in a shared meter and rejects ambiguous matches", () => {
+  const account: QuotaMeter = { id: "one", provider: "openai", source: "native", status: "available", windows: [],
+    sources: [{ harness: "codex-cli", accountLabel: "Studio", status: "available" }] };
+  const session = { source: "codex-cli", codexProfile: "Studio" } as const;
+  const second = { ...account, id: "two", sources: undefined, accountLabel: "Other", harness: "codex-cli" as const };
+  expect(quotaForSession([second, account], session)?.id).toBe("one");
+  expect(quotaForSession([second], session)).toBeUndefined();
+  expect(quotaForSession([second, account], { ...session, source: "codex" })?.id).toBe("one");
+  expect(quotaForSession([second, account, { ...account, id: "duplicate" }], session)).toBeUndefined();
 });

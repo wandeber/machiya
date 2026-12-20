@@ -1,7 +1,29 @@
 import type { ActivityItem } from "@/lib/activity";
 import type { QuotaMeter, QuotaWindow } from "../../../mcp/agent-control/src/usage/types";
+import type { OfficePreferences } from "./office-preferences";
 
-export const quotaRotationMs = 120_000;
+type SignSettings = Pick<OfficePreferences, "signMinimum" | "signInterval" | "signPriority" | "signRotate">;
+export type BillboardState = { id: string; since: number; lastActivity?: number; pending?: string };
+
+// Only a change of account starts a new minimum exposure. A newer event
+// supersedes a queued switch, even when it points back to the visible plan.
+export function prioritizePlan(current: BillboardState, id: string, now: number, minimum: number): BillboardState {
+  if (current.id !== id && now >= current.since + minimum * 1000) return { id, since: now };
+  return { ...current, lastActivity: now, pending: id === current.id ? undefined : id };
+}
+
+export function nextBillboardChange(current: BillboardState, ids: string[], settings: SignSettings) {
+  const index = ids.indexOf(current.id);
+  if (index < 0 || ids.length < 2) return;
+  const earliest = current.since + settings.signMinimum * 1000;
+  if (settings.signPriority && current.pending && ids.includes(current.pending)) {
+    return { id: current.pending, at: earliest };
+  }
+  if (settings.signRotate) return {
+    id: ids[(index + 1) % ids.length],
+    at: Math.max(earliest, (current.lastActivity ?? current.since) + settings.signInterval * 1000)
+  };
+}
 
 export function remainingPercent(window: QuotaWindow) {
   if (window.percent === undefined || !Number.isFinite(window.percent) || !window.percentKind) return;
@@ -67,14 +89,18 @@ export function isNativeCodexQuota(meter: QuotaMeter) {
   return quotaHarnesses(meter).some(harness => harness === "codex" || harness === "codex-cli");
 }
 
-export function quotaForSession(accounts: readonly QuotaMeter[], session: Pick<ActivityItem, "source" | "provider">) {
-  if (session.source === "codex") {
-    const matches = accounts.filter(account => quotaHarnesses(account).includes("codex"));
-    return matches.length === 1 ? matches[0] : undefined;
-  }
-  if (session.source === "codex-cli") {
-    const matches = accounts.filter(account => quotaHarnesses(account).includes("codex-cli"));
-    // CLI activity currently identifies the client only.
+export function quotaForSession(accounts: readonly QuotaMeter[], session: Pick<ActivityItem, "source" | "provider" | "codexProfile">) {
+  const { source, codexProfile } = session;
+  if (source === "codex" || source === "codex-cli") {
+    if (codexProfile) {
+      // A Desktop thread may be observed in a named CLI home. Use its profile,
+      // including merged meters, before falling back to client-only attribution.
+      const named = accounts.filter(account => isNativeCodexQuota(account) &&
+        (account.accountLabel === codexProfile || account.sources?.some(item =>
+          (item.harness === "codex" || item.harness === "codex-cli") && item.accountLabel === codexProfile)));
+      return named.length === 1 ? named[0] : undefined;
+    }
+    const matches = accounts.filter(account => quotaHarnesses(account).includes(source));
     return matches.length === 1 ? matches[0] : undefined;
   }
   if (session.source !== "openchamber" || !session.provider) return;

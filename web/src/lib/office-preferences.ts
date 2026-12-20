@@ -7,6 +7,8 @@ export const tourPace = {
   normal: { stopMs: 5000, focusMs: 2500 },
   relaxed: { stopMs: 8000, focusMs: 3000 }
 } as const;
+export const signMinimums = [10, 15, 20, 30] as const;
+export const signIntervals = [15, 30, 45, 60, 120] as const;
 export const wheelModes = ["auto", "zoom", "pan"] as const;
 
 export interface OfficePreferences {
@@ -16,10 +18,15 @@ export interface OfficePreferences {
   wheel: typeof wheelModes[number];
   reduce: boolean;
   edges: boolean;
+  signPriority: boolean;
+  signMinimum: typeof signMinimums[number];
+  signRotate: boolean;
+  signInterval: typeof signIntervals[number];
 }
 
 export const defaultPreferences: OfficePreferences = {
-  paused: false, idle: 15, pace: "normal", wheel: "auto", reduce: false, edges: true
+  paused: false, idle: 15, pace: "normal", wheel: "auto", reduce: false, edges: true,
+  signPriority: true, signMinimum: 10, signRotate: true, signInterval: 30
 };
 
 const keys: Record<keyof OfficePreferences, string> = {
@@ -28,7 +35,11 @@ const keys: Record<keyof OfficePreferences, string> = {
   pace: "agent-control.office.tour.pace",
   wheel: "agent-control.office.camera.wheel",
   reduce: "agent-control.office.camera.reduce",
-  edges: "agent-control.office.camera.edges"
+  edges: "agent-control.office.camera.edges",
+  signPriority: "agent-control.office.sign.priority",
+  signMinimum: "agent-control.office.sign.minimum",
+  signRotate: "agent-control.office.sign.rotate",
+  signInterval: "agent-control.office.sign.interval"
 };
 type Key = keyof OfficePreferences;
 const fields = Object.keys(keys) as Key[];
@@ -38,7 +49,12 @@ let current: OfficePreferences | undefined;
 
 export function parseOfficePreferences(read: (key: string) => string | null): OfficePreferences {
   const idle = Number(read(keys.idle)), pace = read(keys.pace), wheel = read(keys.wheel);
+  const minimum = Number(read(keys.signMinimum)), interval = Number(read(keys.signInterval));
   return {
+    signPriority: read(keys.signPriority) !== "false",
+    signMinimum: signMinimums.find(value => value === minimum) ?? defaultPreferences.signMinimum,
+    signRotate: read(keys.signRotate) !== "false",
+    signInterval: signIntervals.find(value => value === interval) ?? defaultPreferences.signInterval,
     paused: read(keys.paused) === "true",
     idle: idleSeconds.find(value => value === idle) ?? defaultPreferences.idle,
     pace: pace === "quick" || pace === "relaxed" ? pace : "normal",

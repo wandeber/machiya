@@ -5,10 +5,11 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { ArrowDownRight, ChartNoAxesColumn, Database, ChevronDown, ChevronLeft, ChevronRight, Clock3, Gauge, Layers3, Repeat2, X } from "lucide-react";
 import { agentDefinitionHttp } from "@/lib/api";
 import { isCurrent, type ActivityDelivery, type ActivityItem } from "@/lib/activity";
-import { billboardLimits, isNativeCodexQuota, quotaForSession, quotaHarnesses, quotaRotationMs, remainingPercent } from "@/lib/office-quota";
+import { billboardLimits, isNativeCodexQuota, quotaForSession, quotaHarnesses, nextBillboardChange, prioritizePlan, type BillboardState, remainingPercent } from "@/lib/office-quota";
 import type {
   QuotaHarness, QuotaMeter, QuotaWindow, UsageDashboard, UsageDays, UsageScope, UsageTokens, UsageTotals,
 } from "../../../mcp/agent-control/src/usage/types";
+import { useOfficePreferences } from "@/lib/office-preferences";
 import { CachePerformance, harnessNames, LastTurn, turnCaption } from "./office-cache";
 import { RecoverySummary } from "./office-quota-recovery";
 import { OfficeDialog } from "./office-forms";
@@ -64,7 +65,9 @@ export function useOfficeQuota(scope: OfficeUsageSelection, items: readonly Acti
     || meter.accountLabel || meter.windows.length) ?? [], [limits.data]);
   const scopeKey = JSON.stringify([scope.companyId, scope.projectId, scope.departmentId]);
   const observed = useRef<{ scope: string; running: Set<string>; deliveries: Set<string> } | undefined>(undefined);
-  const [picked, setPicked] = useState<{ id: string; changedAt: number }>();
+  const settings = useOfficePreferences();
+  const { signPriority, signMinimum } = settings;
+  const [picked, setPicked] = useState<BillboardState>();
   const account = accounts.find(meter => meter.id === picked?.id) ?? accounts[0];
   const nextAccount = account && accounts.length > 1 ? accounts[(accounts.indexOf(account) + 1) % accounts.length] : undefined;
 
@@ -76,7 +79,7 @@ export function useOfficeQuota(scope: OfficeUsageSelection, items: readonly Acti
     const running = new Set<string>();
     for (const item of current.values()) {
       if (!isCurrent(item.state)) continue;
-      const key = `${item.id}:${item.provider ?? ""}`;
+      const key = JSON.stringify([item.id, item.source, item.provider, item.codexProfile]);
       running.add(key);
       if (!previous?.running.has(key)) arrivals.push({ item, time: item.updatedAt });
     }
@@ -90,23 +93,32 @@ export function useOfficeQuota(scope: OfficeUsageSelection, items: readonly Acti
     observed.current = { scope: scopeKey, running, deliveries: received };
     const focus = arrivals.sort((a, b) => b.time - a.time)
       .map(arrival => quotaForSession(accounts, arrival.item)).find(Boolean);
+    const now = Date.now();
     setPicked(previousAccount => {
-      const available = accounts.some(meter => meter.id === previousAccount?.id);
-      const selection = focus ?? (available ? undefined : accounts[0]);
-      return selection && selection.id !== previousAccount?.id ? { id: selection.id, changedAt: Date.now() } : previousAccount;
+      if (!previousAccount || !accounts.some(meter => meter.id === previousAccount.id)) {
+        return { id: (signPriority && focus ? focus : accounts[0]).id, since: now };
+      }
+      if (signPriority && focus) return prioritizePlan(previousAccount, focus.id, now, signMinimum);
+      if (previousAccount.pending && (!previous || !signPriority || !accounts.some(a => a.id === previousAccount.pending))) {
+        return { ...previousAccount, pending: undefined };
+      }
+      return previousAccount;
     });
-  }, [scopeKey, items, deliveries, accounts]);
+  }, [scopeKey, items, deliveries, accounts, signPriority, signMinimum]);
 
+  const change = picked && nextBillboardChange(picked, accounts.map(meter => meter.id), settings);
+  const target = change?.id, deadline = change?.at;
   useEffect(() => {
-    if (!picked || !nextAccount) return;
-    const timer = setTimeout(() => setPicked(current => current === picked
-      ? { id: nextAccount.id, changedAt: Date.now() } : current),
-    Math.max(0, picked.changedAt + quotaRotationMs - Date.now()));
+    if (!target || deadline === undefined) return;
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setPicked(current => current === picked ? { id: target, since: now } : current);
+    }, Math.max(0, deadline - Date.now()));
     return () => clearTimeout(timer);
-  }, [nextAccount, picked]);
+  }, [target, deadline, picked]);
 
   function cycle() {
-    if (nextAccount) setPicked({ id: nextAccount.id, changedAt: Date.now() });
+    if (nextAccount) setPicked({ id: nextAccount.id, since: Date.now() });
     return nextAccount;
   }
   return { account, pending: limits.isPending, canCycle: !!nextAccount, cycle };
@@ -279,6 +291,7 @@ export function OfficeUsageBillboard({ selection, label, account, pending: limit
   canCycle: boolean; cycle: () => QuotaMeter | undefined; onDetails: () => void;
 }) {
   const usage = useUsage(selection);
+  const { reduce } = useOfficePreferences();
   const [announcement, setAnnouncement] = useState("");
   const native = !account || isNativeCodexQuota(account);
   const provider = account?.provider ?? "openai";
@@ -304,7 +317,7 @@ export function OfficeUsageBillboard({ selection, label, account, pending: limit
             {harnesses.map(harness => <HarnessBadge harness={harness} key={harness} />)}
           </span>}
         </span>
-        <span className={sign.display} id="codex-sign-reading">
+        <span key={account?.id} className={sign.display} id="codex-sign-reading" data-still={reduce || undefined}>
           {limits.length ? <span className={sign.account}>
             {limits.map((limit, index) => <BillboardLimit key={limit.label + index} limit={limit}/>)}
           </span> : <span className={sign.window}>{limitsPending ? "Loading account limits…" : "Quota unavailable"}</span>}

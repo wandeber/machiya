@@ -219,3 +219,12 @@
   .usage { display: none; }
   .action { min-height: 24px; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .display:not([data-still]) { animation: light-up 370ms ease-out; }
+}
+@keyframes light-up {
+  from { filter: brightness(.76); }
+  45% { filter: brightness(1.18); }
+  to { filter: brightness(1); }
+}

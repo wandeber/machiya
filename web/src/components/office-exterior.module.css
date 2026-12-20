@@ -371,3 +371,12 @@
   .window::before { transition:none; }
   .typist,.hand { animation:none; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bay[data-tour-target] .window::before { animation: warm-light .58s ease-in-out; }
+  .bay[data-tour-target] .glass { animation: warm-glass .58s ease-in-out; }
+  .bay[data-tour-target] .plaque { animation: lit-sign .58s ease-in-out; }
+  @keyframes warm-light { 44% { opacity: 1; background: #ffe295; box-shadow: 0 0 25px 12px #ffbd6899; } }
+  @keyframes warm-glass { 45% { filter: brightness(1.28) saturate(1.15); } }
+  @keyframes lit-sign { 50% { color: #fff3bb; text-shadow: 0 0 7px #ffad52; } }
+}

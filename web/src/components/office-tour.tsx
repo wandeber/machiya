@@ -83,9 +83,13 @@ export function useOfficeTour(input: TourState) {
         return id && find()?.querySelector<HTMLElement>('[data-office-conversation="' + CSS.escape(id) + '"]');
       };
       const wait = (ms: number) => delay(reducedMotion() ? 0 : ms, signal);
-      const highlight = async (node: HTMLElement) => {
-        node.dataset.tourTarget = "true";
-        try { return await wait(480); }
+      const highlight = async (targetNode: HTMLElement) => {
+        if (reducedMotion()) return !signal.aborted;
+        // Mark only the character, never a desk, visiting guest or focusable button.
+        const sprite = targetNode.querySelector<HTMLElement>("[data-office-sprite]");
+        const node = sprite ?? targetNode;
+        node.dataset.tourTarget = sprite ? target.kind === "question" ? "waiting" : "greet" : "window";
+        try { return await wait(sprite ? 1120 : 600); }
         finally { delete node.dataset.tourTarget; }
       };
       setNotice({ visit: target, room: live.current.snapshot?.rooms.get(target.room) });
@@ -107,7 +111,7 @@ export function useOfficeTour(input: TourState) {
       const { focusMs, stopMs } = tourPace[pace];
       if (focus && !await highlight(focus)) return;
       const adjustment = target.kind === "question" ? 1000 : construction ? 0 : -1000;
-      const end = performance.now() + stopMs + adjustment;
+      const end = centered + stopMs + adjustment;
       if (target.kind !== "question") {
         if (!await delay(Math.max(0, centered + focusMs - performance.now()), signal) || suspended()) return;
         if (!tour.needsAttention(target)) {

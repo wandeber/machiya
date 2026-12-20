@@ -422,6 +422,5 @@ html[data-keyboard] .office-sign > button:focus-visible:not([aria-expanded=true]
 @media (max-width:760px) {
   .office-tour-notice { bottom:auto; left:50%; top:75px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 28px); }
 }
-.office-scene [data-tour-target] { outline:3px solid #ffdc8d; outline-offset:3px; filter:drop-shadow(0 0 8px #f4914c99); }
 .office-tour-toggle { border-right:1px solid #735b76; margin-right:3px; color:#a0e9ce; }
 .office-tour-toggle[aria-pressed=true] { color:#ffdc8d; }
