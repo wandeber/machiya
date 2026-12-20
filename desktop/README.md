@@ -3,7 +3,7 @@
 The desktop app combines native Tauri 2 windows and menus with the office scene,
 conversations, run inspector and settings from the local console.
 
-Download the [latest desktop release](https://github.com/wandeber/Machiya/releases/latest).
+Download the [latest desktop release](https://github.com/wandeber/machiya/releases/latest).
 On Apple Silicon with macOS 14 or later, open the DMG and drag Agent Control
 to Applications. The app is ad hoc signed and has not been notarized by Apple.
 On Windows x64, use the per-user installer. It is unsigned. Your operating

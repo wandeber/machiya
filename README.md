@@ -335,13 +335,13 @@ user-managed `agentctl` executable.
 Register the Git marketplace once the repository is published:
 
 ```bash
-agentctl marketplace install wandeber/Machiya
+agentctl marketplace install wandeber/machiya
 ```
 
 or directly:
 
 ```bash
-codex plugin marketplace add wandeber/Machiya --ref main
+codex plugin marketplace add wandeber/machiya --ref main
 ```
 
 Then install the same plugin selector:
@@ -479,7 +479,7 @@ console can show the run tree.
 
 The [desktop app for macOS and Windows x64](desktop/README.md) provides a
 Tauri 2 workspace with native menus, a status icon, keyboard navigation and
-separate chat windows. Download the [latest DMG or Windows installer](https://github.com/wandeber/Machiya/releases/latest).
+separate chat windows. Download the [latest DMG or Windows installer](https://github.com/wandeber/machiya/releases/latest).
 Windows support is in preview.
 It can run alongside the browser console against the same local state.
 
