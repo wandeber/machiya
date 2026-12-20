@@ -1,20 +1,13 @@
-.frame { position: relative; min-width: 0; isolation: isolate; }
-.viewport {
-  max-height: max(172px, calc(100dvh - var(--office-bar-height, 56px) - 74px));
-  padding-bottom: 40px;
-  overflow: auto;
-  scrollbar-width: thin;
-  touch-action: pan-x pan-y;
-  cursor: grab;
-}
+.frame { position: absolute; inset: 0; min-width: 0; isolation: isolate; overflow: clip; }
+.viewport { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; }
 .viewport:focus { outline: none; }
-/* The zoom controls mark keyboard focus on the canvas without framing the building. */
 :global(html[data-keyboard]) .viewport:focus-visible + .controls { outline: 2px solid #a1e2c6; outline-offset: 2px; }
 .frame[data-panning="true"] .viewport { cursor: grabbing; user-select: none; }
-.extent { overflow: clip; }
-/* The roof overhang and sign sit inside the same scaled bounds as the rooms. */
-.world { min-width: calc(900px + var(--side-sign)); padding: 0 8px 14px; transform-origin: 0 0; }
-
+.viewport > :global(.office-content) {
+  position: absolute; inset: 0 auto auto 0; width: min(100%,1780px); margin: 0;
+  transform-origin: 0 0; overflow: visible; padding-block: 12px 48px; will-change: transform;
+}
+.viewport > :global(.office-content):has([data-widget-view="offices"]) { min-width: calc(900px + var(--side-sign)); }
 .controls, .edge {
   position: absolute;
   z-index: 3;
@@ -26,7 +19,7 @@
 }
 .controls {
   right: 12px;
-  bottom: 5px;
+  bottom: 12px;
   display: flex;
   padding: 2px;
 }

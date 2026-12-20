@@ -15,7 +15,7 @@ type ReloadMarker = Extract<Command, { action: "reload" }> & { office?: OfficeRe
 type Receipt = { id: string; status: "applied" | "unavailable"; message?: string; inbox?: InboxView; widget?: WidgetResult };
 export type OfficeResume = {
   projectId?: string;
-  scrollTop: number;
+  camera?: import("@/lib/office-camera").CameraPose;
   conversation?: { conversationId?: string; channel?: Channel };
 };
 export type OfficeIntent =

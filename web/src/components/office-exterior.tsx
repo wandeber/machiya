@@ -3,7 +3,6 @@ import { Minus, MoveHorizontal, Plus } from "lucide-react";
 import type { DepartmentSignal } from "@/lib/office";
 import { facadeWidths } from "@/lib/office-widget-layout";
 import { Rooftop } from "./office-city";
-import { OfficeViewport } from "./office-viewport";
 import { OfficeWidgetGrid, type OfficeWidgetLayout } from "./office-widgets";
 import styles from "./office-exterior.module.css";
 
@@ -165,7 +164,7 @@ export function OfficeFloor({ sign, floor, children, widgetLayout, overlay }: {
       {overlay}
     </div>
   </div>;
-  return widgetLayout ? <OfficeViewport>{building}</OfficeViewport> : building;
+  return building;
 }
 
 const facadeWidthKey = "agent-control.office.widgets.windows.bays";
@@ -260,7 +259,7 @@ export function Facade({ name, count, sign, widgetLayout, children }: {
           grip.focus({ preventScroll: true });
           grip.setPointerCapture(event.pointerId);
           // A centered facade grows by about half a column at each edge.
-          const step = Math.max(72, tower.current!.offsetWidth / Math.max(1, visibleBays) / 2);
+          const step = Math.max(36, tower.current!.getBoundingClientRect().width / Math.max(1, visibleBays) / 2);
           resize.current = { pointer: event.pointerId, x: event.clientX, step, grip };
           setDraftBays(bays);
         }}

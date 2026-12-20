@@ -345,6 +345,7 @@ function MemberSpot({ member, children, onSelect, traveling, visitor }: SpotProp
       className={styles.spot}
       style={{ "--member-status": statusColors[member.state] } as CSSProperties}
       data-office-agent={member.definitionId}
+      data-office-conversation={member.conversationId}
       data-break={member.activity}
       data-visiting={member.visiting}
       data-source={session?.source}

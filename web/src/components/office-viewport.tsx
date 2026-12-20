@@ -1,15 +1,16 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { OfficeCamera } from "@/lib/office-camera";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import styles from "./office-viewport.module.css";
 
 const directions = { left: ArrowLeft, right: ArrowRight, top: ArrowUp, bottom: ArrowDown };
 type Direction = keyof typeof directions;
 type Indicator = { direction: Direction; key: string; label: string; count: number };
 type Point = { x: number; y: number };
-type Pan = Point & { id: number; left: number; top: number; active: boolean };
+
 type Gesture = Event & { scale: number; clientX?: number; clientY?: number };
 
-const interactive = "button,a,input,textarea,select,[role=button],[contenteditable=true],[draggable=true]";
+const interactive = "button,a,input,textarea,select,[role=button],[contenteditable=true],[draggable=true],[role=separator],dialog,[data-office-widget]";
 const tileSelector = "[data-office-tile]";
 
 function offscreenTiles(view: DOMRect, world: HTMLDivElement): Indicator[] {
@@ -37,15 +38,15 @@ function offscreenTiles(view: DOMRect, world: HTMLDivElement): Indicator[] {
 
 type CanvasRef = RefObject<HTMLDivElement | null>;
 
-// The facade scrolls with the shell, while the office floor has its own pan/zoom viewport.
-export function DashboardEdges({ world, viewport }: { world: CanvasRef; viewport?: CanvasRef }) {
+
+function DashboardEdges({ world, viewport, camera }: { world: CanvasRef; viewport: CanvasRef; camera: OfficeCamera }) {
   const overlay = useRef<HTMLDivElement>(null);
   const [indicators, setIndicators] = useState<Indicator[]>([]);
   useEffect(() => {
     const scene = world.current!;
     const shell = scene.closest<HTMLElement>(".office-shell")!;
     const hud = shell.querySelector<HTMLElement>(".office-hud");
-    const scroll = viewport?.current ?? shell;
+    const scroll = viewport.current!;
     const layer = overlay.current!;
     let frame = 0;
     const measure = () => {
@@ -70,16 +71,13 @@ export function DashboardEdges({ world, viewport }: { world: CanvasRef; viewport
     observer.observe(scroll);
     if (hud) observer.observe(hud);
     const layout = new MutationObserver(update);
-    layout.observe(viewport ? scene : scene.parentElement!, { subtree: true, attributeFilter: ["data-office-layout", "data-office-tile-label"] });
-    if (viewport) layout.observe(scene.parentElement!, { attributeFilter: ["style"] });
-    shell.addEventListener("scroll", update);
-    scroll.addEventListener("scroll", update);
+    layout.observe(scene, { subtree: true, childList: true, attributeFilter: ["data-office-layout", "data-office-tile-label"] });
+    scene.addEventListener("office-camera", update);
     update();
     return () => {
       observer.disconnect();
       layout.disconnect();
-      shell.removeEventListener("scroll", update);
-      scroll.removeEventListener("scroll", update);
+      scene.removeEventListener("office-camera", update);
       cancelAnimationFrame(frame);
     };
   }, [world, viewport]);
@@ -88,14 +86,8 @@ export function DashboardEdges({ world, viewport }: { world: CanvasRef; viewport
     const scene = world.current!;
     const tile = scene.querySelector<HTMLElement>('[data-office-tile="' + CSS.escape(indicator.key) + '"]');
     if (!tile) return;
-    const scroll = viewport?.current ?? scene.closest<HTMLElement>(".office-shell")!;
-    const view = overlay.current!.getBoundingClientRect();
-    const destination = tile.getBoundingClientRect();
-    scroll.scrollBy({
-      left: viewport ? destination.left - view.left + (destination.width - view.width) / 2 : 0,
-      top: destination.top - view.top + (destination.height - view.height) / 2,
-      behavior: "instant"
-    });
+    const scroll = viewport.current!;
+    void camera.frame(tile, 520, true);
     if (keyboard) {
       const control = Array.from(tile.querySelectorAll<HTMLElement>("button:not(:disabled),a[href]")).find(node => !node.closest("[inert]"));
       (control ?? scroll).focus({ preventScroll: true });
@@ -115,190 +107,109 @@ export function DashboardEdges({ world, viewport }: { world: CanvasRef; viewport
   </div>;
 }
 
-export function OfficeViewport({ children }: { children: ReactNode }) {
+export function OfficeViewport({ children, stage, camera, controls, scene }: {
+  children: ReactNode; stage: CanvasRef; camera: OfficeCamera; controls: ReactNode; scene?: string;
+}) {
   const viewport = useRef<HTMLDivElement>(null);
-  const world = useRef<HTMLDivElement>(null);
-  const pointer = useRef<Pan>(undefined);
-  const anchor = useRef<{ screen: Point; scene: Point }>(undefined);
-  const pinching = useRef<{ scale: number; distance?: number }>(undefined);
-  const [dimensions, setDimensions] = useState({ width: 0, sceneWidth: 0, height: 0, limit: 0 });
-  const [requestedZoom, setRequestedZoom] = useState<number | "fit">();
+  const label = useRef<HTMLButtonElement>(null);
+  const pointers = useRef(new Map<number, Point>());
   const [panning, setPanning] = useState(false);
-  const { sceneWidth } = dimensions;
-  const fitWidth = Math.min(1, dimensions.width / sceneWidth || 1);
-  const fit = Math.min(fitWidth, dimensions.limit / dimensions.height || 1);
-  // Fit the facade including its sign. On phones keep a full bay readable and allow panning.
-  const initialScale = dimensions.width >= 620 ? fitWidth : Math.min(1, (dimensions.width || 310) / 310);
-  const scale = requestedZoom === "fit" ? fit : requestedZoom ?? initialScale;
-  const minimum = Math.min(.45, fit);
-  const centerOffset = Math.max(0, (dimensions.width - sceneWidth * scale) / 2);
-
-  useLayoutEffect(() => {
-    const scroll = viewport.current!;
-    const scene = world.current!;
-    const measure = () => {
-      const width = scroll.clientWidth;
-      const sceneWidth = scene.offsetWidth;
-      const height = scene.offsetHeight;
-      const style = getComputedStyle(scroll);
-      const limit = parseFloat(style.maxHeight) - parseFloat(style.paddingBottom);
-      setDimensions(previous => previous.width === width && previous.sceneWidth === sceneWidth && previous.height === height && previous.limit === limit
-        ? previous : { width, sceneWidth, height, limit });
-    };
-    measure();
-    const size = new ResizeObserver(measure);
-    size.observe(scroll);
-    size.observe(scene);
-    window.addEventListener("resize", measure);
-    return () => {
-      size.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const focus = anchor.current;
-    const scroll = viewport.current;
-    const scene = world.current;
-    if (focus && scroll && scene) {
-      const bounds = scene.getBoundingClientRect();
-      scroll.scrollLeft += bounds.left + focus.scene.x * scale - focus.screen.x;
-      scroll.scrollTop += bounds.top + focus.scene.y * scale - focus.screen.y;
-      anchor.current = undefined;
-    }
-  }, [scale, dimensions]);
-
-  useLayoutEffect(() => {
-    const scroll = viewport.current!;
-    const sign = scroll.querySelector<HTMLElement>("[data-office-billboard]");
-    if (!sign || scale === 1) return;
-    // Sticky offsets are computed before the transform, but scrollTop is in screen pixels.
-    const align = () => sign.style.setProperty("--pan-offset", scroll.scrollTop * (1 / scale - 1) + "px");
-    align();
-    scroll.addEventListener("scroll", align);
-    return () => {
-      scroll.removeEventListener("scroll", align);
-      sign.style.removeProperty("--pan-offset");
-    };
-  }, [scale]);
-
-  const changeZoom = useCallback((requested?: number, point?: Point) => {
-    const scroll = viewport.current;
-    const scene = world.current;
-    if (!scroll || !scene) return;
-    const next = requested === undefined ? "fit" : Math.max(minimum, Math.min(2.5, requested));
-    if (next === requestedZoom) return;
-    const view = scroll.getBoundingClientRect();
-    const screen = point ?? { x: view.left + scroll.clientWidth / 2, y: view.top + scroll.clientHeight / 2 };
-    const bounds = scene.getBoundingClientRect();
-    anchor.current = { screen, scene: { x: (screen.x - bounds.left) / scale, y: (screen.y - bounds.top) / scale } };
-    setRequestedZoom(next);
-  }, [minimum, requestedZoom, scale]);
+  useLayoutEffect(() => camera.attach(stage.current!, label.current!), [camera, stage]);
+  useLayoutEffect(() => { camera.reset(); }, [scene, camera]);
 
   useEffect(() => {
     const node = viewport.current!;
+    const point = (x: number, y: number) => {
+      const rect = node.getBoundingClientRect();
+      return { x: x - rect.left, y: y - rect.top };
+    };
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
+      if ((event.target as Element).closest("dialog,input,textarea,select,[data-office-widget]")) return;
       event.preventDefault();
-      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-      changeZoom(scale * Math.exp(-delta * .007), { x: event.clientX, y: event.clientY });
+      const pinch = event.ctrlKey || event.metaKey;
+      const trackpad = event.deltaMode === 0 && (event.deltaX !== 0 || Math.abs(event.deltaY) < 48 || !Number.isInteger(event.deltaY));
+      if (!pinch && trackpad) camera.pan(-event.deltaX, -event.deltaY);
+      else camera.zoom(Math.exp(-event.deltaY * (event.deltaMode ? .06 : pinch ? .008 : .002)),
+        point(event.clientX, event.clientY));
     };
-    const startGesture = (event: Event) => {
-      event.preventDefault();
-      pinching.current = { scale };
-    };
-    const changeGesture = (event: Event) => {
+    let scale = 1;
+    const start = (event: Event) => { event.preventDefault(); scale = camera.pose.scale; };
+    const gesture = (event: Event) => {
       event.preventDefault();
       const { scale: ratio, clientX, clientY } = event as Gesture;
-      if (pinching.current && Number.isFinite(ratio)) changeZoom(pinching.current.scale * ratio,
-        clientX !== undefined && clientY !== undefined ? { x: clientX, y: clientY } : undefined);
+      if (pointers.current.size < 2 && Number.isFinite(ratio)) camera.zoom(scale * ratio / camera.pose.scale,
+        clientX !== undefined && clientY !== undefined ? point(clientX, clientY) : undefined);
     };
-    const startTouch = (event: TouchEvent) => {
-      if (event.touches.length !== 2) return;
-      const [a, b] = Array.from(event.touches);
-      pinching.current = { scale, distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) };
+    const reveal = (event: Event) => {
+      const target = event.target as HTMLElement;
+      const bounds = node.getBoundingClientRect(), box = target.getBoundingClientRect();
+      if (box.left < bounds.left || box.right > bounds.right || box.top < bounds.top || box.bottom > bounds.bottom) {
+        void camera.frame(target.closest(tileSelector + ",[data-department]") ?? target, 420);
+      }
     };
-    const moveTouch = (event: TouchEvent) => {
-      const pinch = pinching.current;
-      if (event.touches.length !== 2 || !pinch?.distance) return;
-      event.preventDefault();
-      const [a, b] = Array.from(event.touches);
-      const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      changeZoom(pinch.scale * distance / pinch.distance, { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
-    };
-    const end = () => { pinching.current = undefined; };
     node.addEventListener("wheel", wheel, { passive: false });
-    node.addEventListener("gesturestart", startGesture);
-    node.addEventListener("gesturechange", changeGesture);
-    node.addEventListener("gestureend", end);
-    node.addEventListener("touchstart", startTouch, { passive: true });
-    node.addEventListener("touchmove", moveTouch, { passive: false });
-    node.addEventListener("touchend", end);
-    node.addEventListener("touchcancel", end);
+    node.addEventListener("gesturestart", start);
+    node.addEventListener("gesturechange", gesture);
+    node.addEventListener("office-reveal", reveal);
+    node.addEventListener("focusin", reveal);
     return () => {
       node.removeEventListener("wheel", wheel);
-      node.removeEventListener("gesturestart", startGesture);
-      node.removeEventListener("gesturechange", changeGesture);
-      node.removeEventListener("gestureend", end);
-      node.removeEventListener("touchstart", startTouch);
-      node.removeEventListener("touchmove", moveTouch);
-      node.removeEventListener("touchend", end);
-      node.removeEventListener("touchcancel", end);
+      node.removeEventListener("gesturestart", start);
+      node.removeEventListener("gesturechange", gesture);
+      node.removeEventListener("office-reveal", reveal);
+      node.removeEventListener("focusin", reveal);
     };
-  }, [changeZoom, scale]);
+  }, [camera]);
 
-  const step = (direction: 1 | -1) => changeZoom(scale * (direction === 1 ? 1.25 : .8));
-  const stopPan = () => { pointer.current = undefined; setPanning(false); };
-  const extent = dimensions.width ? { width: Math.max(dimensions.width, sceneWidth * scale), height: dimensions.height * scale } : undefined;
-
+  const finish = (event: React.PointerEvent) => {
+    pointers.current.delete(event.pointerId);
+    if (!pointers.current.size) setPanning(false);
+  };
   return <div className={styles.frame} data-office-viewport data-panning={panning}>
     <div ref={viewport} className={styles.viewport} role="region" aria-label="Office canvas" tabIndex={0}
       onKeyDown={event => {
-        if ((event.target as Element).closest("input,textarea,select,[contenteditable=true]") || event.ctrlKey || event.metaKey || event.altKey) return;
-        if (!["+", "=", "-", "0"].includes(event.key)) return;
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || (event.target as Element).closest(interactive)) return;
+        const offsets: Record<string, [number, number]> = {
+          w: [0, 100], arrowup: [0, 100], a: [100, 0], arrowleft: [100, 0],
+          s: [0, -100], arrowdown: [0, -100], d: [-100, 0], arrowright: [-100, 0]
+        };
+        const delta = offsets[event.key.toLowerCase()];
+        if (delta) camera.pan(...delta, event.repeat ? 0 : 160);
+        else if (event.key === "0") void camera.fit();
+        else if (["+", "=", "-"].includes(event.key)) camera.zoom(event.key === "-" ? .8 : 1.25, undefined, 180);
+        else return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === "0") changeZoom();
-        else step(event.key === "-" ? -1 : 1);
       }}
       onPointerDown={event => {
-        if (event.pointerType === "touch" || event.button !== 0 || (event.target as Element).closest(interactive)) return;
-        const node = event.currentTarget;
-        if (node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight) return;
-        pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: node.scrollLeft, top: node.scrollTop, active: false };
+        if (event.button !== 0 || (event.target as Element).closest(interactive)) return;
+        camera.stop();
+        pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.focus({ preventScroll: true });
+        setPanning(true);
       }}
       onPointerMove={event => {
-        const drag = pointer.current;
-        if (!drag || drag.id !== event.pointerId) return;
-        const x = event.clientX - drag.x;
-        const y = event.clientY - drag.y;
-        const node = event.currentTarget;
-        if (!drag.active) {
-          if (Math.hypot(x, y) < 4) return;
-          drag.active = true;
-          node.setPointerCapture(event.pointerId);
-          setPanning(true);
-        }
-        node.scrollTo({ left: drag.left - x, top: drag.top - y, behavior: "instant" });
-      }}
-      onPointerUp={stopPan} onPointerCancel={stopPan} onLostPointerCapture={stopPan}
-      onPointerLeave={() => { if (!pointer.current?.active) stopPan(); }}>
-      <div className={styles.extent} style={extent}>
-        <div ref={world} className={styles.world} style={dimensions.width
-          ? { width: dimensions.width, marginLeft: centerOffset, transform: `scale(${scale})` } : undefined}>
-          {children}
-        </div>
-      </div>
+        const previous = pointers.current.get(event.pointerId);
+        if (!previous) return;
+        const other = [...pointers.current.values()].find(p => p !== previous);
+        const x = event.clientX, y = event.clientY;
+        if (other) {
+          const old = Math.hypot(previous.x - other.x, previous.y - other.y);
+          const next = Math.hypot(x - other.x, y - other.y);
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (old && next) camera.zoom(next / old, { x: other.x - rect.left, y: other.y - rect.top });
+        } else camera.pan(x - previous.x, y - previous.y);
+        pointers.current.set(event.pointerId, { x, y });
+      }} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}>
+      <div className="office-content" ref={stage}>{children}</div>
     </div>
     <div className={styles.controls} role="group" aria-label="Office zoom">
-      <button type="button" aria-label="Zoom out on the office canvas" title="Zoom out" disabled={scale <= minimum}
-        onClick={() => step(-1)}><Minus size={16} aria-hidden="true"/></button>
-      <button type="button" aria-label="Fit office canvas to window" title="Fit to window" onClick={() => changeZoom()}>
-        {Math.round(scale * 100)}%
-      </button>
-      <button type="button" aria-label="Zoom in on the office canvas" title="Zoom in" disabled={scale >= 2.5}
-        onClick={() => step(1)}><Plus size={16} aria-hidden="true"/></button>
+      {controls}
+      <button type="button" aria-label="Zoom out on the office canvas" onClick={() => camera.zoom(.8, undefined, 200)}><Minus size={16}/></button>
+      <button ref={label} type="button" aria-label="Fit office canvas to window" title="Fit to window" onClick={() => void camera.fit()}/>
+      <button type="button" aria-label="Zoom in on the office canvas" onClick={() => camera.zoom(1.25, undefined, 200)}><Plus size={16}/></button>
     </div>
-    <DashboardEdges world={world} viewport={viewport}/>
+    <DashboardEdges world={stage} viewport={viewport} camera={camera}/>
   </div>;
 }

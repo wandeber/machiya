@@ -4,7 +4,6 @@ import { GripVertical, Minus, MoveHorizontal, Plus } from "lucide-react";
 import { officeCoordinates } from "@/lib/office-coordinates";
 import { availableSlot, packOfficeTiles, placeOfficeGrid, projectWidget, readWidgetPositions, resizeLimits, resizeWidget, savedWidgetPlacement,
   widgetColumns, widgetFits, type GridItem, type WidgetEdge, type WidgetPositions, type WidgetSpec, type WidgetWidth } from "@/lib/office-widget-layout";
-import { DashboardEdges } from "./office-viewport";
 import styles from "./office-widgets.module.css";
 
 export type OfficeWidget = WidgetSpec & { label: string; content: ReactNode };
@@ -165,7 +164,7 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
     const control = tile?.querySelector<HTMLElement>(`[data-control="${pending.control}"]:not(:disabled)`)
       ?? tile?.querySelector<HTMLElement>('[data-control="move"]');
     if (control !== document.activeElement) control?.focus({ preventScroll: true });
-    if (pending.control === "move") control?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (pending.control === "move") control?.dispatchEvent(new Event("office-reveal", { bubbles: true }));
   }, [savedPositions]);
 
   const save = (next: Preferences) => {
@@ -450,7 +449,6 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
           <GripVertical size={16}/>{movingWidget.label}
         </div>, document.body
       )}
-      {view === "windows" && <DashboardEdges world={grid}/>}
     </div>
   </section>;
 }

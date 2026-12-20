@@ -11,13 +11,14 @@
   font-size:14px;
   background:#161725;
 }
-/* The toolbar spans the scene and inbox. Keep the existing office scroll
-   container so zoom, focused rooms and restored positions share one viewport. */
+/* HUD and inbox stay outside the transformed world. */
 .office-shell[data-conversations="false"] {
   --office-bar-height:var(--desktop-title-height,56px);
   --inbox-width:clamp(332px,28vw,408px);
   display:grid;
-  grid-template-rows:var(--office-bar-height) minmax(calc(100% - var(--office-bar-height)),auto);
+  overflow:clip;
+  min-height:0;
+  grid-template-rows:var(--office-bar-height) minmax(0,1fr);
   grid-template-columns:minmax(0,1fr) 0px;
 }
 .office-shell:has(.office-inbox-toggle[aria-expanded=true]) {
@@ -25,6 +26,7 @@
   grid-template-columns:minmax(0,1fr) var(--inbox-width);
 }
 .office-scene {
+  position:relative; min-height:0; overflow:clip;
   grid-area:2 / 1;
   min-width:0;
   display:flex;
@@ -135,7 +137,7 @@
   position:relative; display:flex; flex-direction:column; justify-content:center; flex:1 0 auto;
   width:min(100%,1780px); margin:auto; padding:0 var(--gutter) 1.4vh;
 }
-.office-shell[data-view=offices] .office-content:not(:has([data-office-viewport])) {
+.office-shell[data-view=offices] .office-content:not(:has([data-widget-view="offices"])) {
   padding-inline-end:calc(var(--gutter) + var(--side-sign));
 }
 @container office-scene (width < 720px) {
@@ -149,7 +151,7 @@
 /* A closing room keeps its width until the last traveler crosses the door. */
 .office-building:not(.office-common):has(.office-floor > .office-room:only-of-type) { width:min(100%,94dvh,1060px); }
 .office-common { width:min(100%,max(900px,120dvh),1290px); }
-.office-common:has([data-office-viewport]) { width:min(100%,calc(max(900px,120dvh) + var(--side-sign)),calc(1290px + var(--side-sign))); }
+.office-common:has([data-widget-view="offices"]) { width:min(100%,calc(max(900px,120dvh) + var(--side-sign)),calc(1290px + var(--side-sign))); }
 .office-roof { position:relative; height:clamp(57px,9vh,118px); margin-inline:-7px; border-bottom:5px solid #855967; }
 .office-roof svg { width:100%; height:100%; display:block; }
 .office-roof::after {
@@ -260,7 +262,7 @@ html[data-keyboard] .office-sign > button:focus-visible:not([aria-expanded=true]
 .office-key span:last-child i { background:#444d70; border-color:#8792b0; box-shadow:none; }
 .office-key b { text-align:center; width:15px; color:#39283c; background:#f6cb72; line-height:16px; }
 .office-shell[data-view=building] .office-radio { flex-wrap:wrap; gap:5px 20px; margin-top:14px; }
-.office-shell[data-view=building] .office-content { width:100%; padding-bottom:1.6dvh; overflow:clip; }
+.office-shell[data-view=building] .office-content { width:100%; }
 @media (max-width:480px) {
   .office-hud, .office-hud-tools { gap:4px; }
   .office-hud { padding-inline:7px; }
@@ -407,3 +409,13 @@ html[data-keyboard] .office-sign > button:focus-visible:not([aria-expanded=true]
 .office-flights { position:absolute; z-index:7; inset:0; overflow:visible; pointer-events:none; }
 .office-flights [data-paper-plane] { filter:drop-shadow(0 5px 3px #261d3988); }
 @media (prefers-reduced-motion:reduce) { .office-flights { display:none; } }
+
+.office-tour-notice {
+  position:absolute; z-index:8; bottom:14px; left:14px;
+  max-width:calc(100% - 176px); border:1px solid #9a7487; border-radius:7px;
+  padding:7px 12px; color:#fff0dd; background:#262438f5; font-size:12px;
+  overflow-wrap:anywhere; pointer-events:none; box-shadow:0 2px 6px #171421cc;
+}
+.office-scene [data-tour-target] { outline:3px solid #ffdc8d; outline-offset:3px; filter:drop-shadow(0 0 8px #f4914c99); }
+.office-tour-toggle { border-right:1px solid #735b76; margin-right:3px; color:#a0e9ce; }
+.office-tour-toggle[aria-pressed=true] { color:#ffdc8d; }

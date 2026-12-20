@@ -181,6 +181,20 @@ the returned renewable wait/ack lifecycle until its supervised work settles.
 Global Codex configuration and credentials are not copied or rewritten.
 
 
+## Office camera and automatic tour
+
+Drag the scene to pan. Use the wheel or pinch to zoom at the pointer, or pan
+with a trackpad. Focus the canvas for arrows, WASD, +/− and 0 to fit. Escape
+cancels a transition or returns to the building. The pause button beside the
+zoom controls pins the view until automatic visits are enabled again.
+
+After 15 seconds without input the camera follows new activity in the current
+company or across the general project's offices. It groups visits by room,
+revisits pending questions once and stops. Answering a question gives the next
+pending office priority after another idle interval. Interaction, dialogs,
+editing and hidden windows suspend visits. Automatic visits leave saved manual
+navigation unchanged and respect reduced motion.
+
 ## Runtime Startup and Updates
 
 The CLI and MCP launchers prepare SQLite outside the active dependency tree and

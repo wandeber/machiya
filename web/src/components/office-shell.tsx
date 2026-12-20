@@ -27,6 +27,9 @@ import { AssignDialog, CompanyEditor, OfficeDialog } from "./office-forms";
 import { useOfficePresence } from "./office-presence";
 import { OfficeScene, type SceneMember } from "./office-scene";
 import { OfficeUsage, OfficeUsageBillboard, useOfficeQuota, type OfficeUsageSelection } from "./office-usage";
+import { useOfficeTour } from "./office-tour";
+import { tourSnapshot } from "@/lib/office-tour";
+import { OfficeViewport } from "./office-viewport";
 import { OfficeAttention } from "./office-attention";
 import { TeamsRoomPreview } from "./teams-room";
 import type { OfficeWidget, OfficeWidgetLayout } from "./office-widgets";
@@ -262,6 +265,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
   const {setConnection,registerRefresh,selectRun,setSelectedAgentId,projectDir} = useConsoleSelection();
   const cache = useQueryClient();
   const [createdCompany,setCreatedCompany] = useState<string>();
+  const autoNavigating = useRef(false);
   const [selectedProject, setProject] = useState<OfficeProject | undefined>(() => {
     if (desktop?.mode !== "main") return;
     try {
@@ -310,7 +314,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
     ? shared?.projects.find(p => p.id === desktopChat.projectId)
     : shared?.projects.find(p => p.id === selectedProject?.id) ?? selectedProject;
   useEffect(() => {
-    if (desktop?.mode !== "main" || desktopChat) return;
+    if (desktop?.mode !== "main" || desktopChat || autoNavigating.current) return;
     if (selectedProject) sessionStorage.setItem(desktopProjectKey, JSON.stringify(selectedProject));
     else sessionStorage.removeItem(desktopProjectKey);
     if (selectedDepartment) sessionStorage.setItem(desktopDepartmentKey, selectedDepartment);
@@ -331,11 +335,12 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
       channel: next.kind === "channels" ? next : undefined
     });
   };
-  const focusOffice = useCallback((out: boolean, target?: string) => {
+  const focusOffice = useCallback((out: boolean, target?: string, automatic = false) => {
+    autoNavigating.current = automatic;
     if (common) setProject(out ? undefined : shared?.projects.find(p => projectWindow(p) === target));
     else setDepartment(out ? undefined : target);
   }, [common, shared]);
-  const {stage, outside, zoom, showOutside} = useOfficeZoom(common ? commonCompanyId : company?.id,
+  const {stage, outside, zoom, showOutside, camera, changing} = useOfficeZoom(common ? commonCompanyId : company?.id,
     company?.departments.length ?? 1, !!modal || !!chat || !!usageSelection || !!desktopChat, focusOffice);
   const sceneRequest = desktop?.sceneRequest;
   const finishSceneRequest = desktop?.finishSceneRequest;
@@ -345,7 +350,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
     setModal(undefined);
     open(undefined);
     setUsageSelection(undefined);
-    if (sceneRequest.outside && shell.current) shell.current.scrollTop = 0;
+    camera.reset();
     finishSceneRequest?.();
   }, [sceneRequest, finishSceneRequest, desktopChat, common, company, showOutside]);
   const visibleDepartment = !outside && (company?.departments.find(room => room.id === selectedDepartment)
@@ -391,6 +396,16 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
   },[activity.data, activity.isError, common, data?.sessions, data?.jobs, id]);
   const generalSessions = useMemo(() => shared?.sessions.filter(item => !project || activityProjectId(item) === project.id) ?? [],
     [shared, project]);
+  const tourData = useMemo(() => {
+    if (!activity.data || directory.isError || activity.isError || (!shared && !data) || (!common && state.isError)) return;
+    return tourSnapshot(shared ? shared.present.map(entry => entry.item) : companySessions,
+      shared?.sessions ?? [], freshDeliveries ?? [], data);
+  }, [shared, companySessions, freshDeliveries, activity.data, data, directory.isError, activity.isError, state.isError, common]);
+  const tour = useOfficeTour({
+    scope: id ?? commonCompanyId, stage, outside, camera, zoom, changing, autoNavigating, snapshot: tourData,
+    room: common ? project && projectWindow(project) : selectedDepartment ?? (visibleDepartment ? visibleDepartment.id : undefined),
+    paused: !!(desktopChat || modal || chat || usageSelection || editingWidgets || browser?.intent || sceneRequest || replay)
+  });
   const quotaItems = useMemo(() => {
     if (common) return outside ? activity.data?.items : generalSessions;
     if (!visibleDepartment) return companySessions;
@@ -423,13 +438,15 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
     }
     if (outside) { zoom(false, post.from); return; }
     const node = floor.current?.querySelector('[data-department="' + CSS.escape(post.from) + '"]');
-    node?.scrollIntoView({block:"nearest"});
+    if (node) void camera.frame(node, 540, true);
   };
   useEffect(() => {
     if (!replaying || outside || desktopChat || !desktop) return;
-    floor.current?.querySelector('[data-department="' + CSS.escape(replaying.from) + '"]')?.scrollIntoView({block:"nearest"});
+    const room = floor.current?.querySelector('[data-department="' + CSS.escape(replaying.from) + '"]');
+    if (room) void camera.frame(room, 540, true);
   }, [replaying, outside, desktopChat, desktop?.mode]);
   const choose = (key:string, created = false) => {
+    autoNavigating.current = false;
     setProject(undefined);
     setDepartment(undefined);
     if (key === commonCompanyId && common && outside) zoom(false);
@@ -457,7 +474,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
       const dialog = shell.current?.querySelector<HTMLDialogElement>("dialog[data-office-conversations][open]");
       return {
         projectId: project?.id,
-        scrollTop: shell.current?.scrollTop ?? 0,
+        camera: camera.pose,
         conversation: dialog ? {
           conversationId: dialog.dataset.conversationId,
           channel: dialog.dataset.channel ? JSON.parse(dialog.dataset.channel) as Channel : undefined
@@ -533,10 +550,10 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
     const room = departmentId && node.querySelector<HTMLElement>('[data-department="' + CSS.escape(departmentId) + '"]:not([inert])');
     if (departmentId && !room) return;
     if (room) {
-      room.scrollIntoView({ block: room.offsetHeight + 68 > node.clientHeight ? "start" : "center", behavior: "instant" });
+      void camera.frame(room, 550, true);
       room.querySelector<HTMLButtonElement>(".office-sign > button")?.focus({ preventScroll:true });
-    } else if (target?.view === "building") node.scrollTop = 0;
-    else if (intent.resume) node.scrollTop = intent.resume.scrollTop;
+    } else if (target?.view === "building") void camera.fit();
+    else if (intent.resume?.camera) camera.restore(intent.resume.camera);
     const frame = requestAnimationFrame(() => browser.finish(intent.id));
     return () => cancelAnimationFrame(frame);
   });
@@ -728,7 +745,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
       </>}
     </OfficeAttention>
     <div className="office-scene">
-    <div className="office-content" ref={stage}>
+    <OfficeViewport stage={stage} camera={camera} scene={(id ?? commonCompanyId) + (outside ? "/building" : "/floor")} controls={tour.control}>
       {offline && <div role="alert">{directory.error?.message ?? (common ? activity.error?.message : state.error?.message ?? catalog.error?.message) ?? "Office offline"}</div>}
       {!offline && (!directory.data || (common ? !activity.data : !catalog.data || !company)) && <p role="status">Opening offices…</p>}
       {common && shared && activity.data && <>
@@ -739,9 +756,6 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
             const item = generalSessions.find(session => conversationKey(session) === key);
             if (item) openAgentChat(item);
           }} onNewChat={newChat} onRouter={() => show({kind:"generalChats"})}/>
-        {modal?.kind==="directory" && <CommonRoster project={project} snapshot={expanded && history.data ? history.data : activity.data}
-          all={expanded && !!history.data} pending={expanded && history.isPending} error={expanded && history.isError}
-          onAll={() => expanded ? void history.refetch() : show({kind:"directory",all:true})} open={open} onClose={close}/>}
       </>}
       {company && data && <>
         <div className="office-building" key={company.id}>
@@ -769,6 +783,15 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
             </button>}
           </div>
         </div>
+      </>}
+    </OfficeViewport>
+    {tour.notice}
+      {common && shared && activity.data && <>
+        {modal?.kind==="directory" && <CommonRoster project={project} snapshot={expanded && history.data ? history.data : activity.data}
+          all={expanded && !!history.data} pending={expanded && history.isPending} error={expanded && history.isError}
+          onAll={() => expanded ? void history.refetch() : show({kind:"directory",all:true})} open={open} onClose={close}/>}
+      </>}
+      {company && data && <>
         {modal?.kind==="assign" && catalog.data && <AssignDialog company={company} catalog={catalog.data} departmentId={modal.departmentId} busy={busy} onChange={refresh} onClose={close}/>}
         {modal?.kind==="history" && <TeamHistory company={company} jobs={data.jobs} departmentId={modal.departmentId} onOpen={onRun} onClose={close}/>}
         {modal?.kind==="stop" && <OfficeDialog title="Stop this assignment?" onClose={close}>
@@ -784,7 +807,6 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
       {conversationDetail}
       {modal?.kind==="edit" && catalog.data && <CompanyEditor initial={modal.draft} title={modal.title} startAt={modal.startAt} catalog={catalog.data} onSaved={saved} onClose={close}/>}
       {usage}
-    </div>
     </div>
     </>}
   </main>;
