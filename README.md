@@ -8,9 +8,9 @@ The UI shows reported tokens and estimated USD costs per agent and per model,
 with a run total in Run Info. Prices are bundled for offline use and can be
 overridden globally or per project. See [token costs and pricing configuration](docs/pricing.md).
 
-Open a conversation or select **Usage → Threads** to see the first metered
-request of its last observed user turn. Input includes context, tools and
-instructions. Unreused input subtracts cache reads once. Expand **Whole turn**
+Open a conversation or select **Usage → Token usage → Threads** to see the first
+metered request of its last observed user turn. Input includes context, tools
+and instructions. Unreused input subtracts cache reads once. Expand **Whole turn**
 to include internal requests. Thread totals cover the selected period.
 Missing counters are shown as a dash. Native logs with incomplete turn markers
 may only support totals. OpenCode and OpenChamber share storage and can
@@ -59,18 +59,20 @@ for one CLI worker. An optional `profile` selects a TOML configuration inside
 that home. Account-bound workers verify the signed-in user and workspace
 before launch and continuation. See [Codex account setup](desktop/README.md#codex-account-limits).
 
-Opt in for each account under **Usage → Account limits → Codex quota recovery**
-on macOS, or with `agentctl usage quota-recovery enable <account>` on macOS and Linux.
+On macOS, open **Settings → Quota recovery** or select **Manage** in
+**Usage → Account limits**. Enable recovery for each account individually.
+The CLI equivalent is `agentctl usage quota-recovery enable <account>` on macOS and Linux.
 Launch a managed worker with that account selected. A confirmed account limit
 keeps the run pending, and `run_wait`
 delivers a quota notice with the estimated reset when Codex supplies one.
 Keep Agent Control running to check for restored capacity, or use **Check now**
 (`agentctl usage quota-recovery check`).
 The same thread resumes when a fresh reading confirms capacity. The account
-can separately opt in to spending existing credits; Agent Control does not
-buy or redeem them. Disabling recovery pauses existing waits. Hitting a
-context-window or session budget limit does not start a quota wait. Enable **Include future limits** (CLI `--external`) separately for local
-Desktop, external and attached CLI threads. Only subsequent failures with
+can separately opt in to spending existing credits. Agent Control never buys
+or redeems them. Disabling recovery pauses existing waits. Hitting a
+context-window or session budget limit does not start a quota wait.
+Enable **Include verified local threads** (CLI `--external`) separately for
+local Desktop, external and attached CLI threads. Only subsequent failures with
 verified ownership, original model, permissions and exclusive control qualify.
 Missing or uncertain ordinary-use decisions keep recovery on hold. Flows, Pi
 and OpenChamber remain outside automatic recovery.
@@ -216,12 +218,19 @@ with a trackpad. Focus the canvas for arrows, WASD, +/− and 0 to fit. Escape
 cancels a transition or returns to the building. The pause button beside the
 zoom controls pins the view until automatic visits are enabled again.
 
-After 15 seconds without input the camera follows new activity in the current
-company or across the general project's offices. It groups visits by room,
-revisits pending questions once and stops. Answering a question gives the next
-pending office priority after another idle interval. Interaction, dialogs,
-editing and hidden windows suspend visits. Automatic visits leave saved manual
-navigation unchanged and respect reduced motion.
+Open **Settings → Camera & tour** or use the sliders beside the zoom controls.
+The camera can start after 15 or 30 seconds or after 1 or 2 minutes without input.
+Choose quick (2–4 seconds), normal (4–6 seconds) or relaxed (7–9 seconds) stops.
+You can also configure wheel and trackpad behavior, hide edge arrows and reduce
+camera motion. These preferences stay local to the app or browser and retain
+the existing pause setting.
+
+By default, after 15 seconds without input the camera follows new activity in
+the current company or across the general project's offices at normal speed.
+It groups visits by room, revisits pending questions once and stops. Answering
+a question gives the next pending office priority after another idle interval.
+Interaction, dialogs, editing and hidden windows suspend visits. Automatic
+visits leave saved manual navigation unchanged and respect reduced motion.
 
 ## Runtime Startup and Updates
 

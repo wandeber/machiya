@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Pause, Play } from "lucide-react";
+import { CircleHelp, Clock3, MapPin, Pause, Play } from "lucide-react";
+import { idleLabel, setOfficePreference, tourPace, useOfficePreferences } from "@/lib/office-preferences";
 import { reducedMotion, type OfficeCamera } from "@/lib/office-camera";
 import { OfficeTour, type TourSnapshot, type Visit } from "@/lib/office-tour";
-
-const preference = "agent-control.office.tour.paused";
 
 function delay(ms: number, signal: AbortSignal) {
   return new Promise<boolean>(resolve => {
@@ -28,8 +27,8 @@ interface TourState {
 }
 
 export function useOfficeTour(input: TourState) {
-  const [pinned, setPinned] = useState(() => localStorage.getItem(preference) === "true");
-  const [notice, setNotice] = useState<string>();
+  const { paused: pinned, idle, pace, reduce } = useOfficePreferences();
+  const [notice, setNotice] = useState<{ visit: Visit; room?: string }>();
   const live = useRef(input);
   const tour = useMemo(() => new OfficeTour(Date.now()), [input.scope]);
   const active = useRef<{ visit: Visit; controller: AbortController } | null>(null);
@@ -70,7 +69,7 @@ export function useOfficeTour(input: TourState) {
         try { return await wait(480); }
         finally { delete node.dataset.tourTarget; }
       };
-      setNotice(target.caption);
+      setNotice({ visit: target, room: live.current.snapshot?.rooms.get(target.room) });
       if (outside || room !== target.room || target.kind === "construction") {
         if (!outside && !await zoom(true, room, signal)) return;
         if (!await wait(600)) return;
@@ -85,7 +84,8 @@ export function useOfficeTour(input: TourState) {
         if (!await camera.frame(agent || destination, 460, false, signal)) return;
         if (agent && !await highlight(agent)) return;
       }
-      await delay(target.kind === "question" ? 6000 : target.kind === "construction" ? 5000 : 4000, signal);
+      const adjustment = target.kind === "question" ? 1000 : target.kind === "construction" ? 0 : -1000;
+      await delay(tourPace[pace] + adjustment, signal);
     };
 
     const tick = () => {
@@ -98,7 +98,7 @@ export function useOfficeTour(input: TourState) {
         return;
       }
       if (active.current || changing.current) return;
-      const target = tour.next(Date.now(), outside ? undefined : room);
+      const target = tour.next(Date.now(), outside ? undefined : room, idle * 1000);
       if (!target) return;
       const controller = new AbortController();
       active.current = { controller, visit: target };
@@ -115,14 +115,19 @@ export function useOfficeTour(input: TourState) {
       active.current?.controller.abort();
       events.forEach(name => document.removeEventListener(name, manual, true));
     };
-  }, [tour, pinned]);
+  }, [tour, pinned, idle, pace, reduce]);
 
   const title = pinned ? "Resume automatic tour" : "Pause automatic tour";
+  const Icon = notice?.visit.kind === "question" ? CircleHelp : notice?.visit.kind === "quota" ? Clock3 : MapPin;
   return {
-    notice: notice && <div className="office-tour-notice" role="status">{notice}</div>,
-    control: <button type="button" className="office-tour-toggle" title={title} aria-label={title} aria-pressed={pinned}
-      onClick={() => { localStorage.setItem(preference, String(!pinned)); setPinned(!pinned); }}>
-      {pinned ? <Play size={14}/> : <Pause size={14}/>}
+    notice: notice && <div className="office-tour-notice" data-kind={notice.visit.kind} role="status">
+      <Icon size={18} aria-hidden="true"/>
+      <span>{notice.room && <strong>{notice.room}</strong>}{notice.visit.caption}</span>
+    </div>,
+    control: <button type="button" className="office-tour-toggle"
+      title={title + (pinned ? "" : " · Starts after " + idleLabel(idle) + " of inactivity")} aria-label={title} aria-pressed={pinned}
+      onClick={() => setOfficePreference("paused", !pinned)}>
+      {pinned ? <Play size={15}/> : <Pause size={15}/>}<span>{pinned ? "Paused" : notice ? "Touring" : "Tour on"}</span>
     </button>
   };
 }

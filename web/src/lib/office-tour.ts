@@ -124,8 +124,8 @@ export class OfficeTour {
     return this.snapshot?.rooms.has(visit.room) && (visit.kind !== "question" || this.pending.has(visit.room));
   }
 
-  next(now: number, current?: string): Visit | undefined {
-    if (now - this.lastInput < tourIdleMs) return;
+  next(now: number, current?: string, idleMs = tourIdleMs): Visit | undefined {
+    if (now - this.lastInput < idleMs) return;
     if (this.prioritize) {
       this.prioritize = false;
       const next = [...this.pending.values()].find(v => v.room !== current);

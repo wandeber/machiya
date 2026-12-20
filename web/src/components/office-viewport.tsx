@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus, Scan, SlidersHorizontal } from "lucide-react";
+import { useOfficePreferences, wheelAction } from "@/lib/office-preferences";
 import { OfficeCamera } from "@/lib/office-camera";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import styles from "./office-viewport.module.css";
@@ -110,8 +111,9 @@ function DashboardEdges({ world, viewport, camera }: { world: CanvasRef; viewpor
 export function OfficeViewport({ children, stage, camera, controls, scene }: {
   children: ReactNode; stage: CanvasRef; camera: OfficeCamera; controls: ReactNode; scene?: string;
 }) {
+  const { wheel: wheelMode, edges } = useOfficePreferences();
   const viewport = useRef<HTMLDivElement>(null);
-  const label = useRef<HTMLButtonElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const [panning, setPanning] = useState(false);
   useLayoutEffect(() => camera.attach(stage.current!, label.current!), [camera, stage]);
@@ -127,8 +129,10 @@ export function OfficeViewport({ children, stage, camera, controls, scene }: {
       if ((event.target as Element).closest("dialog,input,textarea,select,[data-office-widget]")) return;
       event.preventDefault();
       const pinch = event.ctrlKey || event.metaKey;
-      const trackpad = event.deltaMode === 0 && (event.deltaX !== 0 || Math.abs(event.deltaY) < 48 || !Number.isInteger(event.deltaY));
-      if (!pinch && trackpad) camera.pan(-event.deltaX, -event.deltaY);
+      if (wheelAction(wheelMode, event) === "pan") {
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1;
+        camera.pan(-event.deltaX * unit, -event.deltaY * unit);
+      }
       else camera.zoom(Math.exp(-event.deltaY * (event.deltaMode ? .06 : pinch ? .008 : .002)),
         point(event.clientX, event.clientY));
     };
@@ -159,7 +163,7 @@ export function OfficeViewport({ children, stage, camera, controls, scene }: {
       node.removeEventListener("office-reveal", reveal);
       node.removeEventListener("focusin", reveal);
     };
-  }, [camera]);
+  }, [camera, wheelMode]);
 
   const finish = (event: React.PointerEvent) => {
     pointers.current.delete(event.pointerId);
@@ -207,9 +211,14 @@ export function OfficeViewport({ children, stage, camera, controls, scene }: {
     <div className={styles.controls} role="group" aria-label="Office zoom">
       {controls}
       <button type="button" aria-label="Zoom out on the office canvas" onClick={() => camera.zoom(.8, undefined, 200)}><Minus size={16}/></button>
-      <button ref={label} type="button" aria-label="Fit office canvas to window" title="Fit to window" onClick={() => void camera.fit()}/>
+      <button type="button" aria-label="Fit office canvas to window" title="Fit to window (0)" onClick={() => void camera.fit()}>
+        <Scan size={14} aria-hidden="true"/><span ref={label}/>
+      </button>
       <button type="button" aria-label="Zoom in on the office canvas" onClick={() => camera.zoom(1.25, undefined, 200)}><Plus size={16}/></button>
+      <a className={styles.settings} href="#/settings" aria-label="Camera and tour settings" title="Camera and tour settings">
+        <SlidersHorizontal size={15} aria-hidden="true"/>
+      </a>
     </div>
-    <DashboardEdges world={stage} viewport={viewport} camera={camera}/>
+    {edges && <DashboardEdges world={stage} viewport={viewport} camera={camera}/>}
   </div>;
 }

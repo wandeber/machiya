@@ -21,19 +21,27 @@
   right: 12px;
   bottom: 12px;
   display: flex;
-  padding: 2px;
+  padding: 3px;
+  align-items: center;
+  border-radius: 10px;
+  backdrop-filter: blur(12px);
 }
-.controls button {
-  min-width: 27px;
-  height: 27px;
-  padding: 0 4px;
-  display: grid;
-  place-items: center;
+.controls button, .settings {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   border-radius: 4px;
 }
-.controls button:hover:enabled, .edge:hover { color: #fff5e3; background: #54405a; }
+.controls button span { min-width: 32px; }
+.settings { border-inline-start: 1px solid #735b76; margin-left: 3px; }
+.controls :is(button,a):focus-visible { outline: 2px solid #a1e2c6; outline-offset: -2px; }
+.controls button:hover:enabled, .settings:hover, .edge:hover { color: #fff5e3; background: #54405a; }
 .edges { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
 .edge {
   pointer-events: auto;
@@ -49,4 +57,4 @@
 .edge[data-direction="left"] { left: 3px; top: 50%; transform: translateY(-50%); }
 .edge[data-direction="right"] { right: 3px; top: 50%; transform: translateY(-50%); }
 .edge[data-direction="top"] { top: 3px; left: 50%; transform: translateX(-50%); }
-.edge[data-direction="bottom"] { bottom: 3px; left: 50%; transform: translateX(-50%); }
+.edge[data-direction="bottom"] { bottom: 56px; left: 50%; transform: translateX(-50%); }

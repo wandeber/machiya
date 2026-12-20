@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownRight, ChartNoAxesColumn, ChevronDown, ChevronLeft, ChevronRight, Clock3, Gauge, Layers3, Repeat2, X } from "lucide-react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDownRight, ChartNoAxesColumn, Database, ChevronDown, ChevronLeft, ChevronRight, Clock3, Gauge, Layers3, Repeat2, X } from "lucide-react";
 import { agentDefinitionHttp } from "@/lib/api";
 import { isCurrent, type ActivityDelivery, type ActivityItem } from "@/lib/activity";
 import { billboardLimits, isNativeCodexQuota, quotaForSession, quotaHarnesses, quotaRotationMs, remainingPercent } from "@/lib/office-quota";
@@ -10,6 +10,7 @@ import type {
   QuotaHarness, QuotaMeter, QuotaWindow, UsageDashboard, UsageDays, UsageScope, UsageTokens, UsageTotals,
 } from "../../../mcp/agent-control/src/usage/types";
 import { CachePerformance, harnessNames, LastTurn, turnCaption } from "./office-cache";
+import { RecoverySummary } from "./office-quota-recovery";
 import { OfficeDialog } from "./office-forms";
 import { useConsoleSelection } from "./console-selection";
 import sign from "./office-usage-sign.module.css";
@@ -162,44 +163,6 @@ function providerLabel(meter: QuotaMeter) {
   return meter.providerLabel ?? providers[meter.provider] ?? meter.provider;
 }
 
-type RecoveryAccount = { id: string; label: string; enabled: boolean; allowCredits: boolean; external?: boolean };
-const recoveryPath = "/api/control/usage/codex-recovery";
-const recoveryKey = ["office", "usage", "codex-recovery"];
-
-function CodexQuotaRecoverySettings() {
-  const client = useQueryClient();
-  const accounts = useQuery({
-    queryKey: recoveryKey,
-    queryFn: ({ signal }) => agentDefinitionHttp<RecoveryAccount[]>(recoveryPath, { signal }),
-    staleTime: 60_000
-  });
-  const save = useMutation({
-    mutationFn: ({ id, enabled, allowCredits, external }: RecoveryAccount) =>
-      agentDefinitionHttp(recoveryPath, { method: "POST", body: JSON.stringify({ accountId: id, enabled, allowCredits, external }) }),
-    onSuccess: () => client.invalidateQueries({ queryKey: recoveryKey })
-  });
-  const check = useMutation({
-    mutationFn: () => agentDefinitionHttp(recoveryPath + "/check", { method: "POST" })
-  });
-  if (!accounts.data?.length) return null;
-  return <section className={styles.limits} aria-label="Codex quota recovery">
-    <h3>Codex quota recovery</h3>
-    <p>Resume managed work started with the selected account when Codex confirms capacity.</p>
-    {accounts.data.map(account => <fieldset key={account.id} disabled={save.isPending} className={styles.account}>
-      <legend>{account.label}</legend>
-      <label><input type="checkbox" checked={account.enabled}
-        onChange={event => save.mutate({ ...account, enabled: event.currentTarget.checked })} /> Resume when capacity returns</label>
-      <label><input type="checkbox" checked={!!account.external} disabled={!account.enabled}
-        onChange={event => save.mutate({ ...account, external: event.currentTarget.checked })} /> Include future limits on verified local Desktop and external or attached CLI threads</label>
-      <label><input type="checkbox" checked={account.allowCredits} disabled={!account.enabled}
-        onChange={event => save.mutate({ ...account, allowCredits: event.currentTarget.checked })} /> Allow use of existing credits</label>
-    </fieldset>)}
-    <div><button className="office-btn" disabled={check.isPending || !accounts.data.some(account => account.enabled)}
-      onClick={() => check.mutate()}>{check.isPending ? "Checking…" : "Check now"}</button></div>
-    {(save.isError || check.isError) && <p role="alert">{(save.error ?? check.error)?.message}</p>}
-  </section>;
-}
-
 function AccountLimits({ selected }: { selected?: string }) {
   const limits = useLimits();
   const meterList = useRef<HTMLDivElement>(null);
@@ -249,6 +212,7 @@ function AccountLimits({ selected }: { selected?: string }) {
   return <section className={styles.limits} aria-labelledby="office-account-limits">
     <div className={styles.sectionTitle}><Gauge size={17} /> <h3 id="office-account-limits">Account limits</h3></div>
     <p>Limits reported by Codex Desktop, Codex CLI profiles, and connected providers.</p>
+    <RecoverySummary/>
     {limits.isPending && <p role="status">Reading account limits…</p>}
     {limits.isError && <p role="alert">Account limits are unavailable. <button onClick={() => void limits.refetch()}>Retry</button></p>}
     {limits.data && <div className={styles.meters} ref={meterList}>
@@ -280,7 +244,6 @@ function AccountLimits({ selected }: { selected?: string }) {
         </article>;
       })}
     </div>}
-    <CodexQuotaRecoverySettings />
   </section>;
 }
 
@@ -373,12 +336,18 @@ function TokenBreakdown({ total }: { total: UsageTotals }) {
     <div key={field}><dt>{fieldNames[field]}</dt><dd>{displayedTokens(total, field)}</dd></div>)}</dl>;
 }
 
-export function OfficeUsage({ selection, sessions, onClose }: {
+export type UsageView = "tokens" | "limits" | "cache";
+
+export function OfficeUsage({ selection, sessions, onClose, navigation }: {
+  navigation?: { report: UsageView; select: (report: UsageView) => void };
   selection: OfficeUsageSelection; sessions?: readonly ActivityItem[]; onClose?: () => void;
 }) {
   const [scope, setScope] = useState<OfficeUsageSelection>(selection);
   const [days, setDays] = useState<UsageDays>(7);
-  const [cache, setCache] = useState(false);
+  const [dialogReport, setDialogReport] = useState<UsageView>(selection.limitId || selection.client ? "limits" : "tokens");
+  const report = navigation?.report ?? dialogReport;
+  const setReport = navigation?.select ?? setDialogReport;
+  const cache = report === "cache";
   const [view, setView] = useState<"models" | "threads">("models");
   const [page, setPage] = useState(0);
   const usage = useUsage({ ...scope, client: selection.client }, days, page);
@@ -404,15 +373,13 @@ export function OfficeUsage({ selection, sessions, onClose }: {
   }
   const content = (
     <div className={styles.content}>
-      <AccountLimits selected={selection.limitId} />
-      <section className={styles.usage} aria-labelledby="office-observed-usage">
-        <div className={styles.sectionTitle}><ChartNoAxesColumn size={17} /> <h3 id="office-observed-usage">{selection.client ? "Observed Codex usage" : "Observed usage"}</h3></div>
-        <div className={styles.filters}>
-          <div className={styles.period} role="group" aria-label="Usage report">
-            <button type="button" aria-pressed={!cache} onClick={() => setCache(false)}>Token usage</button>
-            <button type="button" aria-pressed={cache} onClick={() => setCache(true)}>Cache performance</button>
-          </div>
-        </div>
+      <div className={styles.reports} role="group" aria-label="Usage report">
+        <button type="button" aria-pressed={report === "tokens"} onClick={() => setReport("tokens")}><ChartNoAxesColumn size={15}/>Token usage</button>
+        <button type="button" aria-pressed={cache} onClick={() => setReport("cache")}><Database size={15}/>Cache performance</button>
+        <button type="button" aria-pressed={report === "limits"} onClick={() => setReport("limits")}><Gauge size={15}/>Account limits</button>
+      </div>
+      {report === "limits" ? <AccountLimits selected={selection.limitId} /> :
+      <section className={styles.usage} aria-label={cache ? "Observed cache usage" : "Observed token usage"}>
         {!cache && selection.client && <p className={styles.explanation}>Usage combines the Codex sessions observed in this scope. The breakdown identifies clients and threads.</p>}
         <div className={styles.filters}>
           <div className={styles.period} aria-label="Usage period" role="group">
@@ -455,6 +422,7 @@ export function OfficeUsage({ selection, sessions, onClose }: {
             <LastTurn turn={result.threads[0].lastTurn} harness={result.threads[0].harness} />
             <h4>Thread totals · Selected period</h4>
           </>}
+          {scope.threadId && !result.threads[0]?.lastTurn && <p className={styles.explanation}>No user turn details to show for this period. Check native coverage and the last-turn setting in Usage &amp; privacy.</p>}
           <dl className={styles.summary}>
             <div><dt>Input tokens</dt><dd>{displayedTokens(result.totals, "input")}</dd></div>
             <div><dt>Output tokens</dt><dd>{displayedTokens(result.totals, "output")}</dd></div>
@@ -518,7 +486,7 @@ export function OfficeUsage({ selection, sessions, onClose }: {
           </details>
         </>}
         </>}
-      </section>
+      </section>}
     </div>
   );
   if (onClose) return <OfficeDialog title="Limits & usage" onClose={onClose} className={styles.dialog}>

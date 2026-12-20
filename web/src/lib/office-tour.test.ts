@@ -38,6 +38,16 @@ it("prioritizes the next office after a reply even for previously visited questi
   expect(tour.next(110_000)).toBeUndefined();
 });
 
+it("waits for the configured idle interval before starting and after manual input", () => {
+  const tour = new OfficeTour(0);
+  tour.update(snapshot(ask("A"), ask("B")));
+  expect(tour.next(15_000, "project/A", 30_000)).toBeUndefined();
+  expect(tour.next(30_000, "project/A", 30_000)?.agent).toBe("B");
+  tour.interact(32_000);
+  expect(tour.next(61_999, "project/B", 30_000)).toBeUndefined();
+  expect(tour.next(62_000, "project/B", 30_000)?.agent).toBe("A");
+});
+
 it("does not construct returning offices or make a second pass for quota", () => {
   const tour = new OfficeTour(0);
   tour.update(tourSnapshot([], [agent("A")], []));

@@ -88,8 +88,13 @@
   font-size: 12px;
 }
 
-.footer {
+.rail .preferences {
+  flex: none;
   margin-top: auto;
+  padding: 8px 8px 0;
+  overflow: visible;
+}
+.footer {
   padding: 8px 8px 16px;
   --signal: #89d9be;
 }

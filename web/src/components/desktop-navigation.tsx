@@ -1,6 +1,7 @@
-import { Activity, CalendarDays, Bot, Mail, Send, Building2, ChartNoAxesColumn, ChevronUp, CloudLightning, LoaderCircle, MessageCircle, MessagesSquare, PanelLeft, PanelsTopLeft, Radio, RefreshCw, Unplug, Users, Workflow } from "lucide-react";
+import { Activity, CalendarDays, Bot, Mail, Send, Building2, ChartNoAxesColumn, ChevronUp, CloudLightning, LoaderCircle, MessageCircle, MessagesSquare, PanelLeft, PanelsTopLeft, Radio, RefreshCw, Settings, Unplug, Users, Workflow } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { useConsoleSelection } from "./console-selection";
+import { isOfficeSection } from "./settings-navigation";
 import { MenuButton } from "./menu-button";
 import styles from "./desktop-navigation.module.css";
 
@@ -20,10 +21,10 @@ const destinations = [
   { id: "relay", label: "Live updates", icon: CloudLightning }
 ] as const;
 
-export type DesktopDestination = typeof destinations[number]["id"] | "office";
+export type DesktopDestination = typeof destinations[number]["id"] | "office" | "settings";
 
 export function isDesktopDestination(value: unknown): value is DesktopDestination {
-  return value === "office" || destinations.some(destination => destination.id === value);
+  return value === "office" || value === "settings" || destinations.some(destination => destination.id === value);
 }
 
 const connectionStates = {
@@ -67,6 +68,7 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts }: {
   unreadCounts: Partial<Record<DesktopDestination, number>>;
   onNavigate: (destination: DesktopDestination) => void;
 }) {
+  const settings = isOfficeSection(screen);
   const windows = window.__AGENT_CONTROL_PLATFORM__ === "windows";
   const mac = window.__AGENT_CONTROL_PLATFORM__ === "macos";
   const [breakpoint] = useState(() => window.matchMedia("(max-width: 1040px)"));
@@ -90,7 +92,7 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts }: {
         <PanelLeft size={20} aria-hidden="true" />
       </button>
       {screen !== "office" && <span data-tauri-drag-region={mac ? "" : undefined}>
-        {destinations.find(item => item.id === screen)?.label}
+        {settings ? "Settings" : destinations.find(item => item.id === screen)?.label}
       </span>}
     </div>
     <aside id="desktop-navigation" className={styles.rail} data-collapsed={collapsed} data-tauri-drag-region={mac ? "" : undefined}>
@@ -113,6 +115,13 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts }: {
             </button>
           </Fragment>;
         })}
+      </nav>
+      <nav className={styles.preferences} aria-label="Preferences">
+        <button type="button" onClick={() => onNavigate("settings")} aria-label="Settings"
+          aria-current={settings ? "page" : undefined}>
+          <Settings size={16} aria-hidden="true"/><span>Settings</span>
+          {collapsed && <kbd aria-hidden="true" data-label="Settings"/>}
+        </button>
       </nav>
       <ConnectionMenu collapsed={collapsed} />
     </aside>

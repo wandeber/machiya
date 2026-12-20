@@ -1,4 +1,4 @@
-.agent-control-app:is([data-screen="activity"],[data-screen="office"],[data-screen="conversations"],[data-screen="usage"]) {
+.agent-control-app:is([data-screen="activity"],[data-screen="office"],[data-screen="conversations"],[data-screen="usage"],[data-screen="settings"],[data-screen="usage-privacy"],[data-screen="quota-recovery"]) {
   --surface: light-dark(#fff, #222629);
   --paper: light-dark(#f5f7f9, #191c1f);
   --border: light-dark(#dce2e7, #383e43);

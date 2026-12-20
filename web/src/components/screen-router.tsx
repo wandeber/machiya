@@ -8,10 +8,10 @@ import { FlowsShell } from "./flows-shell";
 import { SubagentsShell } from "./subagents-shell";
 import { AgentsShell } from "./agents-shell";
 import { OfficeShell } from "./office-shell";
-import { OfficeUsage } from "./office-usage";
+import { OfficeUsage, type UsageView } from "./office-usage";
 import { ActivityShell } from "./activity-shell";
-import { UsagePrivacy } from "./office-cache";
-import { SettingsLayout, type SettingsSection } from "./settings-navigation";
+import { OfficeSettings } from "./office-settings";
+import { isOfficeSection, type SettingsSection } from "./settings-navigation";
 import { getMcpAppClient, shouldTryMcpApp, subscribeMcpConsoleState } from "@/lib/mcp-app";
 import { useBrowserOfficeControl } from "./browser-office-control";
 import { applyWidgetOperation } from "./office-widget-control";
@@ -36,6 +36,7 @@ type Screen = "relay" | "telegram" | "mail" | "calendar" | "teams" | "office" | 
 
 export function ScreenRouter() {
   const [screen, setScreen] = useState<Screen | null>(null);
+  const [usageView, setUsageView] = useState<UsageView>("tokens");
   const [desktop, setDesktop] = useState<DesktopWindow>();
   const [desktopChat, setDesktopChat] = useState<DesktopConversation>();
   const [desktopMail, setDesktopMail] = useState<MailConsoleTarget>();
@@ -46,16 +47,21 @@ export function ScreenRouter() {
   const relay = useRelay(desktop === "main", screen === "relay");
   const [sceneRequest, setSceneRequest] = useState<{ outside: boolean }>();
   const finishSceneRequest = useCallback(() => setSceneRequest(undefined), []);
-  const lastSettingsSection = useRef<SettingsSection>("agents");
+  const lastSettingsSection = useRef<SettingsSection>(shouldTryMcpApp() ? "agents" : "settings");
   const selectScreen = useCallback((next: Screen) => {
-    if (next === "agents" || next === "flows" || next === "usage-privacy") lastSettingsSection.current = next;
+    if (next === "agents" || next === "flows" || isOfficeSection(next)) lastSettingsSection.current = next;
     setScreen(next);
   }, []);
   const navigate = useCallback((next: Screen) => {
     setDesktopMail(undefined);
+    if (next === "usage") setUsageView("tokens");
     selectScreen(next);
     try { window.location.hash = `/${next}`; } catch { /* Opaque host. */ }
   }, [selectScreen]);
+  const selectReport = (report: UsageView) => {
+    setUsageView(report);
+    try { window.location.hash = report === "tokens" ? "/usage" : "/usage/" + report; } catch { /* Opaque host. */ }
+  };
   const openOffice = useCallback(() => navigate("office"), [navigate]);
   const openTeams = useCallback(() => navigate("teams"), [navigate]);
   const openMail = useCallback(() => navigate("mail"), [navigate]);
@@ -99,7 +105,8 @@ export function ScreenRouter() {
       openOffice();
     } else if (next === "conversations") {
       if (window.location.hash.split("?")[0] !== "#/conversations") openDesktopChat({});
-    } else navigate(next);
+    } else if (next === "settings" && isOfficeSection(lastSettingsSection.current)) navigate(lastSettingsSection.current);
+    else navigate(next);
   }, [navigate, openOffice, openDesktopChat]);
   useEffect(() => {
     if (desktop !== "main") return;
@@ -123,7 +130,11 @@ export function ScreenRouter() {
       if (mode === "main" && (route === "teams" || route === "calendar" || route === "mail" || route === "telegram" || route === "relay")) selectScreen(route);
       else if (route === "flows" || route === "console" || route === "agents" || route === "subagents") selectScreen(route);
       else if (!shouldTryMcpApp() && (route === "office" || (!hash && !new URLSearchParams(search).has("run_id")))) selectScreen("office");
-      else if (!shouldTryMcpApp() && (route === "activity" || route === "usage" || route === "usage-privacy")) selectScreen(route);
+      else if (!shouldTryMcpApp() && (route === "activity" || isOfficeSection(route))) selectScreen(route);
+      else if (!shouldTryMcpApp() && (route === "usage" || route === "usage/cache" || route === "usage/limits")) {
+        setUsageView(route === "usage/cache" ? "cache" : route === "usage/limits" ? "limits" : "tokens");
+        selectScreen("usage");
+      }
       else selectScreen("subagents");
     };
     syncScreen();
@@ -148,10 +159,11 @@ export function ScreenRouter() {
 
   if (!screen) return null;
   const fullConsole = screen === "console";
-  const settings = screen === "agents" || screen === "flows" || screen === "usage-privacy";
+  const settings = screen === "agents" || screen === "flows" || isOfficeSection(screen);
   const navigation = screen === "usage" ? <nav className="screen-navigation usage-navigation" aria-label="Agent Control screens">
     <button className="screen-navigation-link" type="button" onClick={openOffice}><ArrowLeft size={16} />Offices</button>
     <ConnectionIndicator /><RefreshButton labeled={false} />
+    <button className="screen-navigation-link" aria-label="Settings" title="Settings" type="button" onClick={() => navigate("settings")}><Settings size={16} /></button>
   </nav> : <nav aria-label="Agent Control screens" className={screen === "office" ? "office-view-picker" : "screen-navigation"}>
     <strong>{screen === "activity" || screen === "office" ? <span className="activity-brand"><Activity size={18} /> Agent Control</span> : settings ? "Settings" : fullConsole ? "Full Console" : "Subagents"}</strong>
     {/* Fragment routes keep the single embedded MCP resource loaded.
@@ -187,8 +199,8 @@ export function ScreenRouter() {
            screen === "mail" ? <MailRoom room={mail} onBack={() => navigateDesktop("building")}
              message={desktopMail} intent={browserOffice.mailIntent} finishMail={browserOffice.finishMail} mailReader={browserOffice.mailReader} /> :
            screen === "calendar" ? <CalendarRoom room={calendar} /> : screen === "teams" ? <TeamsRoom room={teams} onBack={() => navigateDesktop("building")} /> :
-           screen === "usage-privacy" ? <SettingsLayout section="usage-privacy" onSelect={navigate}><UsagePrivacy /></SettingsLayout>
-           : screen === "usage" ? <OfficeUsage selection={{}} /> : office ? <OfficeShell navigation={!desktop && navigation}
+           isOfficeSection(screen) ? <OfficeSettings section={screen} onSelect={navigate} desktop={desktop === "main"}/>
+           : screen === "usage" ? <OfficeUsage selection={{}} navigation={{ report: usageView, select: selectReport }} /> : office ? <OfficeShell navigation={!desktop && navigation}
             widgets={desktop === "main" ? [
               { id: "calendar", label: "Calendar", minWidth: 1, content: <CalendarRoomPreview room={calendar} onOpen={() => navigate("calendar")}/> },
               { id: "notifications", label: "Notifications", content: <NotificationWidget telegram={telegram} teams={teams} mail={mail}

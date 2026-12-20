@@ -1,3 +1,5 @@
+import { reduceCameraMotion as reducedMotion } from "./office-preferences";
+
 export interface CameraPose { x: number; y: number; scale: number }
 export interface CameraSize { width: number; height: number }
 type Point = Pick<CameraPose, "x" | "y">;
@@ -33,7 +35,7 @@ export function cameraPath(from: CameraPose, to: CameraPose, t: number, view: Ca
   return { scale, x: cx - mix(start.x, end.x) * scale, y: cy - mix(start.y, end.y) * scale };
 }
 
-export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export { reducedMotion };
 
 // One camera for the entire world. Its pose lives outside React so motion never
 // causes an agent, grid or transcript to render on every animation frame.
