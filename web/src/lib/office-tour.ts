@@ -42,7 +42,7 @@ export function tourSnapshot(items: ActivityItem[], history: ActivityItem[], del
     const recipient = byId.get(delivery.to);
     if (!recipient) continue;
     const person = people.get(conversationKey(recipient));
-    if (person) events.set(delivery.id, { room: person.room, kind: "delivery", agent: recipient.id, caption: "Message delivered · " + recipient.name });
+    if (person) events.set(delivery.id, { room: person.room, kind: "delivery", agent: conversationKey(recipient), caption: "Message delivered · " + recipient.name });
   }
   for (const post of company?.recentPosts ?? []) {
     const room = rooms.has(post.to) ? post.to : post.from;
@@ -58,7 +58,7 @@ function describe(room: string, item: ActivityItem, kind: VisitKind): Visit {
     construction: "New office", delivery: "Message delivered", resumed: "Capacity restored", failed: "Work interrupted",
     quota: item.quotaPaused ? "Quota recovery paused" : reset ? "Waiting for quota · estimated reset " + reset : "Waiting for quota"
   };
-  return { room, kind, agent: item.id, caption: item.name + " · " + labels[kind] };
+  return { room, kind, agent: conversationKey(item), caption: item.name + " · " + labels[kind] };
 }
 
 export class OfficeTour {
@@ -122,6 +122,18 @@ export class OfficeTour {
 
   valid(visit: Visit) {
     return this.snapshot?.rooms.has(visit.room) && (visit.kind !== "question" || this.pending.has(visit.room));
+  }
+
+  // The controller can acquire a native thread ID while the camera is moving.
+  subject(visit: Visit) {
+    const person = visit.agent ? this.snapshot?.people.get(visit.agent) : undefined;
+    return person?.room === visit.room ? person.item : undefined;
+  }
+
+  needsAttention(visit: Visit) {
+    const item = this.subject(visit);
+    return visit.kind === "question" || !!item?.questionPending || item?.state === "waiting" ||
+      (item?.state === "quota" && item.quotaPaused === true);
   }
 
   next(now: number, current?: string, idleMs = tourIdleMs): Visit | undefined {

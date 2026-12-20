@@ -26,18 +26,25 @@ interface TourState {
   autoNavigating: RefObject<boolean>;
 }
 
+interface ActiveVisit {
+  visit: Visit;
+  controller: AbortController;
+  returning: boolean;
+}
+
 export function useOfficeTour(input: TourState) {
   const { paused: pinned, idle, pace, reduce } = useOfficePreferences();
   const [notice, setNotice] = useState<{ visit: Visit; room?: string }>();
   const live = useRef(input);
   const tour = useMemo(() => new OfficeTour(Date.now()), [input.scope]);
-  const active = useRef<{ visit: Visit; controller: AbortController } | null>(null);
+  const active = useRef<ActiveVisit | null>(null);
   useLayoutEffect(() => { live.current = input; });
   useLayoutEffect(() => {
     if (!input.snapshot) return;
     const created = tour.update(input.snapshot);
     const current = active.current;
     if (current && !tour.valid(current.visit)) current.controller.abort();
+    else if (current?.returning && tour.needsAttention(current.visit)) input.camera.stop();
     if (reducedMotion()) return;
     for (const id of created) {
       const room = input.stage.current?.querySelector<HTMLElement>('[data-department="' + CSS.escape(id) + '"]');
@@ -50,7 +57,7 @@ export function useOfficeTour(input: TourState) {
       ], { duration: 1300, easing: "steps(12, end)" });
       build.finished.catch(() => {});
     }
-  }, [input.snapshot, input.stage, tour]);
+  }, [input.snapshot, input.stage, input.camera, tour]);
 
   useEffect(() => {
     const manual = () => {
@@ -58,11 +65,23 @@ export function useOfficeTour(input: TourState) {
       live.current.autoNavigating.current = false;
       tour.interact(Date.now());
     };
-    const events = ["pointerdown", "pointermove", "wheel", "keydown", "input", "touchstart", "visibilitychange"];
+    const events = ["pointerdown", "pointermove", "wheel", "keydown", "input", "touchstart", "gesturestart", "gesturechange", "visibilitychange"];
     events.forEach(name => document.addEventListener(name, manual, { capture: true, passive: true }));
-    const visit = async (target: Visit, signal: AbortSignal) => {
+    const suspended = () => {
+      const { stage, paused, snapshot } = live.current;
+      const scene = stage.current;
+      return document.hidden || !scene || !snapshot || paused || pinned ||
+        document.activeElement?.closest("input,textarea,select,[contenteditable=true]") ||
+        document.querySelector("dialog[open],.office-popover,[aria-modal=true]") || getComputedStyle(scene).visibility === "hidden";
+    };
+    const visit = async (stop: ActiveVisit) => {
+      const { visit: target, controller: { signal } } = stop;
       const { stage, camera, zoom, outside, room } = live.current;
       const find = () => stage.current?.querySelector<HTMLElement>('[data-department="' + CSS.escape(target.room) + '"]:not([inert])');
+      const findAgent = () => {
+        const id = tour.subject(target)?.id;
+        return id && find()?.querySelector<HTMLElement>('[data-office-conversation="' + CSS.escape(id) + '"]');
+      };
       const wait = (ms: number) => delay(reducedMotion() ? 0 : ms, signal);
       const highlight = async (node: HTMLElement) => {
         node.dataset.tourTarget = "true";
@@ -74,26 +93,40 @@ export function useOfficeTour(input: TourState) {
         if (!outside && !await zoom(true, room, signal)) return;
         if (!await wait(600)) return;
         const window = find();
-        if (!window || !await camera.frame(window, undefined, true, signal) || !await highlight(window)) return;
-        if (target.kind !== "construction" && !await zoom(false, target.room, signal)) return;
+        if (!window || !await camera.frame(window, undefined, true, signal)) return;
+        if (target.kind !== "construction" && (!await highlight(window) || !await zoom(false, target.room, signal))) return;
       }
       const destination = find();
       if (!destination || signal.aborted) return;
-      if (target.kind !== "construction") {
-        const agent = target.agent && destination.querySelector<HTMLElement>('[data-office-conversation="' + CSS.escape(target.agent) + '"]');
-        if (!await camera.frame(agent || destination, 460, false, signal)) return;
-        if (agent && !await highlight(agent)) return;
+      const construction = target.kind === "construction";
+      const focus = construction ? destination : findAgent();
+      if (!construction && !await camera.frame(focus || destination, 460, false, signal)) return;
+
+      // The highlight is part of the close-up. Travel time is not.
+      const centered = performance.now();
+      const { focusMs, stopMs } = tourPace[pace];
+      if (focus && !await highlight(focus)) return;
+      const adjustment = target.kind === "question" ? 1000 : construction ? 0 : -1000;
+      const end = performance.now() + stopMs + adjustment;
+      if (target.kind !== "question") {
+        if (!await delay(Math.max(0, centered + focusMs - performance.now()), signal) || suspended()) return;
+        if (!tour.needsAttention(target)) {
+          stop.returning = true;
+          const fitted = await camera.fit(700, signal);
+          stop.returning = false;
+          if (!fitted && !signal.aborted && tour.needsAttention(target)) {
+            // A request for input arrived during the pullback.
+            const agent = findAgent();
+            if (agent) await camera.frame(agent, 360, false, signal);
+          }
+        }
       }
-      const adjustment = target.kind === "question" ? 1000 : target.kind === "construction" ? 0 : -1000;
-      await delay(tourPace[pace] + adjustment, signal);
+      await delay(Math.max(0, end - performance.now()), signal);
     };
 
     const tick = () => {
-      const { stage, changing, paused, snapshot, outside, room } = live.current;
-      const scene = stage.current;
-      if (document.hidden || !scene || !snapshot || paused || pinned ||
-          document.activeElement?.closest("input,textarea,select,[contenteditable=true]") ||
-          document.querySelector("dialog[open],.office-popover,[aria-modal=true]") || getComputedStyle(scene).visibility === "hidden") {
+      const { changing, outside, room } = live.current;
+      if (suspended()) {
         active.current?.controller.abort();
         return;
       }
@@ -101,8 +134,8 @@ export function useOfficeTour(input: TourState) {
       const target = tour.next(Date.now(), outside ? undefined : room, idle * 1000);
       if (!target) return;
       const controller = new AbortController();
-      active.current = { controller, visit: target };
-      void visit(target, controller.signal).finally(() => {
+      active.current = { controller, visit: target, returning: false };
+      void visit(active.current).finally(() => {
         if (active.current?.controller === controller) {
           active.current = null;
           setNotice(undefined);

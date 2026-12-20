@@ -45,7 +45,7 @@ export class OfficeCamera {
   private world = { width: 1, height: 1 };
   private cancel?: () => void;
   private scaleLabel?: HTMLElement;
-  private autoFit = true;
+  private autoFit: "width" | "whole" | false = "width";
   private framed?: Element;
   pose: CameraPose = { x: 0, y: 0, scale: 1 };
 
@@ -67,7 +67,7 @@ export class OfficeCamera {
         this.pose = { ...this.pose, x: this.pose.x + (this.view.width - before.width) / 2,
           y: this.pose.y + (this.view.height - before.height) / 2 };
       }
-      this.render(this.autoFit ? fitCamera(this.view, this.world, false) : this.pose);
+      this.render(this.autoFit ? fitCamera(this.view, this.world, this.autoFit === "whole") : this.pose);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(stage.parentElement!);
@@ -137,7 +137,7 @@ export class OfficeCamera {
 
   reset() {
     this.stop();
-    this.autoFit = true;
+    this.autoFit = "width";
     this.framed = undefined;
     const stage = this.stage;
     if (!stage) return;
@@ -145,7 +145,18 @@ export class OfficeCamera {
     this.render(fitCamera(this.view, this.world, false));
   }
 
-  fit(duration = 480) { return this.move(fitCamera(this.view, this.world), duration); }
+  async fit(duration = 480, signal?: AbortSignal) {
+    if (signal?.aborted) return false;
+    const { view, world } = this;
+    const done = await this.move(fitCamera(view, world), duration, false, signal);
+    // Keep an automatic overview fitted as widgets load or the window resizes.
+    // The next pan, zoom or visit takes control again through move().
+    if (done && signal && !signal.aborted) {
+      this.autoFit = "whole";
+      if (view !== this.view || world !== this.world) this.render(fitCamera(this.view, this.world));
+    }
+    return done;
+  }
 
   frame(node: Element, duration?: number, fly = false, signal?: AbortSignal) {
     if (!this.stage?.contains(node)) return Promise.resolve(false);

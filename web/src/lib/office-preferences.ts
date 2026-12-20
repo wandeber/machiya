@@ -2,7 +2,11 @@ import { useSyncExternalStore } from "react";
 
 export const idleSeconds = [15, 30, 60, 120] as const;
 export const idleLabel = (n: typeof idleSeconds[number]) => n < 60 ? n + " seconds" : n === 60 ? "1 minute" : n / 60 + " minutes";
-export const tourPace = { quick: 3000, normal: 5000, relaxed: 8000 } as const;
+export const tourPace = {
+  quick: { stopMs: 3000, focusMs: 2000 },
+  normal: { stopMs: 5000, focusMs: 2500 },
+  relaxed: { stopMs: 8000, focusMs: 3000 }
+} as const;
 export const wheelModes = ["auto", "zoom", "pan"] as const;
 
 export interface OfficePreferences {

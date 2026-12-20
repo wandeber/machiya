@@ -45,10 +45,10 @@ function CameraSettings() {
         </select>
       </label>
       <label className={styles.row}>
-        <span><strong>Time per stop</strong><small>Questions stay in view a little longer.</small></span>
+        <span><strong>Time per stop</strong><small>After {tourPace[pace].focusMs / 1000} seconds the camera shows the whole scene. Agents who need your input stay in focus.</small></span>
         <select aria-label="Time per stop" value={pace} onChange={event => change("pace", event.currentTarget.value as OfficePreferences["pace"])}>
           {(["quick", "normal", "relaxed"] as const).map((value, i) => <option key={value} value={value}>
-            {["Quick", "Normal", "Relaxed"][i]} · {tourPace[value] / 1000 - 1}–{tourPace[value] / 1000 + 1} s
+            {["Quick", "Normal", "Relaxed"][i]} · {tourPace[value].stopMs / 1000 - 1}–{tourPace[value].stopMs / 1000 + 1} s
           </option>)}
         </select>
       </label>

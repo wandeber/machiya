@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { OfficeTour, tourSnapshot } from "./office-tour";
-import { boundCamera, cameraPath, fitCamera, zoomAt } from "./office-camera";
+import { boundCamera, cameraPath, fitCamera, OfficeCamera, zoomAt } from "./office-camera";
 import type { ActivityItem } from "./activity";
 
 const agent = (id: string, extra?: Partial<ActivityItem>): ActivityItem => ({
@@ -56,6 +56,67 @@ it("does not construct returning offices or make a second pass for quota", () =>
   expect(tour.next(25_000)).toBeUndefined();
   tour.update(snapshot(agent("A")));
   expect(tour.next(26_000)?.kind).toBe("resumed");
+});
+
+it("checks the focused robot's current requests even after a native ID change", () => {
+  const tour = new OfficeTour(0);
+  const colleague = agent("other", { project: "A", questionPending: true });
+  const member = (extra?: Partial<ActivityItem>) => agent("native", { project: "A", agentId: "worker", ...extra });
+  tour.update(snapshot(colleague));
+  tour.update(snapshot(colleague, member({ id: "control:worker" })));
+  const visit = tour.next(15_000)!;
+  expect(visit.kind).toBe("arrival");
+  expect(tour.needsAttention(visit)).toBe(false);
+  tour.update(snapshot(colleague, member({ state: "waiting" })));
+  expect(tour.subject(visit)?.id).toBe("native");
+  expect(tour.needsAttention(visit)).toBe(true);
+  tour.update(snapshot(colleague, member({ questionPending: true })));
+  expect(tour.needsAttention(visit)).toBe(true);
+  tour.update(snapshot(colleague, member({ state: "completed" })));
+  expect(tour.needsAttention(visit)).toBe(false);
+});
+
+it("holds an interrupted quota recovery but allows automatic waits to return to the overview", () => {
+  const tour = new OfficeTour(0);
+  tour.update(snapshot(agent("A")));
+  tour.update(snapshot(agent("A", { state: "quota" })));
+  const visit = tour.next(15_000)!;
+  expect(tour.needsAttention(visit)).toBe(false);
+  tour.update(snapshot(agent("A", { state: "quota", quotaPaused: true })));
+  expect(tour.needsAttention(visit)).toBe(true);
+  expect(tour.next(25_000)).toBeUndefined();
+});
+
+it("keeps the automatic overview fitted as widgets resize and yields to manual camera input", async () => {
+  let resize!: () => void;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  const stage = {
+    parentElement: { clientWidth: 900, clientHeight: 600 }, offsetWidth: 900, offsetHeight: 1200,
+    style: {}, dispatchEvent: vi.fn()
+  };
+  const camera = new OfficeCamera();
+  const detach = camera.attach(stage as unknown as HTMLElement, {} as HTMLElement);
+  try {
+    const visit = new AbortController();
+    expect(await camera.fit(0, visit.signal)).toBe(true);
+    expect(camera.pose).toEqual({ x: 225, y: 0, scale: .5 });
+    stage.offsetHeight = 2400;
+    resize();
+    expect(camera.pose).toEqual({ x: 337.5, y: 0, scale: .25 });
+    camera.pan(40, 0);
+    visit.abort();
+    expect(await camera.fit(0, visit.signal)).toBe(false);
+    stage.offsetHeight = 1200;
+    resize();
+    expect(camera.pose.x).toBe(377.5);
+  } finally {
+    detach();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("anchors zoom, frames a tall facade and continuously pulls back on long flights", () => {

@@ -221,6 +221,11 @@ zoom controls pins the view until automatic visits are enabled again.
 Open **Settings → Camera & tour** or use the sliders beside the zoom controls.
 The camera can start after 15 or 30 seconds or after 1 or 2 minutes without input.
 Choose quick (2–4 seconds), normal (4–6 seconds) or relaxed (7–9 seconds) stops.
+For routine activity the camera shows the robot for 2, 2.5 or 3 seconds
+respectively, then pulls back to include the whole office and its widgets.
+New offices get the same treatment on the building view. A robot with a
+pending question, an input request or paused quota recovery stays in focus
+until the next visit or manual navigation.
 You can also configure wheel and trackpad behavior, hide edge arrows and reduce
 camera motion. These preferences stay local to the app or browser and retain
 the existing pause setting.
