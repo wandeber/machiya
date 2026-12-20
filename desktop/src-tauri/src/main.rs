@@ -79,7 +79,7 @@ fn install_menus(app: &AppHandle) -> tauri::Result<()> {
     let bar = Menu::default(app)?;
     let go = Submenu::new(app, "Go", true)?;
     let tray = Menu::new(app)?;
-    let show = MenuItem::with_id(app, "show", "Show Agent Control", true, Some("CmdOrCtrl+0"))?;
+    let show = MenuItem::with_id(app, "show", "Show Machiya", true, Some("CmdOrCtrl+0"))?;
     go.append(&show)?;
     tray.append(&show)?;
     for (id, label, key) in VIEWS {
@@ -105,11 +105,11 @@ fn install_menus(app: &AppHandle) -> tauri::Result<()> {
     tray.append(&MenuItem::with_id(
         app,
         "quit",
-        "Quit Agent Control",
+        "Quit Machiya",
         true,
         None::<&str>,
     )?)?;
-    let icon = TrayIconBuilder::new().tooltip("Agent Control").menu(&tray);
+    let icon = TrayIconBuilder::new().tooltip("Machiya").menu(&tray);
     #[cfg(target_os = "macos")]
     let icon = icon
         .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
@@ -228,7 +228,7 @@ fn create_window(app: &AppHandle, ports: Ports, chat: Option<Url>) -> tauri::Res
         });
     if detached {
         builder
-            .title("Conversation — Agent Control")
+            .title("Conversation — Machiya")
             .inner_size(900., 770.)
             .min_inner_size(520., 480.)
             .build()
@@ -238,7 +238,7 @@ fn create_window(app: &AppHandle, ports: Ports, chat: Option<Url>) -> tauri::Res
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true);
         builder
-            .title("Agent Control")
+            .title("Machiya")
             .inner_size(1360., 870.)
             .min_inner_size(900., 600.)
             .center()
@@ -318,7 +318,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Agent Control could not start");
+        .expect("Machiya could not start");
     app.run(|_handle, _event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = _event {

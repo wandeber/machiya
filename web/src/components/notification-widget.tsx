@@ -103,8 +103,8 @@ export function NotificationWidget({ telegram, teams, mail, onOpen, onOpenMail }
       <h2 ref={heading} tabIndex={-1}><Bell size={16} aria-hidden="true"/>Notifications</h2>
       {pending.length > 0 && <span className={styles.count} role="status">{pending.length} pending</span>}
       <div className={styles.actions}>
-        <button type="button" aria-label="Mark shown notifications as seen in Agent Control"
-          title="Mark shown as seen in Agent Control" disabled={!shown.length} onClick={() => markSeen(shown)}>
+        <button type="button" aria-label="Mark shown notifications as seen in Machiya"
+          title="Mark shown as seen in Machiya" disabled={!shown.length} onClick={() => markSeen(shown)}>
           <CheckCheck size={16} aria-hidden="true"/>
         </button>
         <InboxWidgetSettingsButton settings={controls}/>

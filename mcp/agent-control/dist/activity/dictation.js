@@ -105,7 +105,7 @@ async function decodeRecording(audio, format, signal) {
                     if (signal.aborted)
                         reject(signal.reason);
                     else if (unavailable)
-                        reject(new Error("Dictation requires FFmpeg 6.1 or later on the Agent Control host."));
+                        reject(new Error("Dictation requires FFmpeg 6.1 or later on the Machiya host."));
                     else if (size > MAX_PCM_BYTES)
                         reject(new Error("Recordings must be five minutes or shorter."));
                     else if (code !== 0 || !size)
@@ -308,7 +308,7 @@ class LocalDictationWorker {
             if (signal.aborted)
                 throw signal.reason;
             if (this.#missingUv)
-                throw new Error("Local dictation requires uv on the Agent Control host.");
+                throw new Error("Local dictation requires uv on the Machiya host.");
             if (error instanceof Error && error.name === "TimeoutError") {
                 throw new Error(this.#ready ? "Local transcription timed out." : "The dictation model took too long to start.");
             }

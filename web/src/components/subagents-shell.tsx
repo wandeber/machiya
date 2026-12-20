@@ -17,7 +17,7 @@ import {
 import { EmptyState, StatusDot, StatusPill } from "./ui";
 import { WorkspacePanel } from "./workspace-panel";
 
-/** Worker list and conversation, shown as the default Agent Control screen. */
+/** Worker list and conversation, shown as the default Machiya screen. */
 export function SubagentsShell() {
   const { registerRefresh, setConnection, selectedRunId, selectedRunIds, followLatestRun, selectedAgentId, setSelectedAgentId } = useConsoleSelection();
   const [messageLimit, setMessageLimit] = useState(INITIAL_AGENT_MESSAGE_LIMIT);
@@ -77,7 +77,7 @@ export function SubagentsShell() {
   if (isLoading && !snapshot) {
     return (
       <main className="subagents-shell">
-        <EmptyState detail="Connecting to Agent Control." title="Loading subagents" />
+        <EmptyState detail="Connecting to Machiya." title="Loading subagents" />
       </main>
     );
   }

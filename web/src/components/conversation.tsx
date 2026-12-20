@@ -58,13 +58,13 @@ function DictationSettings({ current, localModel, onSave, close }: {
         <button type="button" aria-pressed={external} onClick={() => choose(true)}><Headphones size={17}/>Shared server</button>
       </div>
       {external ? <>
-        <p>Send recordings to an OpenAI-compatible transcription server on this computer. Agent Control will skip loading its own model.</p>
+        <p>Send recordings to an OpenAI-compatible transcription server on this computer. Machiya will skip loading its own model.</p>
         <label>Endpoint<input type="url" required value={endpoint} onChange={event => setEndpoint(event.target.value)} /></label>
         <label>Transcription model<input required maxLength={200} value={model} onChange={event => setModel(event.target.value)} /></label>
       </> : localModel === null ? <p>Set up a shared server to use dictation on this host.</p> : <>
         <strong>{localModel ? localModelNames[localModel] : "Built-in dictation"}</strong>
-        <p>{localModel ? localModelSetup[localModel] : "Transcribes on the Agent Control host. The first use may download the model."} The model stays in memory for two minutes after use.</p>
-        <p>Requires uv and FFmpeg 6.1 or later on the Agent Control host. Each recording can last up to five minutes.</p>
+        <p>{localModel ? localModelSetup[localModel] : "Transcribes on the Machiya host. The first use may download the model."} The model stays in memory for two minutes after use.</p>
+        <p>Requires uv and FFmpeg 6.1 or later on the Machiya host. Each recording can last up to five minutes.</p>
       </>}
       {error && <span role="alert">{error}</span>}
       <button className={styles.save} type="submit" disabled={!external && localModel === null}><Check size={16}/>Save for all chats</button>

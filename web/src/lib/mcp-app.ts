@@ -234,7 +234,7 @@ class AgentControlMcpAppClient {
           protocolVersion: MCP_APP_PROTOCOL_VERSION,
           appInfo: {
             name: "agent-control-console",
-            title: "Agent Control Console",
+            title: "Machiya Console",
             version: "0.1.0"
           },
           appCapabilities: {
@@ -435,7 +435,7 @@ export function applyMcpConsoleToolResult(value: Record<string, unknown>): void 
   consoleNotifications.applyToolResult({ structuredContent: value });
 }
 
-/** Request closure of the currently mounted native Agent Control surface. */
+/** Request closure of the currently mounted native Machiya surface. */
 export async function requestMcpAppTeardown(): Promise<boolean> {
   const client = await getMcpAppClient();
   if (!client) {

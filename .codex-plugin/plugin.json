@@ -23,9 +23,9 @@
   "mcpServers": "./.mcp.json",
   "skills": "./skills/",
   "interface": {
-    "displayName": "Agent Control",
+    "displayName": "Machiya",
     "shortDescription": "Configured agents, declarative flows, and live supervision",
-    "longDescription": "A deterministic local control plane and native Codex console for running declarative flows, bridging root-owned Codex subagent v2 actions, supervising Pi, Codex and OpenCode workers, recording artifacts and transitions, polling only cheap external status, visualizing agent relationships, exposing compact local API/WebSocket state, and delivering durable event subscriptions with renewable waits and explicit acknowledgement. Find and converse with existing project tasks, attach their sessions and the requester to a shared run, and use native Codex communication when Agent Control is unavailable. Create reusable named agents with an independent harness, model/provider, instructions, and ordered plugin, skill, MCP and app selections. New workers default to Pi, with explicit compatibility checks, process isolation and authenticated portable tools; existing executions retain their original session and route.",
+    "longDescription": "A deterministic local control plane and native Codex console for running declarative flows, bridging root-owned Codex subagent v2 actions, supervising Pi, Codex and OpenCode workers, recording artifacts and transitions, polling only cheap external status, visualizing agent relationships, exposing compact local API/WebSocket state, and delivering durable event subscriptions with renewable waits and explicit acknowledgement. Find and converse with existing project tasks, attach their sessions and the requester to a shared run, and use native Codex communication when Machiya is unavailable. Create reusable named agents with an independent harness, model/provider, instructions, and ordered plugin, skill, MCP and app selections. New workers default to Pi, with explicit compatibility checks, process isolation and authenticated portable tools; existing executions retain their original session and route.",
     "developerName": "wandeber",
     "category": "Developer Tools",
     "capabilities": [
@@ -35,10 +35,10 @@
     "websiteURL": "https://github.com/wandeber/agent-control",
     "defaultPrompt": [
       "Use $development-flow to clarify a software task and run development-flow-v1.",
-      "Use $flow-author to design or refine declarative Agent Control flow configs.",
-      "Use $configured-agents to discover, configure, or invoke a saved Agent Control agent."
+      "Use $flow-author to design or refine declarative Machiya flow configs.",
+      "Use $configured-agents to discover, configure, or invoke a saved Machiya agent."
     ],
-    "brandColor": "#2563EB",
+    "brandColor": "#6948AD",
     "screenshots": []
   }
 }

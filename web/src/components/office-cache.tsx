@@ -206,7 +206,7 @@ export function UsagePrivacy() {
       <h2 id="privacy-title">Cache statistics</h2>
       <a href="#/usage/cache">Cache performance <ArrowUpRight size={14}/></a>
     </div>
-    <p className={ui.intro}>Measure reuse from local activity. Agent Control never sends test prompts to check the cache.</p>
+    <p className={ui.intro}>Measure reuse from local activity. Machiya never sends test prompts to check the cache.</p>
     {report.isError && <p className={ui.error} role="alert">Could not read settings. <button onClick={() => void report.refetch()}>Retry</button></p>}
     {report.isPending && <p role="status">Reading settings…</p>}
     {settings && <fieldset className={styles.privacy} disabled={update.isPending || report.isError}>

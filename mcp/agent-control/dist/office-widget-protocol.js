@@ -22,6 +22,6 @@ export const widgetResultSchema = z.discriminatedUnion("operation", [
 ]);
 export const widgetOperations = [
     { operation: "list_pending", description: "List up to 12 pending items per page with IDs and sender/conversation metadata." },
-    { operation: "mark_seen", description: "Mark one pending item as seen in Agent Control using its exact message_id." },
-    { operation: "mark_all_seen", description: "Mark all pending items in this widget's loaded feed as seen in Agent Control." }
+    { operation: "mark_seen", description: "Mark one pending item as seen in Machiya using its exact message_id." },
+    { operation: "mark_all_seen", description: "Mark all pending items in this widget's loaded feed as seen in Machiya." }
 ];

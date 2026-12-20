@@ -141,6 +141,9 @@
   overflow-wrap: anywhere;
   text-shadow: 0 0 9px #74edc058, 0 2px #13273f;
 }
+.limit[data-low] { background: #472339d9; border-color: #fa8c99a6; }
+.limit[data-low] :is(.window, .figure) { color: #ffddde; }
+.limit[data-low] .quota { color: #ffabb7; text-shadow: 0 0 9px #f86e8858, 0 2px #351835; }
 .limit:first-child .quota { font-size: clamp(20px, 18cqw, 30px); }
 .limit:first-child .quota[data-unlimited] { font-size: clamp(17px, 13cqw, 21px); }
 .window { min-width: 0; color: #d3ecdf; font-size: 11px; font-weight: 750; line-height: 1.15; overflow-wrap: anywhere; }

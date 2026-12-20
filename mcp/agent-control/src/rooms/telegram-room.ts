@@ -179,8 +179,8 @@ export class TelegramRoom {
       this.registrationReadFailed = true;
       this.keychainAccessRequired = !!store.authorize && error instanceof TelegramKeychainAccessError;
       this.status = "unavailable";
-      this.detail = this.keychainAccessRequired ? "Allow Agent Control to read its saved Telegram registration in macOS Keychain."
-        : "Agent Control could not read the saved Telegram registration.";
+      this.detail = this.keychainAccessRequired ? "Allow Machiya to read its saved Telegram registration in macOS Keychain."
+        : "Machiya could not read the saved Telegram registration.";
       this.notify();
     });
     return this.registrationLoad;
@@ -243,7 +243,7 @@ export class TelegramRoom {
       return { status: this.status };
     } catch (error) {
       if (error instanceof TelegramRoomError) throw error;
-      throw new TelegramRoomError("Agent Control could not update the saved Telegram registration.", 503);
+      throw new TelegramRoomError("Machiya could not update the saved Telegram registration.", 503);
     } finally { this.busy = false; }
   }
 

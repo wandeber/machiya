@@ -9,7 +9,7 @@
   border-color: var(--border);
 }
 .activity-brand { display: flex; align-items: center; gap: 9px; font-size: 15px; letter-spacing: -.45px; font-weight: 650; color: var(--text); }
-.activity-brand svg { color: var(--action); stroke-width: 2.5; }
+.activity-brand::before { content: ""; width: 29px; height: 29px; background: url("/agent-control.svg") center / contain no-repeat; }
 .agent-control-app .usage-navigation .screen-connection { position: static; margin-inline-start: auto; }
 .activity-shell {
   overflow: auto;

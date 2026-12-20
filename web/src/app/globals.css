@@ -822,7 +822,7 @@ select {
   overflow: hidden;
 }
 
-/* The shared evidence view follows the simple screen's existing dark palette. */
+/* Evidence and transcripts follow the selected theme. */
 .subagents-shell .flow-evidence-details {
   border-color: var(--subagents-line);
   background: var(--subagents-panel);
@@ -841,11 +841,11 @@ select {
 }
 
 .subagents-shell .flow-evidence-details :is(.text-amber-800, .text-amber-900) {
-  color: #f5cf92;
+  color: var(--amber);
 }
 
 .subagents-shell .flow-evidence-details .bg-amber-50 {
-  background: rgb(245 207 146 / 8%);
+  background: color-mix(in srgb, var(--amber) 8%, var(--panel));
 }
 
 .subagents-layout {
@@ -908,9 +908,9 @@ select {
 
 .subagents-refresh:hover,
 .subagents-back:hover {
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: var(--line);
   background: var(--subagents-raised);
-  color: var(--panel-solid);
+  color: var(--action);
 }
 
 .subagents-connection {
@@ -918,7 +918,7 @@ select {
   align-items: center;
   gap: 0.35rem;
   padding: 0 0.9rem 0.75rem;
-  color: #59c8b8;
+  color: var(--green);
   font-size: 0.7rem;
   font-weight: 600;
 }
@@ -1073,11 +1073,11 @@ select {
   border-right: 0;
   background: var(--subagents-bg);
   padding: 1.15rem clamp(1rem, 4vw, 3rem) 6.5rem;
-  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .agent-chat .agent-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--line);
 }
 
 .agent-chat .chat-prose {
@@ -1085,12 +1085,12 @@ select {
 }
 
 .agent-chat .chat-prose code {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--raised);
   color: var(--foreground);
 }
 
 .agent-chat .chat-prose pre {
-  border-color: rgba(255, 255, 255, 0.12);
+  border-color: var(--line);
   background: var(--raised);
 }
 
@@ -1102,7 +1102,7 @@ select {
 
 .codex-user-bubble {
   max-width: min(42rem, 82%);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
   border-radius: 1.05rem 1.05rem 0.3rem 1.05rem;
   background: var(--selected-surface);
   padding: 0.75rem 1rem 0.65rem;
@@ -1180,7 +1180,7 @@ select {
 
 .codex-activity-content {
   margin: 0.15rem 0 0.45rem 1.8rem;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 1px solid var(--line);
   padding: 0.35rem 0 0.25rem 0.9rem;
 }
 
@@ -1197,9 +1197,9 @@ select {
   z-index: 8;
   max-height: min(13rem, 34dvh);
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--line);
   border-radius: 1rem;
-  background: rgba(34, 36, 40, 0.97);
+  background: var(--panel);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.32);
   color: var(--foreground);
   backdrop-filter: blur(18px);
@@ -1250,7 +1250,7 @@ select {
 }
 
 .codex-todo-item-completed .codex-todo-marker {
-  color: #62c1ae;
+  color: var(--green);
 }
 
 .codex-todo-item-active {
@@ -1258,7 +1258,7 @@ select {
 }
 
 .codex-todo-item-active .codex-todo-marker {
-  color: #d5ae60;
+  color: var(--amber);
 }
 
 .codex-scroll-to-bottom {
@@ -1270,9 +1270,9 @@ select {
   place-items: center;
   width: 2.45rem;
   height: 2.45rem;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--line);
   border-radius: 9999px;
-  background: rgba(42, 44, 49, 0.96);
+  background: var(--panel);
   color: var(--foreground);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
   transform: translateX(-50%);
@@ -1280,8 +1280,8 @@ select {
 }
 
 .codex-scroll-to-bottom:hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: #35383f;
+  border-color: var(--action);
+  background: var(--raised);
   transform: translate(-50%, -2px);
 }
 

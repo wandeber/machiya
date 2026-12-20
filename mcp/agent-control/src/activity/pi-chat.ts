@@ -83,7 +83,7 @@ async function assertNoWriter(file: string, executable: string, ownPid?: number)
   try {
     ({ stdout: processes } = await run("/bin/ps", ["-ww", "-U", String(process.getuid!()), "-o", "pid=,command="],
       { timeout: 4000, maxBuffer: 8 * 1024 * 1024 }));
-  } catch { throw unsupported("Agent Control could not verify that Pi has exited."); }
+  } catch { throw unsupported("Machiya could not verify that Pi has exited."); }
   for (const line of processes.split("\n")) {
     const entry = line.match(/^\s*(\d+)\s+(.*)$/);
     if (!entry || Number(entry[1]) === ownPid) continue;
@@ -95,7 +95,7 @@ async function assertNoWriter(file: string, executable: string, ownPid?: number)
     // switch to another project, so its original CWD does not prove isolation.
     const managedRoot = command.match(/(?:^|\s)--session-dir\s+(.+?)(?:\s--(?:\S|$)|$)/)?.[1];
     if (managedRoot && command.includes(" --mode rpc ") && /\/pi-rpc\/pi\/sessions$/.test(managedRoot) && contained(runsRuntimeRoot(), managedRoot)) continue;
-    throw unsupported("A local Pi process is open. Close it before replying from Agent Control.");
+    throw unsupported("A local Pi process is open. Close it before replying from Machiya.");
   }
   if (hasRolloutWriter(file)) throw unsupported("Another process has the Pi session file open for writing.");
 }

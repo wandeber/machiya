@@ -24,8 +24,8 @@ export function TelegramRoomPreview({ room, onOpen }: { room: TelegramRoomState;
       </button>
       <div className={styles.previewActions}>
         {ready && widgetPending.length > 0 && <button type="button" className={styles.previewAction}
-          aria-label="Mark all loaded Telegram messages as seen in Agent Control"
-          title="Mark all loaded messages as seen in Agent Control" onClick={markAllSeen}><CheckCheck size={15} aria-hidden="true"/></button>}
+          aria-label="Mark all loaded Telegram messages as seen in Machiya"
+          title="Mark all loaded messages as seen in Machiya" onClick={markAllSeen}><CheckCheck size={15} aria-hidden="true"/></button>}
         <InboxWidgetSettingsButton settings={settings}/>
       </div>
     </header>
@@ -37,7 +37,7 @@ export function TelegramRoomPreview({ room, onOpen }: { room: TelegramRoomState;
             <div className={styles.previewMessageMeta}>
               <strong>{message.author}</strong><span className={styles.previewContext}>{message.chatTitle}</span>
             </div>
-            <InboxWidgetSeenButton label={`Mark Telegram message from ${message.author} in ${message.chatTitle} as seen in Agent Control`}
+            <InboxWidgetSeenButton label={`Mark Telegram message from ${message.author} in ${message.chatTitle} as seen in Machiya`}
               onClick={() => markSeen([message])}/>
           </header>
           {message.text && <p><RoomFormattedText text={message.text} formatting={message.formatting}/></p>}
@@ -113,7 +113,7 @@ export function TelegramRoom({ room, onBack }: { room: TelegramRoomState; onBack
               {snapshot?.status === "setup" && <TelegramRegistration disabled={!!action}
                 onSubmit={registration => mutate("/registration", "POST", registration)}/>}
               {(snapshot?.status === "disconnected" || snapshot?.status === "error") && <div className={styles.connect}>
-                <p>Sign in to your Telegram account to read recent chats in Agent Control.</p>
+                <p>Sign in to your Telegram account to read recent chats in Machiya.</p>
                 {snapshot.status === "disconnected" ? <div className={styles.actions}>
                   <button className="office-btn primary" type="button" disabled={!!action} onClick={() => void mutate("/sign-in", "POST")}>Connect Telegram</button>
                   <button className="office-btn" type="button" disabled={!!action} onClick={() => void mutate("/registration", "DELETE")}>Remove app credentials</button>

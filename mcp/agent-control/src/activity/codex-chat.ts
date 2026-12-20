@@ -40,8 +40,8 @@ const terminal = new Set(["completed", "interrupted", "failed"]);
 const busy = "This Codex thread is busy. Wait for its current turn or submission to finish.";
 const permissionsChanged = "Codex could not preserve this CLI thread's original permissions. Resume it in Codex CLI.";
 const desktopOwner = "Reply from Codex Desktop. The local app server cannot accept direct input for this thread.";
-const unavailable = "Agent Control could not verify the Codex thread with its local app server.";
-const profileUnavailable = "Continue in the original Codex CLI session. Agent Control could not verify a reply route for this profile.";
+const unavailable = "Machiya could not verify the Codex thread with its local app server.";
+const profileUnavailable = "Continue in the original Codex CLI session. Machiya could not verify a reply route for this profile.";
 const profileResume = "Open this thread in its Codex CLI profile to reply.";
 
 function nonempty(value: unknown): string | undefined {
@@ -158,7 +158,7 @@ async function access(client: CodexAppServerClient, target: Target, thread: Thre
   // The resume checks and attached CLI queue are scoped to the service home.
   if (target.owner) return { ready: false, reason: profileResume };
   if (!target.cli) return { ready: false, reason: desktopOwner };
-  if (process.platform === "win32" && thread.status === "notLoaded") return { ready: false, reason: "Resume this CLI thread in Codex. Agent Control cannot verify exclusive access to an unloaded Windows session." };
+  if (process.platform === "win32" && thread.status === "notLoaded") return { ready: false, reason: "Resume this CLI thread in Codex. Machiya cannot verify exclusive access to an unloaded Windows session." };
   if (thread.status !== "notLoaded") return { ready: false, reason: "The Codex app server is not accepting direct input for this CLI thread." };
   const history = record(await client.requestConnected("thread/turns/list", { threadId: thread.id, limit: 1, sortDirection: "desc" }));
   const turn = Array.isArray(history?.data) ? record(history.data[0]) : undefined;

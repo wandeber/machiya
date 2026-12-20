@@ -60,7 +60,7 @@ export function MailRoomPreview({ room, onOpen, onOpenMessage }: {
           {message.preview && <span className={styles.excerpt}>{message.preview}</span>}
         </button>
         <button className={styles.markSeen} type="button" aria-label={`Mark as seen: ${subject}, from ${sender}`}
-          title="Mark as seen in Agent Control" onClick={event => markSeen(event, message.id, index)}>
+          title="Mark as seen in Machiya" onClick={event => markSeen(event, message.id, index)}>
           <Eye size={16} aria-hidden="true"/>
         </button>
       </li>;

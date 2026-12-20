@@ -1,9 +1,9 @@
 .preview {
   overflow: hidden;
-  border: 2px solid #718a85;
-  background: #232b37;
+  border: 2px solid var(--widget-frame);
+  background: var(--widget-body);
   color: #fff0dd;
-  box-shadow: inset 0 0 0 1px #334c50;
+  box-shadow: var(--widget-shadow);
 }
 .heading {
   display: flex;
@@ -11,37 +11,37 @@
   gap: 6px;
   min-height: var(--widget-heading, 34px);
   padding-inline: 8px 4px;
-  border-bottom: 1px solid #5c7d80;
-  background: #304746;
+  border-bottom: 1px solid var(--widget-divider);
+  background: var(--widget-head);
   font-size: 13px;
 }
-.heading svg { flex: none; color: #afe0ca; }
+.heading svg { flex: none; color: #c3b4ff; }
 .heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .settingsButton { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 4px; }
-.settingsButton:is(:hover, [aria-expanded="true"]) { background: #45605f; }
-.settings { padding: 6px 8px; border-bottom: 1px solid #5c7d80; }
-.settings label { display: grid; gap: 3px; color: #c9ded8; font-size: 11px; }
+.settingsButton:is(:hover, [aria-expanded="true"]) { background: var(--widget-hover); }
+.settings { padding: 6px 8px; border-bottom: 1px solid var(--widget-divider); }
+.settings label { display: grid; gap: 3px; color: #dddaed; font-size: 11px; }
 .settings :is(select, input) {
   width: 100%;
   min-width: 0;
   padding: 3px 4px;
-  border: 1px solid #718a85;
+  border: 1px solid var(--widget-frame);
   border-radius: 3px;
-  background: #293745;
+  background: #312c46;
   color: #fff0dd;
   font-size: 11px;
 }
 .settings form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; margin-top: 6px; }
 .settings form label { flex: 1 1 75px; }
-.settings form button { padding: 3px 6px; border: 1px solid #718a85; border-radius: 3px; font-size: 11px; }
-.settings form button:hover { background: #45605f; }
+.settings form button { padding: 3px 6px; border: 1px solid var(--widget-frame); border-radius: 3px; font-size: 11px; }
+.settings form button:hover { background: var(--widget-hover); }
 .metrics { display: grid; gap: 7px; padding: 7px 8px 8px; }
 .metric { min-width: 0; }
 .reading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1px 5px; }
-.reading span { color: #c8d8d6; font-size: 10px; }
+.reading span { color: #ccc7db; font-size: 10px; }
 .reading strong { margin-inline-start: auto; font-size: 10px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.track { height: 4px; margin-top: 3px; overflow: hidden; background: #394753; }
-.track i { display: block; height: 100%; background: #88c7a6; }
+.track { height: 4px; margin-top: 3px; overflow: hidden; background: #48435f; }
+.track i { display: block; height: 100%; background: #bba5ef; }
 .track i[data-level="elevated"] { background: #f0c083; }
 .track i[data-level="high"] { background: #e5847f; }
 .status { color: #d3c4b8; font-size: 10px; }

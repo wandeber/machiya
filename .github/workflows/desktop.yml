@@ -91,24 +91,24 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem 'desktop/src-tauri/target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
-          $destination = Join-Path $env:RUNNER_TEMP 'Agent Control Test'
+          $destination = Join-Path $env:RUNNER_TEMP 'Machiya Test'
           $setup = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$destination" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
           node desktop/scripts/verify-bundle.mjs release "$destination"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node desktop/scripts/check-app.mjs "$destination"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item $installer.FullName "Agent-Control-$env:VERSION-Windows-x64-setup.exe"
+          Copy-Item $installer.FullName "Machiya-$env:VERSION-Windows-x64-setup.exe"
       - name: Package and check the macOS installer
         if: runner.os == 'macOS'
-        run: bash desktop/scripts/package-dmg.sh "$PWD/Agent-Control-$VERSION-macOS-Apple-Silicon.dmg"
+        run: bash desktop/scripts/package-dmg.sh "$PWD/Machiya-$VERSION-macOS-Apple-Silicon.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Agent-Control-${{ runner.os }}-${{ runner.arch }}
+          name: Machiya-${{ runner.os }}-${{ runner.arch }}
           if-no-files-found: error
           path: |
-            Agent-Control-*-Windows-x64-setup.exe
-            Agent-Control-*-macOS-Apple-Silicon.dmg
+            Machiya-*-Windows-x64-setup.exe
+            Machiya-*-macOS-Apple-Silicon.dmg
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/release' && !github.event.deleted
@@ -122,7 +122,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: Agent-Control-*
+          pattern: Machiya-*
           merge-multiple: true
       - name: Publish both verified installers together
         env:
@@ -130,8 +130,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="version-$VERSION"
-          mac="Agent-Control-$VERSION-macOS-Apple-Silicon.dmg"
-          win="Agent-Control-$VERSION-Windows-x64-setup.exe"
+          mac="Machiya-$VERSION-macOS-Apple-Silicon.dmg"
+          win="Machiya-$VERSION-Windows-x64-setup.exe"
           test -s "$mac" && test -s "$win" || exit 1
           sha256sum "$mac" "$win" | sort -k2 > expected.txt
 
@@ -139,8 +139,8 @@ jobs:
           if gh release view "$tag" --json isDraft,targetCommitish > draft.json 2>/dev/null; then
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' draft.json
           else
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Agent Control $VERSION" --notes-file - <<'NOTES'
-          **macOS 14+ · Apple Silicon** — Open the DMG and drag Agent Control into Applications. The app is ad hoc signed and has not been notarized by Apple.
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Machiya $VERSION" --notes-file - <<'NOTES'
+          **macOS 14+ · Apple Silicon** — Open the DMG and drag Machiya into Applications. The app is ad hoc signed and has not been notarized by Apple.
 
           **Windows x64** — Run the per-user setup EXE. The installer is unsigned and may prompt for WebView2.
           NOTES

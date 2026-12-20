@@ -31,11 +31,11 @@ export function StatusPill({ status, compact = false }: { status: AgentStatus; c
   const style = STATUS_STYLE[status];
   return (
     <span
-      data-status={status}
+      data-status={status} title={style.label}
       className="status-pill inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium leading-none"
     >
       {status === "completed" ? <Check className="size-3" /> : <span className={cx("size-1.5 rounded-full", style.dot)} />}
-      {compact ? style.label.slice(0, 7) : style.label}
+      {compact && status === "completed" ? "Done" : compact && status === "waiting_for_quota" ? "Quota" : style.label}
     </span>
   );
 }

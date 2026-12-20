@@ -38,17 +38,19 @@ function inheritedIdentity(previous) {
 export function signMacApp(app) {
   if (process.platform !== "darwin") throw new Error("macOS code signing requires macOS.");
   const bundleId = execFileSync("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }).trim();
-  if (bundleId !== identifier) throw new Error("Expected an Agent Control app bundle.");
+  if (bundleId !== identifier) throw new Error("Expected a Machiya app bundle.");
 
-  const local = join(homedir(), "Applications", "Agent Control.app");
+  // Check the previous product name too on the first upgrade to Machiya.
   const installed = process.env.AGENT_CONTROL_MACOS_INSTALLED_APP?.trim() ||
-    (existsSync(local) ? local : "/Applications/Agent Control.app");
+    [join(homedir(), "Applications"), "/Applications"]
+      .flatMap(directory => ["Machiya.app", "Agent Control.app"].map(name => join(directory, name)))
+      .find(path => existsSync(path));
   let previous;
-  if (existsSync(installed)) {
-    if (realpathSync(app) === realpathSync(installed)) throw new Error("Sign a staged copy of Agent Control before replacing the installed app.");
+  if (installed && existsSync(installed)) {
+    if (realpathSync(app) === realpathSync(installed)) throw new Error("Sign a staged copy of Machiya before replacing the installed app.");
     run(["--verify", "--strict", installed]);
     const current = signature(installed);
-    if (current.identifier !== identifier) throw new Error("The comparison app is not Agent Control.");
+    if (current.identifier !== identifier) throw new Error("The comparison app is not Machiya.");
     if (current.authority) {
       if (!current.requirement) throw new Error("The installed app has no designated code requirement.");
       previous = current;
@@ -65,13 +67,13 @@ export function signMacApp(app) {
   if (previous) {
     // Let macOS check both requirements so updates and rollbacks keep the same access.
     const next = signature(app);
-    if (!next.authority || !next.requirement) throw new Error("Expected a certificate-signed Agent Control update.");
+    if (!next.authority || !next.requirement) throw new Error("Expected a certificate-signed Machiya update.");
     run(["--verify", "--strict", "-R", "=" + previous.requirement, app]);
     run(["--verify", "--strict", "-R", "=" + next.requirement, installed]);
   }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  if (!process.argv[2]) throw new Error("Provide the staged Agent Control.app path.");
+  if (!process.argv[2]) throw new Error("Provide the staged Machiya.app path.");
   signMacApp(resolve(process.argv[2]));
 }

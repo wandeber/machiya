@@ -8,7 +8,7 @@ const { values } = parseArgs({ options: { "windows-runtime": { type: "string" } 
 // A cross build needs target binaries supplied together. Never package host binaries as Windows files.
 const cross = values["windows-runtime"] && resolve(values["windows-runtime"]);
 const windows = process.platform === "win32" || !!cross;
-if (!windows && process.platform !== "darwin") throw new Error("Build Agent Control Desktop on macOS or Windows.");
+if (!windows && process.platform !== "darwin") throw new Error("Build Machiya Desktop on macOS or Windows.");
 const root = resolve(import.meta.dirname, "../..");
 const target = join(root, "desktop/src-tauri/staged");
 const service = join(target, "service");

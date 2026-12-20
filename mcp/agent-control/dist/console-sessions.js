@@ -6,7 +6,7 @@ export class ConsoleSessions {
     byThread = new Map();
     open(threadId, selection = {}, options = {}) {
         if (!threadId)
-            throw new ControllerError("Open Agent Control from an identified Codex conversation.", "auth_required");
+            throw new ControllerError("Open Machiya from an identified Codex conversation.", "auth_required");
         const previous = this.byThread.get(threadId);
         if (previous)
             this.sessions.delete(previous);
@@ -25,7 +25,7 @@ export class ConsoleSessions {
         const id = panelId ?? (threadId ? this.byThread.get(threadId) : undefined);
         const session = id ? this.sessions.get(id) : undefined;
         if (!session || (threadId && session.threadId !== threadId)) {
-            throw new ControllerError("Reopen Agent Control from this Codex conversation.", "auth_required");
+            throw new ControllerError("Reopen Machiya from this Codex conversation.", "auth_required");
         }
         return session;
     }

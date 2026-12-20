@@ -10,7 +10,7 @@ const root = resolve(import.meta.dirname, "../src-tauri");
 const target = resolve(process.env.CARGO_TARGET_DIR || join(root, "target"));
 const windows = process.platform === "win32";
 const output = join(target, profile);
-const app = join(output, "bundle/macos/Agent Control.app");
+const app = join(output, "bundle/macos/Machiya.app");
 // NSIS doesn't leave an unpacked installation in target/release. Check the
 // staged pair locally, then repeat against the actual installation in CI.
 const installation = process.argv[3];

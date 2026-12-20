@@ -407,7 +407,7 @@ function targetForAction(
         kind: "notify",
         title: action.notify === "orchestrator" ? "Needs attention" : humanizeStepId(action.notify),
         subtitle: "Notification target",
-        description: "Agent Control notifies this role instead of auto-routing to another phase.",
+        description: "Machiya notifies this role instead of auto-routing to another phase.",
         isCurrent: false,
         position: virtualPosition("notify", input.stepOrder.length, index),
         role: action.notify,

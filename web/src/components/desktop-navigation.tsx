@@ -66,7 +66,7 @@ export function ConnectionMenu({ collapsed }: { collapsed: boolean }) {
         <ChevronUp size={14} aria-hidden="true" />
       </>}>
       <div className={styles.identity}>
-        <strong>Agent Control</strong>
+        <strong>Machiya</strong>
         {version && <small>v{version}</small>}
         {collapsed && <span>{label}</span>}
       </div>
@@ -107,7 +107,8 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts }: {
       </span>}
     </div>
     <aside id="desktop-navigation" className={styles.rail} data-collapsed={collapsed} data-tauri-drag-region={mac ? "" : undefined}>
-      <nav aria-label="Agent Control screens">
+      {!collapsed && <div className={styles.brand} data-tauri-drag-region={mac ? "" : undefined}>Machiya</div>}
+      <nav aria-label="Machiya screens">
         {destinations.map(({ id, label, icon: Icon }) => {
           const shortcut = desktopShortcut(id, windows);
           const active = screen === id || (screen === "office" && id === "building");

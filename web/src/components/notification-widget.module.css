@@ -1,10 +1,10 @@
 .widget {
   flex: 1 1 100%;
   min-width: 0;
-  border: 2px solid #977d9d;
-  background: #28253a;
+  border: 2px solid var(--widget-frame);
+  background: var(--widget-body);
   color: #fff0dd;
-  box-shadow: 0 2px #30243c, inset 0 1px #66536f;
+  box-shadow: var(--widget-shadow);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -16,8 +16,8 @@
   gap: 2px 6px;
   min-height: var(--widget-heading, 34px);
   padding: 3px 6px;
-  border-bottom: 1px solid #756185;
-  background: #463758;
+  border-bottom: 1px solid var(--widget-divider);
+  background: var(--widget-head);
 }
 .heading h2, .actions, .sourceLink { display: flex; align-items: center; gap: 4px; }
 .heading h2 { font-size: 13px; font-weight: 750; }
@@ -30,7 +30,7 @@
 .widget :is(button, input, select, ol):focus-visible { outline: 2px solid #f5d5ff; outline-offset: -2px; }
 
 .settings { display: grid; gap: 7px; padding-block: 6px; }
-.settings fieldset { min-width: 0; border: 1px solid #756185; border-radius: 4px; padding: 3px 6px 5px; }
+.settings fieldset { min-width: 0; border: 1px solid var(--widget-divider); border-radius: 4px; padding: 3px 6px 5px; }
 .settings legend { padding-inline: 3px; font-weight: 700; }
 .settings fieldset label { justify-content: flex-start; flex-wrap: nowrap; }
 .settings input { flex: none; accent-color: #bda2ea; }

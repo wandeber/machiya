@@ -25,7 +25,7 @@ export function TopBar({
   onOpenQuestions?: () => void;
   onOpenRuns?: () => void;
 }) {
-  const runPath = run?.repo_dir ?? run?.run_id ?? "Waiting for Agent Control data";
+  const runPath = run?.repo_dir ?? run?.run_id ?? "Waiting for Machiya data";
   return (
     <header className="flex h-16 items-center justify-between gap-4 border-b border-black/10 bg-white/74 px-4 backdrop-blur-xl">
       <div className="flex min-w-0 items-center gap-3">

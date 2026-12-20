@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Agent Control",
+  "productName": "Machiya",
   "version": "0.1.11",
   "identifier": "com.wandeber.agent-control",
   "build": {

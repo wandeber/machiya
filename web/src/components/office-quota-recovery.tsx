@@ -66,7 +66,7 @@ export function RecoverySettings() {
     {accounts.isError && <p className={styles.error} role="alert">Could not load recovery settings. <button onClick={() => void accounts.refetch()}>Retry</button></p>}
     {accounts.data?.length === 0 && <div className={styles.empty}>
       <ShieldCheck size={24}/><h3>{desktopWindow() && window.__AGENT_CONTROL_PLATFORM__ === "macos"
-        ? "No local Codex accounts found" : "Recovery settings are available in Agent Control for macOS"}</h3>
+        ? "No local Codex accounts found" : "Recovery settings are available in Machiya for macOS"}</h3>
       <p>Use a signed-in Codex profile in Desktop. You can also manage recovery with agentctl on macOS and Linux.</p>
     </div>}
     {!!accounts.data?.length && <>
@@ -87,7 +87,7 @@ export function RecoverySettings() {
           detail="Applies to future limits in Codex Desktop and external or attached CLI sessions with verified control."
           onChange={external => save.mutate({ ...account, external })}/>
         <SettingToggle label="Allow use of existing credits" disabled={!account.enabled} checked={account.allowCredits}
-          detail="May spend credits already on this account. Agent Control never purchases credits."
+          detail="May spend credits already on this account. Machiya never purchases credits."
           onChange={allowCredits => save.mutate({ ...account, allowCredits })}/>
         {save.variables?.id === account.id && <SaveStatus pending={save.isPending} saved={save.isSuccess} error={save.error?.message}/>}
       </fieldset>)}

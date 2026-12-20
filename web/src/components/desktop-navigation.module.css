@@ -36,6 +36,27 @@
   place-items: center;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  padding: 6px 12px 0;
+  color: var(--rail-text);
+  font-size: 16px;
+  font-weight: 680;
+  letter-spacing: -.4px;
+}
+.brand::before, .identity strong::before {
+  content: "";
+  width: 32px;
+  height: 32px;
+  background: url("/agent-control.svg") center / contain no-repeat;
+}
+.identity strong { display: flex; align-items: center; gap: 5px; }
+.identity strong::before { width: 24px; height: 24px; }
+@media (max-height: 580px) { .brand { display: none; } }
+
 .rail nav {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

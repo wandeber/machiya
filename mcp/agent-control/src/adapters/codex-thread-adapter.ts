@@ -777,7 +777,7 @@ export class CodexAppServerClient {
     // sends one or a few requests, then closes it so the control plane never
     // needs to keep a long transcript stream in memory.
     await this.request("initialize", {
-      clientInfo: { name: "agent-control", title: "Agent Control", version: "0.1.0" },
+      clientInfo: { name: "agent-control", title: "Machiya", version: "0.1.0" },
       capabilities: { experimentalApi: true, optOutNotificationMethods: CODEX_REALTIME_CONTENT_NOTIFICATIONS }
     });
     this.notify("initialized", {});

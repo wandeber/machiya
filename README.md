@@ -1,8 +1,16 @@
-# Agent Control
+# Machiya
 
-Agent Control is a local deterministic control plane for agent workers. It is
-packaged as a Codex plugin with an MCP server and an `agentctl` CLI that share
-the same TypeScript core.
+Machiya is the new name of Agent Control. The desktop app, web console and
+Codex panel share the same local workspace. The plugin ID
+`agent-control@agent-control`, MCP server `agent_control`, `agentctl` CLI,
+`AGENT_CONTROL_*` environment variables and `~/.agent-control` data directory
+stay the same. Existing accounts, preferences, flows and conversations carry
+over without copying files or reconfiguring clients.
+
+In **Conversations**, choose **Show in office** to find a worker or
+**View run in Subagents** for an associated run. The separate window action
+opens an independent reader. Returning to a conversation in the same window
+restores its draft and reading position.
 
 The UI shows reported tokens and estimated USD costs per agent and per model,
 with a run total in Run Info. Prices are bundled for offline use and can be
@@ -65,10 +73,10 @@ The CLI equivalent is `agentctl usage quota-recovery enable <account>` on macOS 
 Launch a managed worker with that account selected. A confirmed account limit
 keeps the run pending, and `run_wait`
 delivers a quota notice with the estimated reset when Codex supplies one.
-Keep Agent Control running to check for restored capacity, or use **Check now**
+Keep Machiya running to check for restored capacity, or use **Check now**
 (`agentctl usage quota-recovery check`).
 The same thread resumes when a fresh reading confirms capacity. The account
-can separately opt in to spending existing credits. Agent Control never buys
+can separately opt in to spending existing credits. Machiya never buys
 or redeems them. Disabling recovery pauses existing waits. Hitting a
 context-window or session budget limit does not start a quota wait.
 Enable **Include verified local threads** (CLI `--external`) separately for
@@ -217,6 +225,16 @@ Global Codex configuration and credentials are not copied or rewritten.
 
 
 ## Office camera and automatic tour
+
+The building's limits sign gives priority to the plan of a newly started
+thread when its account can be identified. Each plan stays visible for at
+least 10 seconds. If several threads start during that time, the most recent
+matching plan takes the next turn. With no activity the sign rotates every
+30 seconds. **Settings → Camera & tour → Account limits sign** lets you
+adjust both times, priority and automatic rotation.
+
+During the tour, lit windows and a brief greeting identify the current stop.
+Reduced motion keeps the cues static.
 
 Drag the scene to pan. Use the wheel or pinch to zoom at the pointer, or pan
 with a trackpad. Focus the canvas for arrows, WASD, +/− and 0 to fit. Escape
@@ -458,7 +476,7 @@ separate chat windows. Download the [latest DMG or Windows installer](https://gi
 Windows support is in preview.
 It can run alongside the browser console against the same local state.
 
-Agent Control includes a native Codex MCP App console, a local web console, and
+Machiya includes a native Codex MCP App console, a local web console, and
 an API/WebSocket server for tools that need live controller state without going
 through MCP. The console source is a Next.js app, but normal plugin installs run
 the prebuilt static runtime from `web-runtime`; they do not start Next.js dev or

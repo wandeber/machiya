@@ -35,7 +35,7 @@ export async function readLocalMailbox(source, request, signal) {
     }
     switch (z.object({ error: z.string() }).safeParse(result).data?.error) {
         case "not-running": throw new LocalMailError(`Open ${name} before connecting or refreshing.`);
-        case "permission": throw new LocalMailError(`Allow Agent Control to read ${name} in macOS Automation settings, then reconnect.`);
+        case "permission": throw new LocalMailError(`Allow Machiya to read ${name} in macOS Automation settings, then reconnect.`);
         case "unsupported": throw new LocalMailError(source === "outlook"
             ? "This Outlook for Mac configuration does not expose a scriptable Inbox. Connect its Microsoft account directly."
             : "Apple Mail does not currently expose its Inbox.");

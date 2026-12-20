@@ -179,12 +179,12 @@ export function ScreenRouter() {
   if (!screen) return null;
   const fullConsole = screen === "console";
   const settings = isSettingsSection(screen);
-  const navigation = screen === "usage" ? <nav className="screen-navigation usage-navigation" aria-label="Agent Control screens">
+  const navigation = screen === "usage" ? <nav className="screen-navigation usage-navigation" aria-label="Machiya screens">
     <button className="screen-navigation-link" type="button" onClick={openOffice}><ArrowLeft size={16} />Offices</button>
     <ConnectionIndicator /><RefreshButton labeled={false} />
     <button className="screen-navigation-link" aria-label="Settings" title="Settings" type="button" onClick={() => navigate(lastSettingsSection.current)}><Settings size={16} /></button>
-  </nav> : <nav aria-label="Agent Control screens" className={screen === "office" ? "office-view-picker" : "screen-navigation"}>
-    <strong>{screen === "activity" || screen === "office" ? <span className="activity-brand"><Activity size={18} /> Agent Control</span> : settings ? "Settings" : fullConsole ? "Full Console" : "Subagents"}</strong>
+  </nav> : <nav aria-label="Machiya screens" className={screen === "office" ? "office-view-picker" : "screen-navigation"}>
+    <strong>{screen === "activity" || screen === "office" ? <span className="activity-brand">Machiya</span> : settings ? "Settings" : fullConsole ? "Full Console" : "Subagents"}</strong>
     {/* Fragment routes keep the single embedded MCP resource loaded.
         Every screen is eagerly bundled, and only the active one mounts. */}
     <div className="screen-navigation-actions"><ConnectionIndicator /><RefreshButton labeled={screen === "office"} />

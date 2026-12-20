@@ -30,7 +30,7 @@ export function RunInfoPanel({ naturalHeight = false,
       <div className="flex min-h-14 items-start justify-between gap-4 border-b border-black/8 px-4 py-3">
         <div className="min-w-0">
           <div className="truncate text-base font-semibold text-ink-900">{run?.title ?? "No run selected"}</div>
-          <div className="mt-0.5 truncate text-xs text-ink-400">{run?.repo_dir ?? run?.run_id ?? "Waiting for Agent Control data"}</div>
+          <div className="mt-0.5 truncate text-xs text-ink-400">{run?.repo_dir ?? run?.run_id ?? "Waiting for Machiya data"}</div>
         </div>
         {costs ? <div className="shrink-0 text-right" title={costBreakdownLabel(costs.total)}><div className="text-base font-semibold tabular-nums text-ink-900">{costLabel(costs.total.total)}</div><div className="text-[11px] text-ink-400">Estimated USD</div></div> : null}
       </div>

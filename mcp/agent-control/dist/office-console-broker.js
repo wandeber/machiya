@@ -42,7 +42,7 @@ const commandSchema = z.discriminatedUnion("action", [
 ]);
 const dispatchSchema = pageIdentity.extend({ command: commandSchema }).strict();
 const missing = () => ({
-    status: "no_console", message: "No visible local Agent Control console is connected. Open the console and try again.",
+    status: "no_console", message: "No visible local Machiya console is connected. Open the console and try again.",
 });
 const unavailable = () => ({
     status: "broker_unavailable", message: "The private local Office console connection is unavailable.",
@@ -168,7 +168,7 @@ export async function dispatchOfficeConsoleCommand(command, signal, target) {
         return missing();
     if (eligible.length > 1)
         return {
-            status: "ambiguous_console", message: "Several local Agent Control consoles could receive the command. Specify desktop or browser, or focus one console and try again.",
+            status: "ambiguous_console", message: "Several local Machiya consoles could receive the command. Specify desktop or browser, or focus one console and try again.",
         };
     const { endpoint, tabId, pageId } = eligible[0];
     try {

@@ -79,7 +79,7 @@ export function RunSidebar({
 
       <div className="agent-scroll min-h-0 flex-1 overflow-auto p-2">
         {runs.length === 0 ? (
-          <EmptyState detail="Create an Agent Control run and it will appear here automatically." title="No runs yet" />
+          <EmptyState detail="Create a Machiya run and it will appear here automatically." title="No runs yet" />
         ) : groupByDirectory ? (
           <div className="flex flex-col gap-3">
             {groups.map(({ directory, rows }) => {

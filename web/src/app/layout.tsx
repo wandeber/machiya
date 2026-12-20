@@ -5,9 +5,9 @@ import "./office.css";
 import "./desktop.css";
 
 export const metadata: Metadata = {
-  title: "Agent Control Console",
+  title: "Machiya Console",
   icons: { icon:"/agent-control.svg" },
-  description: "Realtime local console for Agent Control runs and workers."
+  description: "Realtime local console for Machiya runs and workers."
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

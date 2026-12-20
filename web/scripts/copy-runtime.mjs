@@ -14,4 +14,4 @@ if (!existsSync(sourceDir)) {
 rmSync(runtimeDir, { force: true, recursive: true });
 cpSync(sourceDir, runtimeDir, { recursive: true });
 
-console.log(`Copied Agent Control web runtime to ${runtimeDir}`);
+console.log(`Copied Machiya web runtime to ${runtimeDir}`);

@@ -95,7 +95,7 @@ const APP_TOOL_DEFINITIONS = [
   },
   {
     name: "agent_control_console_snapshot",
-    description: "App-only. Return the Agent Control dashboard snapshot for the console.",
+    description: "App-only. Return the Machiya dashboard snapshot for the console.",
     inputSchema: {
       type: "object",
       properties: {
@@ -177,7 +177,7 @@ const APP_AGENT_DEFINITION_TOOL_DEFINITIONS = AGENT_DEFINITION_TOOL_DEFINITIONS.
 const OPEN_CONSOLE_TOOL = {
   name: "open_agent_control_console",
   description:
-    "Show a flow before execution with screen: flows, flow_id and the task repo_dir; the view follows source edits without a run. Open the native Agent Control panel for the calling Codex conversation. Only its associated runs are visible, using the host thread identity automatically. Pin run_id when supplied or follow its latest run. Call this once, then reuse the existing panel. The Full screen button opens the global console in the system browser.",
+    "Show a flow before execution with screen: flows, flow_id and the task repo_dir; the view follows source edits without a run. Open the native Machiya panel for the calling Codex conversation. Only its associated runs are visible, using the host thread identity automatically. Pin run_id when supplied or follow its latest run. Call this once, then reuse the existing panel. The Full screen button opens the global console in the system browser.",
   inputSchema: {
     type: "object",
     properties: {
@@ -192,7 +192,7 @@ const OPEN_CONSOLE_TOOL = {
 const REUSE_CONSOLE_TOOL = {
   name: "reuse_agent_control_console",
   description:
-    "Reuse and update the already-open Agent Control panel without opening another tab. Set screen: flows, flow_id and repo_dir to live-preview source definitions while authoring, without starting work. Optionally pin run_id; use this after the first open_agent_control_console call.",
+    "Reuse and update the already-open Machiya panel without opening another tab. Set screen: flows, flow_id and repo_dir to live-preview source definitions while authoring, without starting work. Optionally pin run_id; use this after the first open_agent_control_console call.",
   inputSchema: {
     type: "object",
     properties: {
@@ -206,7 +206,7 @@ const REUSE_CONSOLE_TOOL = {
 const CLOSE_CONSOLE_TOOL = {
   name: "close_agent_control_console",
   description:
-    "Request the currently-open Agent Control panel to close. The MCP host may decline the teardown; this command never opens a new panel.",
+    "Request the currently-open Machiya panel to close. The MCP host may decline the teardown; this command never opens a new panel.",
   inputSchema: {
     type: "object",
     properties: {},
@@ -220,7 +220,7 @@ const consoleTarget = {
 } as const;
 const BROWSER_OFFICE_TOOLS = [{
   name: "navigate_agent_control_office",
-  description: "Show the building, a department, an agent conversation or the company conversation workspace in an open local Agent Control console. Use exact names or IDs. Only an applied result confirms the console displayed the view.",
+  description: "Show the building, a department, an agent conversation or the company conversation workspace in an open local Machiya console. Use exact names or IDs. Only an applied result confirms the console displayed the view.",
   inputSchema: {
     type: "object",
     properties: {
@@ -228,18 +228,18 @@ const BROWSER_OFFICE_TOOLS = [{
       console: consoleTarget,
       company: { type: "string", description: "Exact company name or ID. Use the ID 'company' for General. Omit for the current workspace in building and company_chat." },
       department: { type: "string", description: "Exact department name or ID, required for department." },
-      agent: { type: "string", description: "Exact agent conversation name, conversation ID or Agent Control agent ID, required for agent_chat." }
+      agent: { type: "string", description: "Exact agent conversation name, conversation ID or Machiya agent ID, required for agent_chat." }
     },
     required: ["view"],
     additionalProperties: false
   }
 }, {
   name: "reload_agent_control_console",
-  description: "Reload the open local Agent Control console from the version currently served and restore its view where available. Does not rebuild, restart or open a console. Only an applied result confirms a new document restored the view.",
+  description: "Reload the open local Machiya console from the version currently served and restore its view where available. Does not rebuild, restart or open a console. Only an applied result confirms a new document restored the view.",
   inputSchema: { type: "object", properties: { console: consoleTarget }, additionalProperties: false }
 }, {
   name: "open_agent_control_mail",
-  description: "Open one recent Inbox message in the running Agent Control desktop Mail reader on the operator's explicit request. Match by subject, sender or received date and optionally narrow by account. Ask the user when multiple candidates are returned, then call again with the exact message_id. Only applied confirms the message is displayed. The tool does not return the body or change the mailbox.",
+  description: "Open one recent Inbox message in the running Machiya desktop Mail reader on the operator's explicit request. Match by subject, sender or received date and optionally narrow by account. Ask the user when multiple candidates are returned, then call again with the exact message_id. Only applied confirms the message is displayed. The tool does not return the body or change the mailbox.",
   inputSchema: {
     type: "object",
     properties: {
@@ -258,12 +258,12 @@ const BROWSER_OFFICE_TOOLS = [{
 
 const WIDGET_TOOLS = [{
   name: "widget_actions_list",
-  description: "Discover the Agent Control desktop inbox widget actions and their scope. Available actions depend on the widget.",
+  description: "Discover the Machiya desktop inbox widget actions and their scope. Available actions depend on the widget.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   annotations: { readOnlyHint: true, openWorldHint: false }
 }, {
   name: "widget_action_run",
-  description: "List pending widget items or mark them as seen in the visible local Agent Control desktop. Seen changes affect only Agent Control. Only applied confirms the action. Use exact IDs from list_pending and mark items only on the operator's explicit request.",
+  description: "List pending widget items or mark them as seen in the visible local Machiya desktop. Seen changes affect only Machiya. Only applied confirms the action. Use exact IDs from list_pending and mark items only on the operator's explicit request.",
   inputSchema: {
     type: "object", additionalProperties: false, required: ["widget", "operation"],
     properties: {
@@ -284,6 +284,7 @@ const WIDGET_TOOLS = [{
 const server = new Server(
   {
     name: "agent_control",
+    title: "Machiya",
     version: AGENT_CONTROL_VERSION
   },
   {
@@ -316,8 +317,8 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => ({
   resources: [
     {
       uri: CONSOLE_RESOURCE_URI,
-      name: "Agent Control Console",
-      description: "Native Codex panel for inspecting Agent Control runs, agents, flows, events, goals, and logs.",
+      name: "Machiya Console",
+      description: "Native Codex panel for inspecting Machiya runs, agents, flows, events, goals, and logs.",
       mimeType: CONSOLE_RESOURCE_MIME_TYPE,
       _meta: { ui: CONSOLE_RESOURCE_UI_META }
     }
@@ -348,7 +349,7 @@ let shutdownTask: Promise<void> | undefined;
 server.setRequestHandler(CallToolRequestSchema, (request, extra) => {
   const cancellation = AbortSignal.any([extra.signal, shutdownCancellation.signal, ...(requestSignals.has(extra.requestId) ? [requestSignals.get(extra.requestId)!] : [])]);
   const call = (async () => {
-    if (cancellation.aborted) return jsonResult({ error: "Agent Control request was cancelled." }, true);
+    if (cancellation.aborted) return jsonResult({ error: "Machiya request was cancelled." }, true);
   const tool = TOOL_DEFINITIONS.find((candidate) => candidate.name === request.params.name);
 
   try {
@@ -473,7 +474,7 @@ async function handleConsoleTool(
       content: [
         {
           type: "text",
-          text: "Opened Agent Control console."
+          text: "Opened Machiya console."
         }
       ],
       structuredContent,
@@ -490,7 +491,7 @@ async function handleConsoleTool(
       : await loadConsoleSnapshot(controller, runId, { threadId: session.threadId });
     const command = consoleSessions.queue(session, "reuse", runId, selection).command!;
     return {
-      content: [{ type: "text", text: "Reused Agent Control console." }],
+      content: [{ type: "text", text: "Reused Machiya console." }],
       structuredContent: {
         ...snapshot,
         console: {
@@ -508,7 +509,7 @@ async function handleConsoleTool(
     const session = consoleSessions.queue(consoleSessions.get(currentCodexThreadId()), "close");
     const command = session.command!;
     return {
-      content: [{ type: "text", text: "Requested Agent Control console teardown." }],
+      content: [{ type: "text", text: "Requested Machiya console teardown." }],
       structuredContent: {
         console: {
           panel_id: session.id,
@@ -586,7 +587,7 @@ async function handleConsoleTool(
     consoleSessions.acknowledge(session, stringField(input, "command_id"));
     const structuredContent = { ...snapshot, console: { ...session.selection, ...(session.command ?? snapshot.console), panel_id: session.id } };
     return {
-      content: [{ type: "text", text: "Loaded Agent Control dashboard snapshot." }],
+      content: [{ type: "text", text: "Loaded Machiya dashboard snapshot." }],
       structuredContent
     };
   }
@@ -621,7 +622,7 @@ async function handleConsoleTool(
     assertConsoleAgent(input, agentId);
     const limit = numberField(input, "limit", 12);
     return {
-      content: [{ type: "text", text: "Loaded Agent Control agent messages." }],
+      content: [{ type: "text", text: "Loaded Machiya agent messages." }],
       structuredContent: { messages: await controller.listAgentMessages(agentId, { limit }) }
     };
   }
@@ -631,7 +632,7 @@ async function handleConsoleTool(
     assertConsoleAgent(input, agentId);
     const maxChars = numberField(input, "max_chars", 16000);
     return {
-      content: [{ type: "text", text: "Loaded Agent Control agent log." }],
+      content: [{ type: "text", text: "Loaded Machiya agent log." }],
       structuredContent: { log: controller.readAgentLogTail(agentId, maxChars) }
     };
   }

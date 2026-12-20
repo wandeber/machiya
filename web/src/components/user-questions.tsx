@@ -219,7 +219,7 @@ function ReviewMedia({ request, selected, select }: { request: UserQuestionReque
       <button key={entry.id} type="button" aria-pressed={selected === index} onClick={() => {
         if (selected !== index) { setFailedFile(undefined); select(index); }
       }}>{entry.name}</button> : <strong key={entry.id}>{entry.name}</strong>)}</div>
-    {!src ? <p>Open the local Agent Control console to preview this file.</p>
+    {!src ? <p>Open the local Machiya console to preview this file.</p>
       : failedFile === file.id ? <p role="alert">This file could not be played or displayed. Check the format and connection.</p>
       : file.mime.startsWith("image/") ? <>
         <button type="button" className="review-zoom" aria-label={`Enlarge ${file.name}`} onClick={() => preview.current?.showModal()}>

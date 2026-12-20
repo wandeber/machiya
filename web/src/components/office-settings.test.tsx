@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { defaultPreferences, parseOfficePreferences, setOfficePreference, wheelAction } from "@/lib/office-preferences";
 import { CachePerformance, LastTurn, UsagePrivacy } from "./office-cache";
 import { RecoverySettings } from "./office-quota-recovery";
+import { StatusPill } from "./ui";
 import { SectionTabs } from "./section-tabs";
 import { isOfficeSection } from "./settings-navigation";
 
@@ -88,4 +89,13 @@ it("makes the selected report the single keyboard entry to the tab list", () => 
   expect(tabs[1]).toContain('aria-selected="true"');
   expect(tabs[1]).toMatch(/tabindex="0"/i);
   expect(tabs.every(tab => tab.includes('role="tab"') && tab.includes('aria-controls="reports-panel"'))).toBe(true);
+});
+
+it("keeps compact worker statuses distinct and readable", () => {
+  const badge = (status: "completed" | "waiting_for_input" | "waiting_for_quota") =>
+    renderToStaticMarkup(<StatusPill compact status={status} />);
+  expect(badge("completed")).toContain("Done");
+  expect(badge("waiting_for_input")).toContain("Waiting");
+  expect(badge("waiting_for_quota")).toContain("Quota");
+  expect(badge("waiting_for_quota")).toContain('title="Waiting for quota"');
 });

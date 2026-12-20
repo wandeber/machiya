@@ -18,6 +18,7 @@ import { useConsoleSelection } from "./console-selection";
 import sign from "./office-usage-sign.module.css";
 import styles from "./office-usage.module.css";
 
+const lowQuotaPercent = 15;
 const formatTokens = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const formatQuota = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
 const formatCompact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
@@ -146,7 +147,7 @@ function LimitWindow({ window }: { window: QuotaWindow }) {
   const remaining = remainingPercent(window);
   const reset = window.resetsAt ? displayDate(window.resetsAt) : undefined;
   const units = window.unit === "%" ? "" : " " + window.unit;
-  return <div className={styles.window} data-low={remaining !== undefined && remaining <= 15 || undefined}>
+  return <div className={styles.window} data-low={remaining !== undefined && remaining <= lowQuotaPercent || undefined}>
     <div><strong>{window.label}</strong>{remaining !== undefined &&
       <span className={styles.remaining}>{formatPercent.format(remaining / 100)} left</span>}
       {window.unlimited && <span className={styles.remaining}>Unlimited</span>}</div>
@@ -277,7 +278,8 @@ function BillboardLimit({ limit }: { limit: ReturnType<typeof billboardLimits>[n
     const unit = figure.unit === "%" || figure.unit.toLowerCase() === label.toLowerCase() ? "" : figure.unit;
     detail = [unit, figure.status].filter(Boolean).join(" ");
   }
-  return <span className={sign.limit} data-wide={label.length > 16 || value.length > 10 || undefined}>
+  return <span className={sign.limit} data-low={figure.kind === "percent" && figure.remaining <= lowQuotaPercent || undefined}
+    data-wide={label.length > 16 || value.length > 10 || undefined}>
     <span className={sign.window}>{label}</span>
     <span className={sign.figure}>
       <strong className={sign.quota} data-unlimited={figure.kind === "unlimited" || undefined}>{value}</strong>

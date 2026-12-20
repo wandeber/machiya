@@ -31,8 +31,8 @@ test("previews ten verified unread messages with their chat, author, and local s
   expect(office).not.toContain("Unread fixture 11.");
   expect(office).toContain("Fixture archived chat");
   expect(office).toContain("Archive author");
-  expect(office).toContain('aria-label="Mark Telegram message from Archive author in Fixture archived chat as seen in Agent Control"');
-  expect(office).toContain('aria-label="Mark all loaded Telegram messages as seen in Agent Control"');
+  expect(office).toContain('aria-label="Mark Telegram message from Archive author in Fixture archived chat as seen in Machiya"');
+  expect(office).toContain('aria-label="Mark all loaded Telegram messages as seen in Machiya"');
   expect(office).toContain('aria-label="Telegram widget settings"');
   expect(office).not.toContain('aria-label="Maximum pending Telegram messages"');
   expect(office).not.toContain("Fixture private message");

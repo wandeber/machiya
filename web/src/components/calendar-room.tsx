@@ -76,7 +76,7 @@ function CalendarSources({ room }: { room: CalendarState }) {
     <MiniMonth room={room}/>
     <h2>My calendars</h2>
     {data && (data.local === "prompt" || data.local === "writeOnly") && <section>
-      <p>macOS requires Full Access to read events. Agent Control only reads calendars you select.</p>
+      <p>macOS requires Full Access to read events. Machiya only reads calendars you select.</p>
       <button className={s.action} type="button" disabled={asking} onClick={allow}><Plus size={14}/>Connect Mac calendars</button>
     </section>}
     {error && <p role="alert">{error}</p>}

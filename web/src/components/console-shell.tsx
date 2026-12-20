@@ -325,7 +325,7 @@ export function ConsoleShell({ onOpenConversation }: { onOpenConversation: () =>
       <section className="console-graph">
         {error && !snapshot ? null : isLoading && !snapshot ? (
           <Panel className="h-full">
-            <EmptyState detail="Connecting to Agent Control API and WebSocket." title="Loading controller state" />
+            <EmptyState detail="Connecting to Machiya API and WebSocket." title="Loading controller state" />
           </Panel>
         ) : selectedSnapshot && (selectedSnapshot.agents.length > 0 || flowGraphAvailable) ? (
           <div className="graph-stack h-full min-h-0 min-w-0">
@@ -353,7 +353,7 @@ export function ConsoleShell({ onOpenConversation }: { onOpenConversation: () =>
         ) : (
           <div className="h-full">
             <EmptyState
-              detail="Start a run with Agent Control, or use agentctl to register participants. The graph will appear as soon as agents exist."
+              detail="Start a run with Machiya, or use agentctl to register participants. The graph will appear as soon as agents exist."
               title="No agents in this run"
             />
           </div>

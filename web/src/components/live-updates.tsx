@@ -136,7 +136,7 @@ export function LiveUpdates({ relay, onOpen }: { relay: RelayState; onOpen: (roo
     <div className={s.wrap}>
       <Connection status={status}/>
       <div className={s.privacy}>
-        <ShieldCheck size={20}/><p><strong>Your computer, your Cloudflare account.</strong> No data goes to Agent Control servers.
+        <ShieldCheck size={20}/><p><strong>Your computer, your Cloudflare account.</strong> No data goes to Machiya servers.
           Microsoft sends change notices to your Worker. This device fetches messages and events directly from Microsoft. Your Microsoft credentials stay here.</p>
       </div>
       {busy && <p className={s.busy} role="status"><LoaderCircle size={16}/>{busy === "deploy" ? "Deploying your Worker and testing delivery…" : "Updating connection…"}</p>}

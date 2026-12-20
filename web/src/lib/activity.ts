@@ -1,7 +1,7 @@
 import type { ActivityItem, ActivitySource, ActivityState } from "../../../mcp/agent-control/src/activity/types";
 export type { ActivityDelivery, ActivityItem, ActivityPage, ActivitySnapshot, ActivitySource, ActivityState, ActivityTask, NativeQuestionGroup } from "../../../mcp/agent-control/src/activity/types";
 
-export const sourceNames = { codex: "Codex", "codex-cli": "Codex CLI", pi: "Pi", openchamber: "OpenChamber", control: "Agent Control" };
+export const sourceNames = { codex: "Codex", "codex-cli": "Codex CLI", pi: "Pi", openchamber: "OpenChamber", control: "Machiya" };
 export const stateNames = { working: "Working", waiting: "Waiting", quota: "Waiting for quota", queued: "Queued", completed: "Completed", failed: "Failed", stopped: "Stopped", unknown: "No signal" };
 
 export function activitySourceLabel(item: Pick<ActivityItem, "source" | "codexProfile">) {
