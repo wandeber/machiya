@@ -1,18 +1,17 @@
 .dialog {
-  --chat-surface: light-dark(#fff, #201d24);
-  --chat-raised: light-dark(#f8f6f9, #2c2630);
-  --chat-hover: light-dark(#f5f2f6, #29242e);
-  --chat-line: light-dark(#e9e3eb, #403647);
-  --chat-edge: light-dark(#d5ccd8, #594d61);
-  --chat-ink: light-dark(#241e27, #f8f2f9);
-  --chat-soft: light-dark(#62596a, #c0b3c5);
-  --chat-accent: light-dark(#652b70, #f2c7fc);
-  --chat-tint: light-dark(#f3e7f5, #402d49);
-  --chat-focus: light-dark(#873e95, #e0a2ec);
-  --sidebar: #361c36;
-  --sidebar-ink: #f9eff9;
-  --sidebar-soft: #d3bcd5;
-  --sidebar-line: #694765;
+  --chat-surface: var(--surface);
+  --chat-raised: var(--raised);
+  --chat-hover: var(--selected-surface);
+  --chat-line: var(--line);
+  --chat-edge: var(--muted);
+  --chat-ink: var(--text);
+  --chat-soft: var(--subtle);
+  --chat-accent: var(--action);
+  --chat-tint: var(--selected-surface);
+  --chat-focus: var(--action);
+  --sidebar-ink: var(--rail-text);
+  --sidebar-soft: #bab7ce;
+  --sidebar-line: #48485c;
   position: fixed;
   inset: 0;
   width: min(1120px, calc(100vw - 48px));
@@ -59,13 +58,13 @@
 }
 
 .sidebar {
-  --chat-focus: #f3bbf6;
+  --chat-focus: #d2baff;
   display: flex;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
   color: var(--sidebar-ink);
-  background: linear-gradient(160deg, #432242, var(--sidebar) 48%, #2f182f);
+  background: var(--rail);
 }
 
 .workspace {
@@ -88,9 +87,9 @@
 .workspaceMark {
   width: 38px;
   height: 38px;
-  background: #f1d8f3;
-  border: 1px solid #f9e9fa;
-  color: #4a2452;
+  background: var(--rail-accent);
+  border: 1px solid #ffddac;
+  color: #312637;
   font-size: 14px;
   font-weight: 750;
   letter-spacing: -.04em;
@@ -163,7 +162,7 @@
   overscroll-behavior: contain;
   padding: 4px 11px 20px;
   scrollbar-width: thin;
-  scrollbar-color: #7a5778 transparent;
+  scrollbar-color: #64627e transparent;
 }
 
 .channelGroup {
@@ -204,13 +203,13 @@
 }
 
 .channelLink[aria-current="true"] {
-  color: #402245;
-  background: #f0dcf3;
+  color: var(--rail-text);
+  background: var(--rail-active);
   font-weight: 690;
 }
 
 .channelLink[aria-current="true"] :is(small, svg) {
-  color: #5e3a65;
+  color: var(--rail-accent);
 }
 
 .channelLinkText {
@@ -227,7 +226,7 @@
 }
 
 .dialog .channelLink[aria-current="true"] small {
-  color: #5e3a65;
+  color: var(--rail-accent);
 }
 
 .pair {
@@ -288,7 +287,7 @@
   padding: 5px 6px;
   border: 1px solid var(--sidebar-line);
   border-radius: 5px;
-  background: #432242;
+  background: #29293f;
   color: var(--sidebar-ink);
   color-scheme: dark;
 }
@@ -311,13 +310,13 @@
 }
 
 .sharedForm button[type="submit"] {
-  background: #f1d8f3;
-  color: #4a2452;
+  background: var(--rail-accent);
+  color: #312637;
   font-weight: 650;
 }
 
 .sharedForm button[type="submit"]:hover {
-  background: #fbecfc;
+  background: #ffedcd;
 }
 
 .operator {
@@ -329,8 +328,8 @@
 }
 
 .operator .avatar {
-  --avatar-bg: #614064;
-  --avatar-fg: #f9eff9;
+  --avatar-bg: #564873;
+  --avatar-fg: var(--rail-text);
   width: 32px;
   height: 32px;
 }
@@ -747,14 +746,14 @@
   margin-inline-start: auto;
   padding: 5px 10px;
   border-radius: 6px;
-  color: #fff;
-  background: #6a3078;
+  color: var(--on-action);
+  background: var(--action-fill);
   font-size: 12px;
   font-weight: 700;
 }
 
 .send:hover:enabled {
-  background: #572562;
+  filter: brightness(1.09);
 }
 
 .dialog .send:disabled {
@@ -846,9 +845,9 @@
 
 .sessionSignal[data-state="waiting"] { background: #ffce8b; }
 .sessionSignal[data-state="queued"] { background: #c5bafa; }
-.sessionLink[aria-current="true"] .sessionSignal { background: #2b734f; }
-.sessionLink[aria-current="true"] .sessionSignal[data-state="waiting"] { background: #8c4f16; }
-.sessionLink[aria-current="true"] .sessionSignal[data-state="queued"] { background: #6652a4; }
+.sessionLink[aria-current="true"] .sessionSignal { background: #9de5c3; }
+.sessionLink[aria-current="true"] .sessionSignal[data-state="waiting"] { background: #ffc687; }
+.sessionLink[aria-current="true"] .sessionSignal[data-state="queued"] { background: #cbc0f6; }
 
 .commonThread {
   display: flex;
@@ -908,25 +907,11 @@
 
 .dialog.inline[data-detached="true"] { grid-template-columns: minmax(0, 1fr); }
 
-.inline .sidebar {
-  --sidebar-ink: #e8e7f2;
-  --sidebar-soft: #bab7ce;
-  --sidebar-line: #45445a;
-  --chat-focus: #abdfcf;
-  background: linear-gradient(160deg, #303045, #252536 67%, #222234);
-  border-inline-end: 1px solid #444156;
-}
-
+.inline .sidebar { border-inline-end: 1px solid var(--sidebar-line); }
 .inline .workspace { min-height: 60px; padding: 10px 14px; }
-.inline .workspaceMark { color: #b6efda; background: #355155; }
+.inline .workspaceMark { border-color: transparent; }
 .inline .channelHeader { min-height: 60px; padding-block: 9px; }
 .inline .channelTitle h2 { font-size: 17px; }
-.inline .channelLink[aria-current="true"] { color: #edfff8; background: #3a5557; }
-.inline .channelLink[aria-current="true"] :is(small, svg) { color: #cdf3e9; }
-.inline .sessionLink[aria-current="true"] .sessionSignal { background: #9de5c3; }
-.inline .sessionLink[aria-current="true"] .sessionSignal[data-state="waiting"] { background: #ffc687; }
-.inline .sessionLink[aria-current="true"] .sessionSignal[data-state="queued"] { background: #cbc0f6; }
-
 .composeChat {
   display: grid;
   width: 28px;
@@ -943,4 +928,10 @@
 @media (max-width: 700px) {
   .dialog.inline[data-browsing="false"]:not([data-detached="true"]),
   .dialog.inline[data-browsing="true"]:not([data-detached="true"]) { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 540px) {
+  .dialog .channelHeader { flex-wrap: wrap; gap: 5px 8px; padding: 9px 12px; }
+  .channelHeader .channelTitle { flex: 1 1 calc(100% - 94px); }
+  .channelHeader .channelTitle + .close { margin-inline-start: auto; }
 }

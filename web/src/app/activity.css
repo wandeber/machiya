@@ -1,13 +1,4 @@
-.agent-control-app:is([data-screen="activity"],[data-screen="office"],[data-screen="conversations"],[data-screen="usage"],[data-settings]) {
-  --surface: light-dark(#fff, #222629);
-  --paper: light-dark(#f5f7f9, #191c1f);
-  --border: light-dark(#dce2e7, #383e43);
-  --subtle: light-dark(#647283, #a5b1bd);
-  --text: light-dark(#162230, #edf2f7);
-  --green: light-dark(#06765d, #55d9af);
-  --amber: light-dark(#a15a08, #ffc06c);
-  --red: light-dark(#b32943, #ff8b98);
-  --shade: 0 1px 3px light-dark(#16223007, #0001);
+.agent-control-app {
   background: var(--paper);
   color: var(--text);
 }
@@ -18,7 +9,7 @@
   border-color: var(--border);
 }
 .activity-brand { display: flex; align-items: center; gap: 9px; font-size: 15px; letter-spacing: -.45px; font-weight: 650; color: var(--text); }
-.activity-brand svg { color: var(--green); stroke-width: 2.5; }
+.activity-brand svg { color: var(--action); stroke-width: 2.5; }
 .agent-control-app .usage-navigation .screen-connection { position: static; margin-inline-start: auto; }
 .activity-shell {
   overflow: auto;
@@ -27,7 +18,7 @@
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.activity-shell :is(button,input,select):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.activity-shell :is(button,input,select):focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 .activity-content { max-width: 1380px; margin-inline: auto; padding: 32px clamp(18px, 4vw, 60px) 68px; }
 .activity-heading, .activity-summary, .activity-summary > span, .activity-tools, .activity-search,
 .activity-status-filters, .activity-controls, .activity-reset, .activity-section-heading, .activity-team > header,
@@ -61,7 +52,7 @@
   gap: 9px;
 }
 .activity-search { color: var(--subtle); min-width: 0; }
-.activity-search:focus-within { border-color: var(--green); }
+.activity-search:focus-within { border-color: var(--action); }
 .activity-search input { width: 172px; color: var(--text); background: transparent; min-width: 0; }
 .activity-search input::placeholder { color: var(--subtle); }
 .activity-shell .activity-search input:focus-visible { outline: none; }
@@ -88,7 +79,7 @@
 .activity-shell [data-source="codex-cli"] { --accent: light-dark(#506278, #9fb6d3); }
 .activity-shell [data-source="openchamber"] { --accent: light-dark(#8253c8, #bf97fc); }
 .activity-shell [data-source="pi"] { --accent: light-dark(#ba5b13, #f8a65d); }
-.activity-shell [data-source="control"] { --accent: var(--green); }
+.activity-shell [data-source="control"] { --accent: var(--action); }
 .activity-shell [data-state="working"] { --tone: var(--green); }
 .activity-shell [data-state="waiting"] { --tone: var(--amber); }
 .activity-shell [data-state="failed"] { --tone: var(--red); }
@@ -125,7 +116,7 @@
   background: color-mix(in srgb, currentColor 10%, transparent);
   border-radius: 9px;
 }
-.activity-columns > section:first-child .activity-section-heading { color: var(--green); }
+.activity-columns > section:first-child .activity-section-heading { color: var(--action); }
 .activity-team, .history-list, .activity-empty {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -217,7 +208,7 @@
 .activity-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 180px; padding: 25px; gap: 10px; color: var(--subtle); text-align: center; }
 .activity-content > .activity-empty { margin-top: 22px; }
 .history-list .activity-empty { border: 0; }
-.activity-more { padding: 12px; width: 100%; color: var(--green); font-size: 13px; font-weight: 550; }
+.activity-more { padding: 12px; width: 100%; color: var(--action); font-size: 13px; font-weight: 550; }
 .activity-detail {
   margin: auto;
   padding: 0;
@@ -308,9 +299,9 @@
   min-width: 0;
   flex-direction: column;
   gap: 12px;
-  --chat-surface: light-dark(#f2f3f5, #2d2e31);
-  --chat-live: light-dark(#126b63, #71d5c7);
-  --chat-alert: light-dark(#a43138, #ff9298);
+  --chat-surface: var(--raised);
+  --chat-live: var(--green);
+  --chat-alert: var(--red);
   color: var(--foreground);
 }
 .chat-message, .chat-tools { min-width: 0; }
@@ -325,7 +316,7 @@
 .chat-transcript .chat-prose :is(h1, h2, h3, h4):first-child { margin-top: .2rem; }
 .chat-transcript .chat-prose ul { list-style-type: disc; }
 .chat-transcript .chat-prose ol { list-style-type: decimal; }
-.chat-transcript .chat-prose a { color: light-dark(#17635a, #80dace); }
+.chat-transcript .chat-prose a { color: var(--action); }
 .chat-transcript .chat-prose :is(.chat-table-wrap, .chat-code-shell, .chat-code-language, th, td) { border-color: var(--line); }
 .chat-message[data-role="user"] { display: flex; justify-content: flex-end; }
 .chat-message[data-role="user"] .chat-message-content {
@@ -338,7 +329,7 @@
 .chat-message[data-role="system"] { color: var(--muted); }
 .chat-office-reply { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); }
 .chat-office-post {
-  --channel-color: light-dark(#126e61, #76dac6);
+  --channel-color: var(--action);
   display: grid;
   gap: 4px;
   padding: 3px 12px;
@@ -482,7 +473,7 @@
 }
 .activity-focus { margin-left: auto; border: 1px solid var(--border); background: var(--surface); }
 .activity-focus:hover, .activity-reveal:hover { color: var(--text); background: var(--raised); }
-.activity-focus[aria-pressed=true] { color: var(--green); border-color: var(--green); }
+.activity-focus[aria-pressed=true] { color: var(--action); border-color: var(--action); }
 .activity-branch li:has(> .activity-reveal) { --mid: 15px; }
 .activity-columns[data-focus=true] { display: block; }
 .activity-columns[data-focus=true] .activity-teams {

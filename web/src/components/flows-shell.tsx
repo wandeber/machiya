@@ -9,6 +9,7 @@ import { buildFlowDefinitionGraph, type FlowVisualNode } from "@/lib/flow-graph"
 import { flowDiagramEdges, flowDiagramPositions, routeFlowDiagram, visibleFlowDiagramEdges, flowNodeSize, PHASE_WIDTH } from "@/lib/flow-diagram";
 import { shouldTryMcpApp } from "@/lib/mcp-app";
 import { useFlowPreview, type FlowDefinition, type FlowPromptPreview } from "@/lib/flow-preview";
+import { SectionTabs } from "./section-tabs";
 import { useConsoleSelection } from "./console-selection";
 import { PhaseEdgeOverlay } from "./flow-phase-graph";
 import { FlowQuestionNode } from "./flow-question-node";
@@ -87,19 +88,21 @@ export function FlowsShell({ onNavigate }: { onNavigate: (section: SettingsTarge
           <div className="flow-phase-heading"><span className="flow-eyebrow">{userQuestion ? "User question" : "Phase"}</span><h2>{selectedStep?.replaceAll("_", " ").replace(/\buat\b/gi, "UAT")}</h2><p>{step?.description}</p>
             <div className="flow-model-summary"><Bot size={16} /><span>{step?.execution === "coordinator" ? (step.decision?.authority === "user" ? "User decision" : "Coordinator decision") : `${step?.role ?? "Agent"} · ${role?.model ?? "Provider default"}${role?.reasoning_effort ? ` · ${role.reasoning_effort}` : ""}`}</span></div>
           </div>
-          <div className="flow-detail-tabs" role="tablist" aria-label="Phase information">
-            {[["instructions", "Instructions"], ["routes", "Relations"], ["source", "Definition"]].map(([id,label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
-          </div>
-          {tab === "instructions" ? <div className="flow-instructions" role="tabpanel">
+          <SectionTabs id="flow-phase" label="Phase information" value={tab} onChange={setTab}
+            className="flow-detail-tabs" options={[
+              { value: "instructions", label: "Instructions" }, { value: "routes", label: "Relations" },
+              { value: "source", label: "Definition" }
+            ]}/>
+          {tab === "instructions" ? <div className="flow-instructions" role="tabpanel" id="flow-phase-panel" aria-labelledby={"flow-phase-" + tab}>
             {userQuestion ? <Relations definition={definition} stepId={selectedStep!} onSelect={setStepId} outgoingOnly /> : <>
             <PromptSection title="Phase instructions" prompts={prompts.filter(prompt => prompt.scope === "step")} />
             <PromptSection title={`Agent prompt${step?.role ? ` · ${step.role}` : ""}`} prompts={prompts.filter(prompt => prompt.scope === "role")} description={role?.description} /></>}
-          </div> : tab === "routes" ? <div className="flow-instructions" role="tabpanel">
+          </div> : tab === "routes" ? <div className="flow-instructions" role="tabpanel" id="flow-phase-panel" aria-labelledby={"flow-phase-" + tab}>
             {step?.decision ? <section><h3>{userQuestion ? "User question" : "Decision"}</h3>{!userQuestion ? <p>{step.decision.key} · {step.decision.authority ?? "coordinator"} · {step.decision.owner ?? "orchestrator"}</p> : null}</section> : null}
             <Relations definition={definition} stepId={selectedStep!} onSelect={setStepId} />
             <section><h3>Inputs</h3>{Object.keys(step?.inputs ?? {}).length ? Object.entries(step!.inputs!).map(([key, value]) => <p key={key}>{key} → {value.artifact}{value.required ? " · required" : ""}</p>) : <p className="flow-muted">No declared inputs.</p>}</section>
             <section><h3>Outputs</h3>{Object.keys(step?.outputs ?? {}).length ? Object.entries(step!.outputs!).map(([key, value]) => <p key={key}>{key} → {value.artifact}{value.required ? " · required" : ""}</p>) : <p className="flow-muted">No declared outputs.</p>}</section>
-          </div> : <div className="flow-instructions" role="tabpanel"><section><h3><FileText size={15} /> Flow source</h3><p className="flow-file-path">{definition.config_path}</p><p className="flow-muted">Source configuration includes project model overrides. Editing these sources does not change an existing run.</p><pre>{JSON.stringify({ phase: step, agent: sourceRole }, null, 2)}</pre></section></div>}
+          </div> : <div className="flow-instructions" role="tabpanel" id="flow-phase-panel" aria-labelledby={"flow-phase-" + tab}><section><h3><FileText size={15} /> Flow source</h3><p className="flow-file-path">{definition.config_path}</p><p className="flow-muted">Source configuration includes project model overrides. Editing these sources does not change an existing run.</p><pre>{JSON.stringify({ phase: step, agent: sourceRole }, null, 2)}</pre></section></div>}
         </aside>}
       </div> : <div className="flow-preview-empty"><Workflow size={36} /><p>{connection === "connecting" ? "Loading flows…" : connection === "offline" ? "Offline" : "Your flow will appear here as Codex creates it."}</p><span>Project flows live in .agents/flows/&lt;flow-id&gt;/flow.yaml</span></div>}
       <footer className="flow-preview-footer"><span>{projectDir ?? data?.project_dir ?? "Shared flow catalogs"}</span><span>{definition ? `${phaseCount} ${phaseCount === 1 ? "phase" : "phases"} · ${questionCount} ${questionCount === 1 ? "question" : "questions"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}` : "No run required"}</span></footer>

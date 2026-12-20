@@ -8,12 +8,15 @@
 }
 
 .room {
+  color-scheme: dark;
+  border-radius: var(--panel-radius);
+  overflow: hidden;
   container: teams / inline-size;
   width: 100%;
   min-width: 0;
-  border: 2px solid #967075;
-  color: #fff0dd;
-  background: #25233c;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--background);
 }
 
 .header,
@@ -26,8 +29,8 @@
 }
 
 .header {
-  background: #3a3047;
-  box-shadow: inset 0 2px #73556a;
+  background: var(--raised);
+  box-shadow: inset 0 2px var(--line);
 }
 
 .header h1 {
@@ -40,11 +43,11 @@
 }
 
 .header h1 svg,
-.messages svg { color: #c9bcff; }
+.messages svg { color: var(--action); }
 
 .filters {
-  border-block: 1px solid #645168;
-  background: #2b263e;
+  border-block: 1px solid var(--line);
+  background: var(--panel);
 }
 
 .filters > button { margin-inline-start: auto; }
@@ -57,16 +60,16 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid #746586;
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 6px 9px;
-  background: #25233c;
-  color: #fff0dd;
+  background: var(--background);
+  color: var(--text);
 }
 
 .tabs button[aria-pressed="true"] {
-  background: #544774;
-  border-color: #b6a4ed;
+  background: var(--selected-surface);
+  border-color: var(--action);
 }
 
 .filters select { max-width: min(100%, 270px); }
@@ -76,43 +79,43 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   padding: 15px 17px;
-  background: #312a46;
+  background: var(--panel);
 }
 
 .settings h2 { font-weight: 700; }
 .settings p,
-.settings code { margin-top: 6px; color: #e0d1e4; overflow-wrap: anywhere; }
+.settings code { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
 .settings code { display: block; font-size: 12px; }
 .signIn { display: grid; gap: 8px; margin-top: 8px; }
 .signIn label { display: grid; gap: 4px; }
 .signIn button { justify-self: start; }
-.signIn small { color: #d3c3db; }
+.signIn small { color: var(--muted); }
 .device { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .device p { width: 100%; }
 .device strong { user-select: all; letter-spacing: 0.1em; }
 .device a { display: inline-flex; gap: 5px; align-items: center; text-decoration: underline; }
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 10px; overflow-wrap: anywhere; }
-.settings [role="alert"], .content [role="alert"] { color: #ffb6ac; }
+.settings [role="alert"], .content [role="alert"] { color: var(--red); }
 
 .content { min-height: 160px; }
 .content > p { padding: 12px 16px; }
-.content .refreshHint { padding-block: 7px; color: #dacbe1; font-size: 12px; }
-.empty { display: grid; gap: 12px; justify-items: center; padding: 24px; color: #e6d9ee; }
-.empty > svg { color: #c9bcff; }
+.content .refreshHint { padding-block: 7px; color: var(--muted); font-size: 12px; }
+.empty { display: grid; gap: 12px; justify-items: center; padding: 24px; color: var(--text); }
+.empty > svg { color: var(--action); }
 
 .messages { list-style: none; margin: 0; padding: 0; }
 .messages li { padding: 13px 17px; }
-.messages li + li { border-top: 1px solid #51445d; }
+.messages li + li { border-top: 1px solid var(--line); }
 .messages article > header { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .messages time { margin-inline-start: auto; }
-.messages time, .context { color: #dacbe1; font-size: 12px; }
+.messages time, .context { color: var(--muted); font-size: 12px; }
 .context, .messageContent { overflow-wrap: anywhere; }
 .messageContent { cursor: auto; -webkit-user-select: text; user-select: text; }
 .messageContent p { margin: 5px 0 0; white-space: pre-wrap; }
 .messageContent img { display: block; max-width: 100%; max-height: 260px; margin-top: 9px; object-fit: contain; }
-.attachment { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; color: #dacbe1; }
+.attachment { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; color: var(--muted); }
 .attachment svg { flex: none; }
-.unread { width: 8px; height: 8px; border-radius: 2px; background: #ffd184; box-shadow: 0 0 8px #fbbd73; }
+.unread { width: 8px; height: 8px; border-radius: 2px; background: var(--highlight); box-shadow: 0 0 8px var(--highlight); }
 
 @container teams (max-width: 540px) {
   .settings { grid-template-columns: minmax(0, 1fr); }

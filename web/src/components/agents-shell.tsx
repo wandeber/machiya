@@ -49,6 +49,7 @@ import {
 } from "@/lib/agent-definitions";
 import { AgentDefinitionSaveQueue, flushDeferredAgentSaves, saveDefinitionUpdate, type AgentSaveState } from "@/lib/agent-definition-save-queue";
 import { CharacterPicker } from "./agent-character";
+import { SectionTabs } from "./section-tabs";
 import { useConsoleSelection } from "./console-selection";
 import { SettingsLayout, type SettingsTarget } from "./settings-navigation";
 
@@ -449,13 +450,12 @@ export function AgentsShell({ onNavigate }: { onNavigate: (section: SettingsTarg
               <span>{selected.capabilities_mode === "inherit" ? "Inheriting the shared capability inventory. Incompatible selections are reported for the chosen harness." : "Custom capability selection."}</span>
               {selected.capabilities_mode !== "inherit" ? <button className="agent-secondary-button" type="button" disabled={actionBusy} onClick={() => updateSelected(inheritAgentCapabilities, true)}>Inherit capabilities</button> : null}
             </div>
-            <div className="agent-capability-tabs" role="tablist" aria-label="Agent capabilities">
-              {(["plugins", "skills", "mcp_servers"] as const).map(kind => {
+            <SectionTabs id="agent-capability" className="agent-capability-tabs" label="Agent capabilities" value={tab} onChange={setTab}
+              options={(["plugins", "skills", "mcp_servers"] as const).map(kind => {
                 const rows = rowsFor(kind, selected, inventory);
                 const Icon = kind === "plugins" ? Sparkles : kind === "skills" ? Bot : Server;
-                return <button key={kind} role="tab" aria-selected={tab === kind} onClick={() => setTab(kind)}><Icon size={14} />{kind === "mcp_servers" ? "MCP" : titleCase(kind)}<span>{rows.filter(row => row.enabled).length}</span></button>;
-              })}
-            </div>
+                return { value: kind, label: <><Icon size={14}/>{kind === "mcp_servers" ? "MCP" : titleCase(kind)}<span>{rows.filter(row => row.enabled).length}</span></> };
+              })}/>
             <div className="agent-capability-toolbar">
               <label className="agent-capability-search"><Search size={14} /><input aria-label={`Search ${tab === "mcp_servers" ? "MCP servers" : tab}`} placeholder={`Search ${tab === "mcp_servers" ? "MCP servers" : tab}`} value={capabilityQuery} onChange={event => setCapabilityQuery(event.target.value)} /></label>
               {capabilityQuery.trim() ? <span>Clear search to reorder</span> : <span>Configuration order</span>}
@@ -509,7 +509,7 @@ function CapabilityList({ kind, rows, query, disabled, onChange }: { kind: Capab
   const visibleRows = filterCapabilityRows(rows, query);
   const filtered = Boolean(query.trim());
   if (!visibleRows.length) return <div className="agent-capability-empty">No capabilities match “{query.trim()}”.</div>;
-  return <div className="agent-capability-list" role="tabpanel">
+  return <div className="agent-capability-list" role="tabpanel" id="agent-capability-panel" aria-labelledby={"agent-capability-" + kind}>
     {visibleRows.map(row => {
       const index = rows.findIndex(candidate => candidate.id === row.id);
       const toggleDisabled = disabled || row.required || ((!row.available || row.compatible === false) && !row.enabled);

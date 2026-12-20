@@ -282,6 +282,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
   const [editingWidgets, setEditingWidgets] = useState(false);
   const widgetEditorId = useId();
   const [chat,open] = useState<string>();
+  const [locating, setLocating] = useState<{ room: string; id: string }>();
   const [started, setStarted] = useState<ChatReceipt>();
   useEffect(() => {
     if (!started) return;
@@ -595,6 +596,29 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
       deliveries={freshDeliveries} pauseVisits={!!modal || !!chat}
       onEnter={outside ? department => zoom(false, department) : undefined}/>
   );
+  function locate(item: ActivityItem) {
+    const person = tourData?.people.get(conversationKey(item));
+    if (!person) return;
+    return () => {
+      if (desktopChat) {
+        setSelected(scope.companyId);
+        desktop?.openOffice();
+      }
+      showOutside(false);
+      focusOffice(false, person.room);
+      setLocating({ room: person.room, id: person.item.id });
+    };
+  }
+  useEffect(() => {
+    if (!locating || desktopChat || outside) return;
+    const frame = requestAnimationFrame(() => {
+      const room = stage.current?.querySelector('[data-department="' + CSS.escape(locating.room) + '"]:not([inert])');
+      const agent = room?.querySelector('[data-office-conversation="' + CSS.escape(locating.id) + '"]');
+      if (agent || room) void camera.frame(agent ?? room!, 540, true);
+      setLocating(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [locating, desktopChat, outside, camera, stage]);
   const conversationView = conversationModal(modal) ? modal : undefined;
   const showConversations = desktopChat || conversationView;
   const invalidWorkspace = desktopChat?.companyId && desktopChat.companyId !== commonCompanyId && directory.data && !id;
@@ -623,13 +647,9 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
         <option value={commonCompanyId}>General</option>
         {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>}
-      onOpen={detached ? undefined : item => {
-        if (company && item.runId && item.agentId && (!item.hasTranscript || item.state === "waiting")) {
-          onRun(item.runId, item.agentId);
-        } else {
-          open(conversationKey(item));
-        }
-      }}/>;
+      onRun={detached ? undefined : onRun}
+      locate={detached ? undefined : locate}/>;
+
   const startConversation = modal?.kind === "newChat" && <NewChat close={close}
     projectId={project?.id} initialProject={company?.repo ?? (!project ? projectDir || undefined : undefined)}
     room={company && modal.department ? { companyId:company.id, departmentId:modal.department.id, name:modal.department.name } : undefined}

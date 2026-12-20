@@ -44,7 +44,7 @@
     overflow:clip;
   }
 }
-.office-shell :where(button, select, textarea, input):focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+.office-shell :where(button, select, textarea, input):focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
 .office-shell :where(button,select):disabled { opacity: .56; cursor: default; }
 .office-shell :where(button,select):not(:disabled) { cursor: pointer; }
 .office-shell :where(h1,h2,strong) { text-wrap: pretty; overflow-wrap: anywhere; }
@@ -288,11 +288,11 @@ html[data-keyboard] .office-sign > button:focus-visible:not([aria-expanded=true]
 .office-icon + .office-icon, .office-dialog .office-icon {
   background: transparent; color: var(--subtle); box-shadow: none; border-color: transparent;
 }
-.office-text-btn { color: var(--green); font-size: 13px; font-weight: 550; align-self: flex-start; min-height: 30px; }
+.office-text-btn { color: var(--action); font-size: 13px; font-weight: 550; align-self: flex-start; min-height: 30px; }
 .office-text-btn:hover { text-decoration: underline; }
 .office-btn:hover:not(:disabled), .office-tabs button:hover, .office-icon:hover:not(:disabled) { background: var(--raised); }
-.office-shell .primary { color:white; background:#08755e; border-color:#09624e; }
-.office-shell .primary:hover:not(:disabled) { background:#065d4b; }
+.office-shell .primary { background: var(--action-fill); color: var(--on-action); border-color: transparent; }
+.office-shell .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--action-fill) 94%, var(--text)); }
 .office-shell .danger { color:var(--red); }
 .office-dialog {
   box-shadow:0 2px 6px light-dark(#10263b09,#0002);
@@ -314,7 +314,7 @@ html[data-keyboard] .office-sign > button:focus-visible:not([aria-expanded=true]
 .office-pulse { animation:office-call .65s linear infinite; }
 @keyframes office-call { to { stroke-dashoffset:-28px; } }
 @media (prefers-reduced-motion: reduce) { .office-pulse { animation:none; } }
-.office-channel-name { color:var(--green); overflow-wrap:anywhere; }
+.office-channel-name { color:var(--action); overflow-wrap:anywhere; }
 .office-channel-name svg { flex:none; }
 .office-dialog { position:fixed; margin:auto; width:min(660px,calc(100vw - 24px)); max-height: min(90dvh,980px); padding:0; color:var(--text); overflow:auto; }
 .office-dialog::backdrop { background:#08121f69; backdrop-filter:blur(4px); }
@@ -337,7 +337,7 @@ html[data-keyboard] .office-sign > button:focus-visible:not([aria-expanded=true]
 .office-dialog .office-add > .office-btn, .office-member .office-btn { flex:none; }
 .office-dialog .office-tabs { border-bottom:1px solid var(--border); padding-block:4px 12px; }
 .office-tabs button { padding:6px 10px; }
-.office-dialog button[aria-pressed=true]:not([class*="option"]) { background:color-mix(in srgb,var(--green) 9%,var(--surface)); border-color:color-mix(in srgb,var(--green) 42%,var(--surface)); color:var(--green); }
+.office-dialog :is(.office-btn, .office-tabs button)[aria-pressed=true] { background:color-mix(in srgb,var(--action) 9%,var(--surface)); border-color:color-mix(in srgb,var(--action) 42%,var(--surface)); color:var(--action); }
 .office-new-member, .office-member, .office-choices { border:1px solid var(--border); padding:12px; border-radius:11px; background:var(--paper); gap:9px; }
 .office-stage { flex:none; }
 .office-dialog label.office-stage { flex-direction:row; align-items:center; font-size:12px; color:var(--subtle); }

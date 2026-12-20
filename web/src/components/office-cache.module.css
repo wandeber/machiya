@@ -10,7 +10,7 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.turn, .group { background: linear-gradient(114deg, color-mix(in srgb, var(--green) 4%, var(--surface)), var(--surface) 66%); }
+.turn, .group { background: linear-gradient(114deg, color-mix(in srgb, var(--action) 4%, var(--surface)), var(--surface) 66%); }
 .head, .tools, .pause, .performance a, .extra, .extra div { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .head { justify-content: space-between; gap: 10px 24px; }
 .turn h4, .performance h3, .group h4 { font-weight: 635; font-size: 16px; letter-spacing: -.3px; }
@@ -23,17 +23,18 @@
 .counters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 17px 0 9px; }
 .counters dt { font-size: 12px; color: var(--subtle); display: flex; align-items: center; gap: 6px; }
 .counters dd { font-size: clamp(17px, 3.2cqi, 25px); font-weight: 630; letter-spacing: -.55px; }
-.counters div[data-hit=true], .performance a, .empty button { color: var(--green); }
-.read, .fresh { width: 8px; height: 8px; border-radius: 2px; background: var(--green); }
-.fresh, .mix { background: light-dark(#c3cdd8, #616d7c); }
+.counters div[data-hit=true] { color: var(--green); }
+.performance a, .empty button { color: var(--action); }
+.read, .fresh { width: 8px; height: 8px; border-radius: 2px; background: var(--action); }
+.fresh, .mix { background: light-dark(#cdc8df, #625e7c); }
 .mix { border-radius: 12px; overflow: hidden; height: 8px; }
-.mix i, .rate i { background: var(--green); display: block; height: 100%; }
+.mix i, .rate i { background: var(--action); display: block; height: 100%; }
 .extra { gap: 5px 24px; margin-block: 13px 17px; font-size: 12px; }
 .extra dt { color: var(--subtle); }
 .extra dd { font-weight: 570; }
 .caption {
   display: block; font-size: 11px; font-weight: 550; text-align: left; white-space: nowrap;
-  text-overflow: ellipsis; overflow: hidden; max-width: 100%; color: var(--chat-accent, var(--green)); margin-top: 2px;
+  text-overflow: ellipsis; overflow: hidden; max-width: 100%; color: var(--chat-accent, var(--action)); margin-top: 2px;
 }
 .caption:hover, .performance a:hover, .empty button { text-decoration: underline; }
 .finding { margin: 12px 0; padding: 11px 14px; background: var(--paper); border-radius: 8px; font-size: 13px; }
@@ -49,11 +50,11 @@
 .rate > span[aria-hidden] { width: min(16cqi, 180px); height: 7px; border-radius: 6px; overflow: hidden; background: var(--border); }
 .rate > span:last-child { min-width: 48px; }
 .empty { padding-block: 32px; text-align: center; font-size: 14px; background: var(--paper); }
-.empty svg { margin: 0 auto 10px; color: var(--green); }
+.empty svg { margin: 0 auto 10px; color: var(--action); }
 .empty p { max-width: 390px; margin: 6px auto; }
 .empty strong, .empty button { display: block; margin-inline: auto; }
 .privacy { min-width: 0; }
-.inlineIcon { display: inline-block; vertical-align: text-bottom; color: var(--green); }
+.inlineIcon { display: inline-block; vertical-align: text-bottom; color: var(--action); }
 @container report (max-width: 525px) {
   .group table { font-size: 11px; }
   .rate > span[aria-hidden] { display: none; }

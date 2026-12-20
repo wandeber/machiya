@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { defaultPreferences, parseOfficePreferences, setOfficePreference, wheelAction } from "@/lib/office-preferences";
 import { CachePerformance, LastTurn, UsagePrivacy } from "./office-cache";
 import { RecoverySettings } from "./office-quota-recovery";
+import { SectionTabs } from "./section-tabs";
 import { isOfficeSection } from "./settings-navigation";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -73,4 +74,18 @@ it("keeps native display independent from the collection setting and links to th
   expect(html).toContain("Cache history is off");
   expect(html).toMatch(/aria-label="Show last user turn from native records"[^>]+checked/);
   expect(html).not.toMatch(/aria-label="Collect history for duration estimates"[^>]+checked/);
+});
+
+it("makes the selected report the single keyboard entry to the tab list", () => {
+  const html = renderToStaticMarkup(<SectionTabs id="reports" label="Reports"
+    options={[{ value: "limits", label: "Limits" }, { value: "cache", label: "Cache" }]}
+    value="cache" onChange={() => {}} />);
+  const tabs = html.match(/<button[^>]+>/g) ?? [];
+  expect(tabs).toHaveLength(2);
+  expect(tabs[0]).toContain('aria-selected="false"');
+  expect(tabs[0]).toMatch(/tabindex="-1"/i);
+  expect(tabs[1]).toContain('id="reports-cache"');
+  expect(tabs[1]).toContain('aria-selected="true"');
+  expect(tabs[1]).toMatch(/tabindex="0"/i);
+  expect(tabs.every(tab => tab.includes('role="tab"') && tab.includes('aria-controls="reports-panel"'))).toBe(true);
 });

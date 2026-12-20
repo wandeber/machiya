@@ -1,11 +1,11 @@
 .composer {
-  --composer-text: var(--foreground, light-dark(#202022, #efeff0));
-  --composer-muted: light-dark(#616168, #b0b0b7);
-  --composer-surface: light-dark(#fff, #2b2b2e);
-  --composer-raised: light-dark(#f2f2f4, #36363a);
-  --composer-line: light-dark(#dedee2, #444448);
-  --composer-alert: light-dark(#a42f39, #ff9a9e);
-  --composer-focus: light-dark(#305cce, #9fb6ff);
+  --composer-text: var(--foreground);
+  --composer-muted: var(--muted);
+  --composer-surface: var(--panel);
+  --composer-raised: var(--raised);
+  --composer-line: var(--line);
+  --composer-alert: var(--red);
+  --composer-focus: var(--action);
   display: grid;
   position: relative;
   width: 100%;
@@ -21,7 +21,7 @@
 }
 
 .composer:focus-within {
-  border-color: light-dark(#b1b8c2, #777b83);
+  border-color: var(--action);
   box-shadow: 0 2px 9px #0000000d;
 }
 .composer .editor:focus-visible { outline: none; }

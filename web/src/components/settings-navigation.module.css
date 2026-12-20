@@ -8,7 +8,7 @@
 }
 .sidebar, .panel {
   color: #cecddd;
-  background: linear-gradient(160deg, #242535, #1a1b29 68%);
+  background: var(--rail);
   font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 .sidebar {
@@ -38,7 +38,7 @@
   color: #fff;
   background: #333449;
 }
-.sidebar button:focus-visible { outline: 2px solid #96e5c7; outline-offset: -2px; }
+.sidebar button:focus-visible { outline: 2px solid #d2baff; outline-offset: -2px; }
 .full { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .title {
   margin: 10px 0 25px;
@@ -49,7 +49,7 @@
   letter-spacing: -.5px;
   font-weight: 630;
 }
-.title svg { color: #a0efcf; }
+.title svg { color: var(--rail-accent); }
 .sections { display: grid; gap: 24px; padding-bottom: 12px; }
 .group { display: grid; gap: 3px; }
 .caption {
@@ -60,10 +60,10 @@
   letter-spacing: .09em;
   text-transform: uppercase;
 }
-.link[aria-current="page"] { color: #e6fff6; background: #354c50; font-weight: 620; }
-.link[aria-current="page"] svg { color: #a0efcf; }
+.link[aria-current="page"] { color: var(--rail-text); background: var(--rail-active); font-weight: 620; }
+.link[aria-current="page"] svg { color: var(--rail-accent); }
 .link kbd { margin-left: auto; color: #a8a8c1; font: 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
-.link[aria-current="page"] kbd { color: #b7d2ca; }
+.link[aria-current="page"] kbd { color: #f5d6b3; }
 .status { margin-top: auto; padding-top: 6px; border-top: 1px solid #ffffff1a; }
 .status > div { padding-inline: 0; }
 .compact { display: none; }
@@ -83,7 +83,7 @@
   .full, .back span { display: none; }
   .compact { display: block; position: relative; }
   .compact > button { font-weight: 600; color: #f0effa; gap: 7px; }
-  .compact > button svg:first-child { color: #a0efcf; }
+  .compact > button svg:first-child { color: var(--rail-accent); }
   .panel {
     --menu-origin: top left;
     position: absolute;

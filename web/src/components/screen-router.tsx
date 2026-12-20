@@ -7,6 +7,8 @@ import { ConsoleShell } from "./console-shell";
 import { FlowsShell } from "./flows-shell";
 import { SubagentsShell } from "./subagents-shell";
 import { AgentsShell } from "./agents-shell";
+import { conversationKey } from "@/lib/activity";
+import { commonCompanyId } from "@/lib/office";
 import { OfficeShell } from "./office-shell";
 import { OfficeUsage, type UsageView } from "./office-usage";
 import { ActivityShell } from "./activity-shell";
@@ -120,7 +122,7 @@ export function ScreenRouter() {
       setSceneRequest({ outside: next === "building" });
       openOffice();
     } else if (next === "conversations") {
-      if (window.location.hash.split("?")[0] !== "#/conversations") openDesktopChat({});
+      if (window.location.hash.split("?")[0] !== "#/conversations") openDesktopChat(lastConversation.current);
     } else if (next === "settings") navigate(lastSettingsSection.current);
     else navigate(next);
   }, [navigate, openOffice, openDesktopChat]);
@@ -228,7 +230,10 @@ export function ScreenRouter() {
             ] : undefined}
             onOpenConversation={() => navigate("subagents")} browser={desktop === "chat" ? undefined : browserOffice}
             desktop={desktop ? { mode: desktop, chat: screen === "conversations" ? desktopChat ?? {} : undefined, sceneRequest,
-              finishSceneRequest, openChat: openDesktopChat, recordChat: recordDesktopChat, openOffice, openTeams, teams } : undefined} /> : screen === "activity" ? <ActivityShell onOpenConversation={() => navigate("subagents")} /> : screen === "flows" ? <FlowsShell onNavigate={navigateSettings} /> : screen === "agents" ? <AgentsShell onNavigate={navigateSettings} /> : fullConsole ? <ConsoleShell onOpenConversation={() => navigate("subagents")} /> : <SubagentsShell />}
+              finishSceneRequest, openChat: openDesktopChat, recordChat: recordDesktopChat, openOffice, openTeams, teams } : undefined} /> : screen === "activity" ? <ActivityShell onOpenConversation={() => navigate("subagents")}
+              onOpenChat={desktop === "main" ? item => openDesktopChat({
+                companyId: item.location?.companyId ?? commonCompanyId, conversationKey: conversationKey(item)
+              }) : undefined}/> : screen === "flows" ? <FlowsShell onNavigate={navigateSettings} /> : screen === "agents" ? <AgentsShell onNavigate={navigateSettings} /> : fullConsole ? <ConsoleShell onOpenConversation={() => navigate("subagents")} /> : <SubagentsShell />}
         </div>
       </div>
     </ConsoleSelectionProvider>

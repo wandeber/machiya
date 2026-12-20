@@ -11,6 +11,7 @@ import {
   type ActivityPage, type ActivitySnapshot, type ActivitySource, type ActivityState
 } from "@/lib/activity";
 import { controlApiBase, fetchAgentMessages, fetchAgentQuestions, useNativeQuestions } from "@/lib/api";
+import { useReadingPosition } from "./reading-position";
 import { NewChat, ReplyBox } from "./conversation";
 import { buildTranscript } from "@/lib/chat-transcript";
 import type { PermissionRequest } from "@/lib/types";
@@ -40,7 +41,10 @@ export function useActivitySnapshot(all: boolean, enabled = true) {
   });
 }
 
-export function ActivityShell({ onOpenConversation }: { onOpenConversation: () => void }) {
+export function ActivityShell({ onOpenConversation, onOpenChat }: {
+  onOpenConversation: () => void;
+  onOpenChat?: (item: ActivityItem) => void;
+}) {
   const { setConnection, registerRefresh, selectRun, setSelectedAgentId } = useConsoleSelection();
   const appearances = useAgentAppearances().data;
   const [all, setAll] = useState(false);
@@ -59,6 +63,11 @@ export function ActivityShell({ onOpenConversation }: { onOpenConversation: () =
   const roots = useMemo(() => activityTree(items, source, search, focus ? undefined : state), [items, source, search, state, focus]);
   const active = roots.filter(root => root.active);
   const history = roots.filter(root => !root.active);
+  function showThread(key: string) {
+    const item = items.find(value => value.id === key || conversationKey(value) === key);
+    if (item && onOpenChat) onOpenChat(item);
+    else setSelected(key);
+  }
   const focused = selected && items.find(item => item.id === selected || conversationKey(item) === selected);
   const now = data?.observedAt ?? Date.now();
   const filters = !!(search || source || state);
@@ -137,7 +146,7 @@ export function ActivityShell({ onOpenConversation }: { onOpenConversation: () =
               {filters ? "No matching work in progress." : "All quiet. New work will appear here."}
             </div>}
             <div className="activity-teams">
-              {active.map(root => <Team appearances={appearances} key={root.item.id} branch={root} now={now} onOpen={setSelected} focus={focus} />)}
+              {active.map(root => <Team appearances={appearances} key={root.item.id} branch={root} now={now} onOpen={showThread} focus={focus} />)}
             </div>
           </section>
           {!focus && <section aria-label="Recent activity" className="activity-history">
@@ -146,7 +155,7 @@ export function ActivityShell({ onOpenConversation }: { onOpenConversation: () =
             </div>
             <div className="history-list">
               {history.length === 0 && <p className="activity-empty">No other sessions.</p>}
-              {history.slice(0, limit).map(root => <Team appearances={appearances} key={root.item.id} branch={root} now={now} onOpen={setSelected} compact />)}
+              {history.slice(0, limit).map(root => <Team appearances={appearances} key={root.item.id} branch={root} now={now} onOpen={showThread} compact />)}
               {history.length > limit && <button type="button" className="activity-more" onClick={() => setLimit(limit + 30)}>Show more</button>}
             </div>
           </section>}
@@ -247,7 +256,7 @@ export function ActivityDetail({ item, onClose, onRun, permissions }: {
           <p>{[item.model, activitySourceLabel(item), stateNames[item.state], item.project].filter(Boolean).join(" · ")}</p>
         </div>
         {onRun && item.runId && item.agentId && <button type="button" onClick={onRun} style={{ marginLeft: "auto" }}
-          aria-label="Open run conversation" title="Open run conversation"><MessageSquareText size={16}/></button>}
+          aria-label="View run in Subagents" title="View run in Subagents"><MessageSquareText size={16}/></button>}
         <button type="button" onClick={onClose} aria-label="Close conversation"><X size={18} /></button>
       </header>
       <ActivityConversation item={item} permissions={permissions} />
@@ -273,14 +282,15 @@ export function ActivityConversation({ item, permissions }: { item: ActivityItem
   const previous = questions.data?.filter(question => question.state !== "pending") ?? [];
   const scroll = useRef<HTMLDivElement>(null);
   const olderAnchor = useRef<{ pages: number; distance: number } | null>(null);
-  const followsLatest = useRef(true);
-  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const reading = useReadingPosition(conversationKey(item));
+  const followsLatest = useRef(!reading.restoring);
+  const [awayFromLatest, setAwayFromLatest] = useState(reading.restoring);
   const live = isCurrent(item.state);
   const wasLive = useRef(live);
   const needsFinalRead = useRef(false);
   const updated = useRef(item.updatedAt);
   const { data, isError, isPending, refetch, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage } = useInfiniteQuery({
-    queryKey: ["activity-messages", item.id, !!item.hasTranscript], gcTime: 0, retry: false, networkMode: "always",
+    queryKey: ["activity-messages", item.id, !!item.hasTranscript], gcTime: 60_000, retry: false, networkMode: "always",
     initialPageParam: undefined as number | undefined,
     queryFn: async ({ signal, pageParam }): Promise<ActivityPage> => {
       if (!item.hasTranscript && item.agentId && (item.source === "codex-cli" || item.source === "pi")) {
@@ -300,6 +310,7 @@ export function ActivityConversation({ item, permissions }: { item: ActivityItem
   useLayoutEffect(() => {
     const pane = scroll.current;
     if (!pane || !data) return;
+    if (reading.restore(pane)) return;
     if (olderAnchor.current && data.pages.length > olderAnchor.current.pages) {
       pane.scrollTop = pane.scrollHeight - olderAnchor.current.distance;
       olderAnchor.current = null;
@@ -344,6 +355,7 @@ export function ActivityConversation({ item, permissions }: { item: ActivityItem
         const distance = pane.scrollHeight - pane.scrollTop;
         if (olderAnchor.current) olderAnchor.current.distance = distance;
         followsLatest.current = distance - pane.clientHeight <= 48;
+        reading.save(pane, followsLatest.current);
         setAwayFromLatest(!followsLatest.current);
       }}>
         {hasNextPage && <button className="activity-history-button" type="button" disabled={isFetching} onClick={() => void loadEarlier()}>

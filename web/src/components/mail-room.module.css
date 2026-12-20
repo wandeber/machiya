@@ -2,12 +2,15 @@
 .building { width: min(100%, 950px); margin: 0 auto; padding-inline: 7px; }
 
 .room {
+  color-scheme: dark;
+  border-radius: var(--panel-radius);
+  overflow: hidden;
   container: mail-room / inline-size;
   min-width: 0;
   width: 100%;
-  border: 2px solid #b78a70;
-  color: #fff0dd;
-  background: #302638;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--panel);
 }
 
 .header,
@@ -20,8 +23,8 @@
 }
 
 .header {
-  background: #513748;
-  box-shadow: inset 0 2px #8e6066;
+  background: var(--selected-surface);
+  box-shadow: inset 0 2px var(--line);
 }
 
 .header h1 {
@@ -34,22 +37,22 @@
 }
 
 .header h1 svg,
-.empty svg { flex: none; color: #ffd5a1; }
+.empty svg { flex: none; color: var(--highlight); }
 
 .settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   gap: 15px;
   padding: 15px;
-  background: #3d2e40;
+  background: var(--raised);
 }
 
 .settings h2,
 .reader h2 { font-weight: 700; }
 .settings input { min-width: 0; width: 100%; }
-.settings p { color: #e8cfd8; margin-top: 6px; overflow-wrap: anywhere; }
+.settings p { color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
 .settings [role="alert"],
-.content [role="alert"] { color: #ffb6ac; }
+.content [role="alert"] { color: var(--red); }
 
 .account,
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
@@ -58,25 +61,25 @@
 
 .toolbar {
   justify-content: space-between;
-  border-block: 1px solid #705064;
-  color: #e8cfd8;
+  border-block: 1px solid var(--line);
+  color: var(--muted);
   font-size: 12px;
 }
 
 .toolbar select {
   max-width: min(100%, 320px);
-  border: 1px solid #9a6d7f;
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 6px 9px;
-  background: #392b3e;
-  color: #fff0dd;
+  background: var(--raised);
+  color: var(--text);
 }
 
 .content { min-height: 155px; }
 .content > p { padding: 11px 15px; }
 .empty { display: grid; gap: 10px; justify-items: center; padding: 26px 15px; }
 .messages { display: grid; list-style: none; padding: 0; }
-.messages li + li { border-top: 1px solid #5b4456; }
+.messages li + li { border-top: 1px solid var(--line); }
 
 .messages button {
   display: grid;
@@ -87,18 +90,18 @@
 }
 
 .messages button:hover,
-.reader button:hover { background: #483449; }
-.messages button:focus-visible { outline: 2px solid #ffd5a1; outline-offset: -3px; }
+.reader button:hover { background: var(--raised); }
+.messages button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -3px; }
 
 .messageTop,
 .reader header { display: flex; gap: 7px; align-items: center; }
 .messageTop { flex-wrap: wrap; }
 .messageTop strong { overflow-wrap: anywhere; min-width: 0; }
 .messageTop time { margin-inline-start: auto; }
-.messages small, .reader header p, .messageTop time { color: #e8cfd8; font-size: 12px; }
+.messages small, .reader header p, .messageTop time { color: var(--muted); font-size: 12px; }
 .messages small { overflow-wrap: anywhere; }
 
-.unread { width: 7px; height: 7px; border-radius: 2px; background: #ffd5a1; }
+.unread { width: 7px; height: 7px; border-radius: 2px; background: var(--highlight); }
 .reader { display: grid; gap: 12px; padding: 13px 15px; }
 .reader header { align-items: start; justify-content: space-between; overflow-wrap: anywhere; }
 .reader header > div { min-width: 0; }

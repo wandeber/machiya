@@ -13,6 +13,7 @@ import { useOfficePreferences } from "@/lib/office-preferences";
 import { CachePerformance, harnessNames, LastTurn, turnCaption } from "./office-cache";
 import { RecoverySummary } from "./office-quota-recovery";
 import { OfficeDialog } from "./office-forms";
+import { SectionTabs } from "./section-tabs";
 import { useConsoleSelection } from "./console-selection";
 import sign from "./office-usage-sign.module.css";
 import styles from "./office-usage.module.css";
@@ -145,11 +146,11 @@ function LimitWindow({ window }: { window: QuotaWindow }) {
   const remaining = remainingPercent(window);
   const reset = window.resetsAt ? displayDate(window.resetsAt) : undefined;
   const units = window.unit === "%" ? "" : " " + window.unit;
-  return <div className={styles.window}>
+  return <div className={styles.window} data-low={remaining !== undefined && remaining <= 15 || undefined}>
     <div><strong>{window.label}</strong>{remaining !== undefined &&
       <span className={styles.remaining}>{formatPercent.format(remaining / 100)} left</span>}
       {window.unlimited && <span className={styles.remaining}>Unlimited</span>}</div>
-    {remaining !== undefined && <div className={styles.meterTrack} data-low={remaining <= 15}
+    {remaining !== undefined && <div className={styles.meterTrack}
       role="meter" aria-label={window.label + " remaining"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={remaining}>
       <i style={{ width: remaining + "%" }} />
     </div>}
@@ -222,7 +223,7 @@ function AccountLimits({ selected }: { selected?: string }) {
     };
   }, [limits.data, selected]);
   return <section className={styles.limits} aria-labelledby="office-account-limits">
-    <div className={styles.sectionTitle}><Gauge size={17} /> <h3 id="office-account-limits">Account limits</h3></div>
+    <div className={styles.sectionTitle}><Gauge size={17} /> <h3 id="office-account-limits">Plans and accounts</h3></div>
     <p>Limits reported by Codex Desktop, Codex CLI profiles, and connected providers.</p>
     <RecoverySummary/>
     {limits.isPending && <p role="status">Reading account limits…</p>}
@@ -232,8 +233,8 @@ function AccountLimits({ selected }: { selected?: string }) {
         const identity = meter.accountLabel ?? (!meter.plan ? "Account identity unavailable" : undefined);
         const sources = meter.sources?.length ? meter.sources
           : quotaHarnesses(meter).map(harness => ({ harness, accountLabel: undefined, status: undefined }));
-        return <article key={meter.id} className={styles.account}>
-          <h4>{providerLabel(meter)}{meter.plan && <small>{meter.plan}</small>}</h4>
+        return <article key={meter.id} className={styles.account} data-selected={meter.id === selected || undefined}>
+          <h4>{providerLabel(meter)}{meter.id === selected && <small className={styles.onSign}>On sign</small>}{meter.plan && <small>{meter.plan}</small>}</h4>
           {identity && <div className={styles.accountLabel}>{identity}</div>}
           <ul className={styles.connections} role="list" aria-label="Connected tools">
             {sources.map((source, index) => <li key={source.harness + index}>
@@ -386,11 +387,13 @@ export function OfficeUsage({ selection, sessions, onClose, navigation }: {
   }
   const content = (
     <div className={styles.content}>
-      <div className={styles.reports} role="group" aria-label="Usage report">
-        <button type="button" aria-pressed={report === "tokens"} onClick={() => setReport("tokens")}><ChartNoAxesColumn size={15}/>Token usage</button>
-        <button type="button" aria-pressed={cache} onClick={() => setReport("cache")}><Database size={15}/>Cache performance</button>
-        <button type="button" aria-pressed={report === "limits"} onClick={() => setReport("limits")}><Gauge size={15}/>Account limits</button>
-      </div>
+      <SectionTabs id="usage-report" className={styles.reports} label="Usage report" value={report} onChange={setReport}
+        options={[
+          { value: "tokens", label: <><ChartNoAxesColumn size={15}/>Token usage</> },
+          { value: "cache", label: <><Database size={15}/>Cache performance</> },
+          { value: "limits", label: <><Gauge size={15}/>Account limits</> }
+        ]}/>
+      <div id="usage-report-panel" role="tabpanel" aria-labelledby={"usage-report-" + report}>
       {report === "limits" ? <AccountLimits selected={selection.limitId} /> :
       <section className={styles.usage} aria-label={cache ? "Observed cache usage" : "Observed token usage"}>
         {!cache && selection.client && <p className={styles.explanation}>Usage combines the Codex sessions observed in this scope. The breakdown identifies clients and threads.</p>}
@@ -500,6 +503,7 @@ export function OfficeUsage({ selection, sessions, onClose, navigation }: {
         </>}
         </>}
       </section>}
+      </div>
     </div>
   );
   if (onClose) return <OfficeDialog title="Limits & usage" onClose={onClose} className={styles.dialog}>

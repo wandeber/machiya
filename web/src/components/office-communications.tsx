@@ -2,12 +2,14 @@
 
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import {
-  AppWindow, Archive, ArrowDown, ArrowLeft, ArrowRight, ChartNoAxesColumn, ChevronDown, Crown, ExternalLink, Footprints, Hash, LockKeyhole,
+  AppWindow, Archive, ArrowDown, ArrowLeft, ArrowRight, ChartNoAxesColumn, ChevronDown, Crown, Workflow, MapPin, Footprints, Hash, LockKeyhole,
   Mail, MessageCircleQuestion, MessagesSquare, MoreHorizontal, Plus, Search, SendHorizontal, SquarePen, UserRound, UsersRound, X
 } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { activitySourceLabel, conversationKey, isCurrent, sourceNames, stateNames, type ActivityItem } from "@/lib/activity";
 import { office, type Channel, type Company, type OfficePost, type ThreadSummary } from "@/lib/office";
+import { updateDraft, useDraft } from "./chat-composer";
+import { useReadingPosition } from "./reading-position";
 import { ConversationCache } from "./office-cache";
 import { ActivityConversation } from "./activity-shell";
 import { AgentCharacter, useAgentAppearances } from "./agent-character";
@@ -152,10 +154,12 @@ function Feed({ directory, channel, onReplay, onSent, onPostingFrom }: {
 }) {
   const { company } = directory;
   const { from, to, definitionId, recipientId } = channel;
-  const [text, setText] = useState("");
-  const [following, setFollowing] = useState(true);
+  const key = "channel:" + JSON.stringify([company.id, channelKey(channel)]);
+  const { text, sending } = useDraft(key);
+  const reading = useReadingPosition(key);
+  const [following, setFollowing] = useState(!reading.restoring);
   const conversation = useRef<HTMLDivElement>(null);
-  const position = useRef({ follow: true, first: 0, height: 0 });
+  const position = useRef({ follow: !reading.restoring, first: 0, height: 0 });
   const appearances = useAgentAppearances().data;
   const params = new URLSearchParams({ id: company.id, from, to });
   if (recipientId && definitionId) {
@@ -177,6 +181,7 @@ function Feed({ directory, channel, onReplay, onSent, onPostingFrom }: {
     const node = conversation.current;
     if (!node || !first) return;
     const pos = position.current;
+    if (!pos.first) reading.restore(node);
     if (pos.first && first < pos.first) node.scrollTop += node.scrollHeight - pos.height;
     else if (pos.follow) node.scrollTop = node.scrollHeight;
     pos.first = first;
@@ -192,8 +197,10 @@ function Feed({ directory, channel, onReplay, onSent, onPostingFrom }: {
 
   const send = useMutation({
     mutationFn: (message: string) => office("/post", { id: company.id, from, to, text: message }),
+    onMutate: message => updateDraft(key, { text: message, sending: true }),
+    onError: (_error, message) => updateDraft(key, { text: message, sending: false }),
     onSuccess: () => {
-      setText("");
+      updateDraft(key, { text: "", sending: false });
       followLatest();
       onSent();
       void history.refetch();
@@ -208,6 +215,7 @@ function Feed({ directory, channel, onReplay, onSent, onPostingFrom }: {
       <div className={styles.history} role="region" tabIndex={0} ref={conversation} aria-label="Message history" onScroll={event => {
         const node = event.currentTarget;
         const follow = node.scrollHeight - node.clientHeight - node.scrollTop < 50;
+        reading.save(node, follow);
         position.current.follow = follow;
         setFollowing(follow);
       }}>
@@ -247,11 +255,11 @@ function Feed({ directory, channel, onReplay, onSent, onPostingFrom }: {
       {recipientId ? "Message history is visible to the two members and you as operator." : "This channel is archived. Its history is still available."}
     </div> : <form className={styles.composer} onSubmit={event => {
       event.preventDefault();
-      if (text.trim() && !send.isPending) send.mutate(text);
+      if (text.trim() && !sending) send.mutate(text);
     }}>
       <textarea aria-label={"Message " + label} rows={2} placeholder={"Message " + label + "…"} value={text}
-        readOnly={send.isPending} maxLength={2000} onChange={event => {
-          setText(event.target.value);
+        readOnly={sending} maxLength={2000} onChange={event => {
+          updateDraft(key, { text: event.target.value, sending: false });
           if (send.error) send.reset();
         }} onKeyDown={event => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -264,15 +272,15 @@ function Feed({ directory, channel, onReplay, onSent, onPostingFrom }: {
         {postingOffices.length > 1 ? <label className={styles.postingFrom}>
           <span>Posting from</span>
           <span className={styles.postingSelect}>
-            <select value={from} disabled={send.isPending} onChange={event => onPostingFrom(event.target.value)}>
+            <select value={from} disabled={sending} onChange={event => onPostingFrom(event.target.value)}>
               {postingOffices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
             <ChevronDown size={13} aria-hidden="true" />
           </span>
         </label> : <span className={styles.postingFrom}><UserRound size={14} aria-hidden="true" /> Posting as you</span>}
         <span className={styles.keyHint} aria-hidden="true">Shift + Enter for a new line</span>
-        <button type="submit" className={styles.send} disabled={!text.trim() || send.isPending}>
-          <SendHorizontal size={16} aria-hidden="true" />{send.isPending ? "Sending…" : "Send"}
+        <button type="submit" className={styles.send} disabled={!text.trim() || sending}>
+          <SendHorizontal size={16} aria-hidden="true" />{sending ? "Sending…" : "Send"}
         </button>
       </div>
     </form>}
@@ -317,14 +325,15 @@ function activityName(item: ActivityItem) {
 }
 
 export function OfficeConversations({ workspace, companyChannels, initialChannel, initialItem, items,
-  onClose, onOpen, onUsage, inline, detached, onPopOut, onSelect, onNewChat, workspacePicker }: {
+  onClose, onRun, locate, onUsage, inline, detached, onPopOut, onSelect, onNewChat, workspacePicker }: {
   workspace: string;
   companyChannels?: CompanyChannels;
   initialChannel?: Channel;
   initialItem?: ActivityItem;
   items: ActivityItem[];
   onClose?: () => void;
-  onOpen?: (item: ActivityItem) => void;
+  onRun?: (runId: string, agentId: string) => void;
+  locate?: (item: ActivityItem) => (() => void) | undefined;
   onUsage?: (item: ActivityItem) => void;
   inline?: boolean;
   detached?: boolean;
@@ -346,6 +355,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
   const appearances = useAgentAppearances().data;
   const selectedId = selectedItem && conversationKey(selectedItem);
   const current = items.find(item => conversationKey(item) === selectedId) ?? selectedItem;
+  const showInOffice = current && locate?.(current);
   const company = companyChannels?.company;
   const activeChannel = current ? undefined
     : channel?.to === "*" && company && !departmentExists(company, channel.from)
@@ -474,9 +484,14 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
           title="Thread usage" onClick={() => onUsage(current)}>
           <ChartNoAxesColumn size={17} aria-hidden="true" />
         </button>}
-        {current && onOpen && <button type="button" className={styles.close} aria-label="Open full conversation"
-          title="Open full conversation" onClick={() => { closeDialog(); onOpen(current); }}>
-          <ExternalLink size={17} aria-hidden="true" />
+        {showInOffice && <button type="button" className={styles.close} aria-label="Show in office"
+          title="Show in office" onClick={() => { closeDialog(); showInOffice(); }}>
+          <MapPin size={17} aria-hidden="true" />
+        </button>}
+        {current?.runId && current.agentId && onRun && <button type="button" className={styles.close}
+          aria-label="View run in Subagents" title="View run in Subagents"
+          onClick={() => { closeDialog(); onRun(current.runId!, current.agentId!); }}>
+          <Workflow size={17} aria-hidden="true" />
         </button>}
         {current && onPopOut && <button type="button" className={styles.close} aria-label="Open conversation in a new window"
           title="Open conversation in a new window" onClick={() => onPopOut(current)}>

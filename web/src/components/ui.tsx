@@ -18,12 +18,8 @@ export function IconButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={cx(
-        "grid size-8 shrink-0 place-items-center rounded-md border text-ink-500 transition",
-        active
-          ? "border-teal-300 bg-teal-50 text-teal-700 shadow-hairline"
-          : "border-black/10 bg-white/70 hover:border-black/20 hover:bg-white hover:text-ink-900"
-      )}
+      data-active={active || undefined}
+      className="ui-icon-action grid size-8 shrink-0 place-items-center transition"
       type="button"
     >
       <Icon className="size-4" strokeWidth={1.8} />
@@ -35,12 +31,8 @@ export function StatusPill({ status, compact = false }: { status: AgentStatus; c
   const style = STATUS_STYLE[status];
   return (
     <span
-      className={cx(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium leading-none",
-        style.bg,
-        style.border,
-        style.text
-      )}
+      data-status={status}
+      className="status-pill inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium leading-none"
     >
       {status === "completed" ? <Check className="size-3" /> : <span className={cx("size-1.5 rounded-full", style.dot)} />}
       {compact ? style.label.slice(0, 7) : style.label}

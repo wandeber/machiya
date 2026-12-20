@@ -36,13 +36,13 @@ function getDraft(key: string) {
   return drafts.get(key) ?? emptyDraft;
 }
 
-function updateDraft(key: string, draft: Draft) {
+export function updateDraft(key: string, draft: Draft) {
   if (draft.text || draft.sending) drafts.set(key, draft);
   else drafts.delete(key);
   listeners.get(key)?.forEach(listener => listener());
 }
 
-function useDraft(key: string) {
+export function useDraft(key: string) {
   const subscribe = useCallback((listener: () => void) => {
     const group = listeners.get(key) ?? new Set();
     group.add(listener);

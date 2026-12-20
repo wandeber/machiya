@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: linear-gradient(160deg, #242535, #1a1b29 68%);
+  background: var(--rail);
   border-inline-end: 1px solid #3c3b4d;
   color: #cecddd;
   font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -65,12 +65,12 @@
 }
 
 .rail button:hover, .footer button:hover, .connection > button[aria-expanded="true"] { color: #fff; background: #333449; }
-.rail nav button[aria-current="page"] { color: #e6fff6; background: #354c50; font-weight: 625; }
-.rail nav button[aria-current="page"] svg { color: #a0efcf; }
-.rail button:focus-visible, .footer button:focus-visible { outline: 2px solid #96e5c7; outline-offset: -2px; }
+.rail nav button[aria-current="page"] { color: var(--rail-text); background: var(--rail-active); font-weight: 625; }
+.rail nav button[aria-current="page"] svg { color: var(--rail-accent); }
+.rail button:focus-visible, .footer button:focus-visible { outline: 2px solid #d2baff; outline-offset: -2px; }
 .rail kbd { visibility: hidden; color: #a09eb6; font: 10px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 .rail nav button:is(:hover, :focus-visible) kbd { visibility: visible; }
-.rail nav button[aria-current="page"] kbd { color: #b7d2ca; }
+.rail nav button[aria-current="page"] kbd { color: #f5d6b3; }
 .rail[data-collapsed="true"] nav kbd {
   position: fixed;
   z-index: 20;
