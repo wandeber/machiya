@@ -3,25 +3,26 @@ import type { QuotaMeter, QuotaWindow } from "../../../mcp/agent-control/src/usa
 import type { OfficePreferences } from "./office-preferences";
 
 type SignSettings = Pick<OfficePreferences, "signMinimum" | "signInterval" | "signPriority" | "signRotate">;
-export type BillboardState = { id: string; since: number; lastActivity?: number; pending?: string };
+export type BillboardState = { id: string; since?: number; lastActivity?: number; pending?: string };
 
 // Only a change of account starts a new minimum exposure. A newer event
 // supersedes a queued switch, even when it points back to the visible plan.
 export function prioritizePlan(current: BillboardState, id: string, now: number, minimum: number): BillboardState {
-  if (current.id !== id && now >= current.since + minimum * 1000) return { id, since: now };
+  if (current.id !== id && current.since !== undefined && now >= current.since + minimum * 1000) return { id };
   return { ...current, lastActivity: now, pending: id === current.id ? undefined : id };
 }
 
 export function nextBillboardChange(current: BillboardState, ids: string[], settings: SignSettings) {
   const index = ids.indexOf(current.id);
-  if (index < 0 || ids.length < 2) return;
+  // Selection can precede the sign itself while the office scene is loading.
+  if (current.since === undefined || index < 0 || ids.length < 2) return;
   const earliest = current.since + settings.signMinimum * 1000;
   if (settings.signPriority && current.pending && ids.includes(current.pending)) {
     return { id: current.pending, at: earliest };
   }
   if (settings.signRotate) return {
     id: ids[(index + 1) % ids.length],
-    at: Math.max(earliest, (current.lastActivity ?? current.since) + settings.signInterval * 1000)
+    at: Math.max(earliest, Math.max(current.lastActivity ?? 0, current.since) + settings.signInterval * 1000)
   };
 }
 

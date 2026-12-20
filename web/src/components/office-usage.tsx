@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownRight, ChartNoAxesColumn, Database, ChevronDown, ChevronLeft, ChevronRight, Clock3, Gauge, Layers3, Repeat2, X } from "lucide-react";
 import { agentDefinitionHttp } from "@/lib/api";
@@ -70,7 +70,7 @@ export function useOfficeQuota(scope: OfficeUsageSelection, items: readonly Acti
   const settings = useOfficePreferences();
   const { signPriority, signMinimum } = settings;
   const [picked, setPicked] = useState<BillboardState>();
-  const account = accounts.find(meter => meter.id === picked?.id) ?? accounts[0];
+  const account = accounts.find(meter => meter.id === picked?.id);
   const nextAccount = account && accounts.length > 1 ? accounts[(accounts.indexOf(account) + 1) % accounts.length] : undefined;
 
   useEffect(() => {
@@ -95,10 +95,10 @@ export function useOfficeQuota(scope: OfficeUsageSelection, items: readonly Acti
     observed.current = { scope: scopeKey, running, deliveries: received };
     const focus = arrivals.sort((a, b) => b.time - a.time)
       .map(arrival => quotaForSession(accounts, arrival.item)).find(Boolean);
-    const now = Date.now();
+    const now = performance.now();
     setPicked(previousAccount => {
       if (!previousAccount || !accounts.some(meter => meter.id === previousAccount.id)) {
-        return { id: (signPriority && focus ? focus : accounts[0]).id, since: now };
+        return { id: (signPriority && focus ? focus : accounts[0]).id };
       }
       if (signPriority && focus) return prioritizePlan(previousAccount, focus.id, now, signMinimum);
       if (previousAccount.pending && (!previous || !signPriority || !accounts.some(a => a.id === previousAccount.pending))) {
@@ -108,22 +108,25 @@ export function useOfficeQuota(scope: OfficeUsageSelection, items: readonly Acti
     });
   }, [scopeKey, items, deliveries, accounts, signPriority, signMinimum]);
 
+  const onDisplay = useCallback((id: string) => {
+    const since = performance.now();
+    setPicked(current => current?.id === id && current.since === undefined ? { ...current, since } : current);
+  }, []);
   const change = picked && nextBillboardChange(picked, accounts.map(meter => meter.id), settings);
   const target = change?.id, deadline = change?.at;
   useEffect(() => {
     if (!target || deadline === undefined) return;
     const timer = setTimeout(() => {
-      const now = Date.now();
-      setPicked(current => current === picked ? { id: target, since: now } : current);
-    }, Math.max(0, deadline - Date.now()));
+      setPicked(current => current === picked ? { id: target } : current);
+    }, Math.max(0, Math.ceil(deadline - performance.now())));
     return () => clearTimeout(timer);
   }, [target, deadline, picked]);
 
   function cycle() {
-    if (nextAccount) setPicked({ id: nextAccount.id, since: Date.now() });
+    if (nextAccount) setPicked({ id: nextAccount.id });
     return nextAccount;
   }
-  return { account, pending: limits.isPending, canCycle: !!nextAccount, cycle };
+  return { account, pending: limits.isPending || (accounts.length > 0 && !account), canCycle: !!nextAccount, cycle, onDisplay };
 }
 
 function displayedTokens(total: UsageTotals, key: keyof UsageTokens) {
@@ -289,13 +292,22 @@ function BillboardLimit({ limit }: { limit: ReturnType<typeof billboardLimits>[n
   </span>;
 }
 
-export function OfficeUsageBillboard({ selection, label, account, pending: limitsPending, canCycle, cycle, onDetails }: {
+export function OfficeUsageBillboard({ selection, label, account, pending: limitsPending, canCycle, cycle, onDisplay, onDetails }: {
   selection: OfficeUsageSelection; label: string; account?: QuotaMeter; pending: boolean;
-  canCycle: boolean; cycle: () => QuotaMeter | undefined; onDetails: () => void;
+  canCycle: boolean; cycle: () => QuotaMeter | undefined; onDisplay: (id: string) => void; onDetails: () => void;
 }) {
   const usage = useUsage(selection);
   const { reduce } = useOfficePreferences();
   const [announcement, setAnnouncement] = useState("");
+  const displayedId = account?.id;
+  useLayoutEffect(() => {
+    if (!displayedId) return;
+    // Allow a paint after mounting before starting the visible interval.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => onDisplay(displayedId));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [displayedId, onDisplay]);
   const native = !account || isNativeCodexQuota(account);
   const provider = account?.provider ?? "openai";
   const harnesses = account ? quotaHarnesses(account) : [];

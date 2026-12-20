@@ -94,8 +94,17 @@ it("waits only the remaining exposure, replacing stale requests with the latest 
   expect(nextBillboardChange(next, ids, defaultPreferences)).toEqual({ id: "b", at: 10000 });
   expect(nextBillboardChange(prioritizePlan(next, "c", 9000, 10), ids, defaultPreferences)).toEqual({ id: "c", at: 10000 });
   expect(prioritizePlan(next, "a", 9000, 10).pending).toBeUndefined();
-  expect(prioritizePlan(next, "c", 10500, 10)).toEqual({ id: "c", since: 10500 });
+  expect(prioritizePlan(next, "c", 10500, 10)).toEqual({ id: "c" });
   expect(nextBillboardChange(next, ["a", "c"], { ...defaultPreferences, signRotate: false })).toBeUndefined();
+});
+
+it("starts both clocks at the first displayed frame even if loading took longer than the minimum", () => {
+  const ids = ["a", "b"];
+  const queued = prioritizePlan({ id: "a" }, "b", 15000, 10);
+  expect(nextBillboardChange(queued, ids, defaultPreferences)).toBeUndefined();
+  const shown = { ...queued, since: 16000 };
+  expect(nextBillboardChange(shown, ids, defaultPreferences)).toEqual({ id: "b", at: 26000 });
+  expect(nextBillboardChange({ ...shown, pending: undefined }, ids, defaultPreferences)).toEqual({ id: "b", at: 46000 });
 });
 
 it("respects independent sign controls and the ten second floor", () => {
