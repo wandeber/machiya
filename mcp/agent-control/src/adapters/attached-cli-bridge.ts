@@ -13,6 +13,7 @@ import { defaultControlHome } from "../core/paths.js";
 import { ControllerError } from "../core/errors.js";
 import { readCodexSession, isCliSession } from "./codex-session.js";
 import { hasRolloutWriter, discoverCliWriter, type CliWriter } from "./cli-writer.js";
+import { spawnDetachedSupervisor } from "../core/detached-supervisor.js";
 
 export interface CliContinuity { codex_account?: CodexAccountBinding; quota_turn?: string; quota_policy?: { database: string; since: number; revision: number; allowCredits: boolean }; thread_id: string; cwd: string; model: string; profile?: string; fingerprint: string; executable: string; effort?: string; approval_policy?: string; sandbox_policy?: Record<string, unknown> }
 export interface DispatchFence { database: string; agent_id: string; run_id: string; }
@@ -106,15 +107,22 @@ export function cancelQueuedCliMessages(threadId: string, messageId?: string, re
 }
 
 const starts = new Map<string, number>();
+const starting = new Set<string>();
 export function ensureCliBridge(threadId: string) {
   const key = bridgeDir(threadId);
-  if (!cliQueueState(threadId).pending || Date.now() - (starts.get(key) ?? 0) < 5000) return;
+  if (starting.has(key) || !cliQueueState(threadId).pending || Date.now() - (starts.get(key) ?? 0) < 5000) return;
   starts.set(key, Date.now());
+  starting.add(key);
   const bundled = fileURLToPath(new URL("./attached-cli-bridge.js", import.meta.url));
   const entry = existsSync(bundled) ? bundled : fileURLToPath(new URL("../../dist/adapters/attached-cli-bridge.js", import.meta.url));
   const env = { ...process.env }; delete env.AGENT_CONTROL_ADMIN_KEY; delete env.AGENT_CONTROL_TOKEN;
-  const child = spawn(process.execPath, [entry, "--attached-bridge", threadId], { detached: true, stdio: "ignore", env });
-  child.on("error", () => {}); child.unref();
+  const logFile = join(key, "supervisor.log");
+  void spawnDetachedSupervisor(entry, ["--attached-bridge", threadId], { cwd: key, env, logFile })
+    .catch(error => {
+      try { appendFileSync(logFile, `Supervisor startup failed: ${error.message}\n`, { mode: 0o600 }); }
+      catch { /* The owning runtime directory may already have been removed. */ }
+    })
+    .finally(() => starting.delete(key));
 }
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 1000));

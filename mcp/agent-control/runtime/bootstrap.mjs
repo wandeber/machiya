@@ -56,6 +56,8 @@ function command(executable, args, cwd) {
 }
 function dependenciesReady() {
   try {
+    const { dependencies } = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+    if (Object.keys(dependencies).some(name => !existsSync(join(packageDir, 'node_modules', name, 'package.json')))) return false;
     for (const name of ['better-sqlite3', 'commander', '@modelcontextprotocol/sdk/server/index.js', 'node-gyp/bin/node-gyp.js']) require.resolve(name);
     return true;
   } catch { return false; }

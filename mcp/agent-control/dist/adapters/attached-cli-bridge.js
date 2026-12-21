@@ -13,6 +13,7 @@ import { defaultControlHome } from "../core/paths.js";
 import { ControllerError } from "../core/errors.js";
 import { readCodexSession, isCliSession } from "./codex-session.js";
 import { hasRolloutWriter, discoverCliWriter } from "./cli-writer.js";
+import { spawnDetachedSupervisor } from "../core/detached-supervisor.js";
 const bridgeDir = (id) => join(defaultControlHome(), "attached-cli", id);
 function takeLock(path) {
     const database = new Database(path);
@@ -142,19 +143,27 @@ export function cancelQueuedCliMessages(threadId, messageId, reason) {
     return cancelled;
 }
 const starts = new Map();
+const starting = new Set();
 export function ensureCliBridge(threadId) {
     const key = bridgeDir(threadId);
-    if (!cliQueueState(threadId).pending || Date.now() - (starts.get(key) ?? 0) < 5000)
+    if (starting.has(key) || !cliQueueState(threadId).pending || Date.now() - (starts.get(key) ?? 0) < 5000)
         return;
     starts.set(key, Date.now());
+    starting.add(key);
     const bundled = fileURLToPath(new URL("./attached-cli-bridge.js", import.meta.url));
     const entry = existsSync(bundled) ? bundled : fileURLToPath(new URL("../../dist/adapters/attached-cli-bridge.js", import.meta.url));
     const env = { ...process.env };
     delete env.AGENT_CONTROL_ADMIN_KEY;
     delete env.AGENT_CONTROL_TOKEN;
-    const child = spawn(process.execPath, [entry, "--attached-bridge", threadId], { detached: true, stdio: "ignore", env });
-    child.on("error", () => { });
-    child.unref();
+    const logFile = join(key, "supervisor.log");
+    void spawnDetachedSupervisor(entry, ["--attached-bridge", threadId], { cwd: key, env, logFile })
+        .catch(error => {
+        try {
+            appendFileSync(logFile, `Supervisor startup failed: ${error.message}\n`, { mode: 0o600 });
+        }
+        catch { /* The owning runtime directory may already have been removed. */ }
+    })
+        .finally(() => starting.delete(key));
 }
 const pause = () => new Promise(resolve => setTimeout(resolve, 1000));
 const birth = (pid) => { try {

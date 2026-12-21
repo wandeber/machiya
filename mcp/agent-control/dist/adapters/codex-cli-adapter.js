@@ -11,7 +11,7 @@ import { parse as parseToml } from "smol-toml";
 import { createHash } from "node:crypto";
 import { serviceCodexHome } from "../usage/codex-cli-profiles.js";
 import { verifyCodexAccount } from "./codex-account.js";
-import { spawn } from "node:child_process";
+import { spawnDetachedSupervisor } from "../core/detached-supervisor.js";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -243,9 +243,7 @@ export class CodexCliAdapter {
         delete env.AGENT_CONTROL_ADMIN_KEY;
         if (existsSync(join(data.dir, "credential")))
             env.AGENT_CONTROL_TOKEN = readFileSync(join(data.dir, "credential"), "utf8");
-        const child = spawn(process.execPath, [runner, "--supervise", data.dir], { detached: true, stdio: "ignore", env, windowsHide: true });
-        await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
-        child.unref();
+        await spawnDetachedSupervisor(runner, ["--supervise", data.dir], { cwd: data.dir, env, logFile: join(data.dir, "supervisor.log") });
         if (initial) {
             for (let i = 0; i < 100; i++) {
                 if (existsSync(join(data.dir, "ready")))

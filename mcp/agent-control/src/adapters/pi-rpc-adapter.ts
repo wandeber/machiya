@@ -1,4 +1,5 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { spawnDetachedSupervisor } from "../core/detached-supervisor.js";
 import { createHash, randomUUID } from "node:crypto";
 import Database from "../storage/database.js";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -166,8 +167,7 @@ export class PiRpcAdapter implements AgentAdapter {
     const bundled = fileURLToPath(new URL("./pi-rpc-runner.js", import.meta.url));
     const runner = existsSync(bundled) ? bundled : fileURLToPath(new URL("../../dist/adapters/pi-rpc-runner.js", import.meta.url));
     const env = { ...process.env }; delete env.AGENT_CONTROL_TOKEN; delete env.AGENT_CONTROL_ADMIN_KEY; delete env.CODEX_THREAD_ID; delete env.AGENT_CONTROL_REQUESTER_THREAD_ID;
-    const child = spawn(process.execPath, [runner, "--supervise-pi", data.dir], { detached: true, stdio: "ignore", env });
-    await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); }); child.unref();
+    await spawnDetachedSupervisor(runner, ["--supervise-pi", data.dir], { cwd: data.dir, env, logFile: join(data.dir, "supervisor.log") });
     if (initial) {
       for (let i = 0; i < 100; i++) { if (existsSync(join(data.dir, "ready"))) return id; await new Promise(resolve => setTimeout(resolve, 50)); }
       throw unsupported("Pi supervisor did not acknowledge startup; inspect the existing invocation before retrying.");

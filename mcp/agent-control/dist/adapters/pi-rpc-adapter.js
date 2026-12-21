@@ -1,4 +1,5 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { spawnDetachedSupervisor } from "../core/detached-supervisor.js";
 import { createHash, randomUUID } from "node:crypto";
 import Database from "../storage/database.js";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -212,9 +213,7 @@ export class PiRpcAdapter {
         delete env.AGENT_CONTROL_ADMIN_KEY;
         delete env.CODEX_THREAD_ID;
         delete env.AGENT_CONTROL_REQUESTER_THREAD_ID;
-        const child = spawn(process.execPath, [runner, "--supervise-pi", data.dir], { detached: true, stdio: "ignore", env });
-        await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
-        child.unref();
+        await spawnDetachedSupervisor(runner, ["--supervise-pi", data.dir], { cwd: data.dir, env, logFile: join(data.dir, "supervisor.log") });
         if (initial) {
             for (let i = 0; i < 100; i++) {
                 if (existsSync(join(data.dir, "ready")))
