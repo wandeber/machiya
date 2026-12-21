@@ -6,6 +6,7 @@ import { MicrosoftConnect, MicrosoftDisconnect } from "./microsoft-connect";
 import { InboxWidgetSeenButton, InboxWidgetSettingsButton, InboxWidgetSettingsPanel, useInboxWidgetSettings } from "./inbox-widget-controls";
 import { RoomAudioButton } from "./room-message";
 import { RoomFormattedText } from "./room-formatted-text";
+import { StreamerMessageWidget } from "./streamer-messages";
 import type { RoomMessage, TeamsRoomState } from "@/lib/teams-room";
 import styles from "./teams-room.module.css";
 
@@ -29,9 +30,11 @@ export function TeamsMessageContent({ message }: { message: RoomMessage }) {
   </div>;
 }
 
-export function TeamsRoomPreview({ room, onOpen }: { room: TeamsRoomState; onOpen: () => void }) {
+export function TeamsRoomPreview({ room, onOpen, streamerMode }: { room: TeamsRoomState; onOpen: () => void; streamerMode?: boolean }) {
   const { query, unread, widgetPending, markSeen, markAllSeen } = room;
   const settings = useInboxWidgetSettings("Teams");
+  if (streamerMode) return <StreamerMessageWidget settings={settings} count={widgetPending.length} onOpen={onOpen}
+    onSeen={index => markSeen([widgetPending[index]])} onSeenAll={markAllSeen}/>;
   const connections = query.data?.connections ?? [];
   const latest = widgetPending.slice(0, settings.limit);
   const ready = connections.some(connection => connection.status === "ready" || connection.status === "partial");

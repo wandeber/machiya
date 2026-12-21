@@ -13,6 +13,22 @@ import { RecoverySettings } from "./office-quota-recovery";
 import { SaveStatus, SettingToggle } from "./setting-controls";
 import styles from "./office-settings.module.css";
 
+export function StreamerSettings() {
+  const { streamerMode } = useOfficePreferences();
+  const [saved, setSaved] = useState<boolean>();
+  return <section aria-labelledby="sharing-title">
+    <div className={styles.heading}>
+      <h2 id="sharing-title">Screen sharing</h2>
+      <SaveStatus pending={false} saved={saved === true} error={saved === false ? "Available in this window only" : undefined}/>
+    </div>
+    <div className={styles.card}>
+      <SettingToggle label="Streamer mode" checked={streamerMode}
+        detail="Hide message details and sources in Teams, Telegram and Notifications. Calendar shows only event times and durations. The separate Mail widget and room stay visible."
+        onChange={value => setSaved(setOfficePreference("streamerMode", value))}/>
+    </div>
+  </section>;
+}
+
 function CameraSettings() {
   const { paused, idle, pace, wheel, edges, reduce, signPriority, signMinimum, signRotate, signInterval } = useOfficePreferences();
   const [saved, setSaved] = useState<boolean>();
@@ -112,7 +128,8 @@ export function OfficeSettings({ section, onSelect, desktop }: {
       <header data-tauri-drag-region={desktop && window.__AGENT_CONTROL_PLATFORM__ === "macos" ? "" : undefined}>
         <h1>{settingsSection(section).label}</h1>
       </header>
-      {section === "settings" ? <CameraSettings/> : section === "quota-recovery" ? <RecoverySettings/> : <UsagePrivacy/>}
+      {section === "settings" ? <CameraSettings/> : section === "quota-recovery" ? <RecoverySettings/> :
+        <>{desktop && <StreamerSettings/>}<UsagePrivacy/></>}
     </div></div>
   </SettingsLayout>;
 }

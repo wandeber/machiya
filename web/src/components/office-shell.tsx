@@ -31,9 +31,7 @@ import { useOfficeTour } from "./office-tour";
 import { tourSnapshot } from "@/lib/office-tour";
 import { OfficeViewport } from "./office-viewport";
 import { OfficeAttention } from "./office-attention";
-import { TeamsRoomPreview } from "./teams-room";
 import type { OfficeWidget, OfficeWidgetLayout } from "./office-widgets";
-import type { TeamsRoomState } from "@/lib/teams-room";
 import type { BrowserOfficeControl } from "./browser-office-control";
 
 type ConversationModal = { kind:"generalChats" } | { kind:"agentChat"; item: ActivityItem } | ({ kind:"channels" } & Channel);
@@ -62,8 +60,6 @@ type DesktopOffice = {
   openChat: (target: DesktopConversation) => void;
   recordChat: (target: DesktopConversation) => void;
   openOffice: () => void;
-  openTeams: () => void;
-  teams: TeamsRoomState;
 };
 
 function CompanyIcon({ id, size = 20 }: { id?: string; size?: number }) {
@@ -680,8 +676,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
   const conversationDetail = focused && <ActivityDetail key={focused.agentId ?? focused.id} item={focused} onClose={() => open(undefined)}
     onRun={focused.runId && focused.agentId ? () => onRun(focused.runId!,focused.agentId!) : undefined}/>;
   const widgetLayout: OfficeWidgetLayout | undefined = desktop?.mode === "main" && !desktopChat ? {
-    widgets: [...widgets, { id: "teams", label: "Teams", content: <TeamsRoomPreview room={desktop.teams} onOpen={desktop.openTeams}/> }],
-    editing: editingWidgets, editorId: widgetEditorId,
+    widgets, editing: editingWidgets, editorId: widgetEditorId,
   } : undefined;
   const widgetEditButton = widgetLayout && <button type="button" title={editingWidgets ? "Finish editing layout" : "Edit layout"}
     aria-label={editingWidgets ? "Done editing layout" : "Edit layout"} aria-controls={widgetEditorId}

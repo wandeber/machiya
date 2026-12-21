@@ -6,11 +6,14 @@ import { City } from "./office-city";
 import { OfficeFloor } from "./office-exterior";
 import { RoomAudioButton } from "./room-message";
 import { RoomFormattedText } from "./room-formatted-text";
+import { StreamerMessageWidget } from "./streamer-messages";
 import styles from "./telegram-room.module.css";
 
-export function TelegramRoomPreview({ room, onOpen }: { room: TelegramRoomState; onOpen: () => void }) {
+export function TelegramRoomPreview({ room, onOpen, streamerMode }: { room: TelegramRoomState; onOpen: () => void; streamerMode?: boolean }) {
   const { query, widgetPending, markSeen, markAllSeen } = room;
   const settings = useInboxWidgetSettings("Telegram");
+  if (streamerMode) return <StreamerMessageWidget settings={settings} count={widgetPending.length} onOpen={onOpen}
+    onSeen={index => markSeen([widgetPending[index]])} onSeenAll={markAllSeen}/>;
   const snapshot = query.data;
   const ready = snapshot?.status === "connected";
   const unreadStatus = snapshot?.unread?.status;

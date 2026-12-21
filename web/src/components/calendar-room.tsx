@@ -24,18 +24,39 @@ function caption(day: Date, view: CalendarView, days: Date[]) {
     + " – " + dayLabel(days[6], { month: "short", year: "numeric" });
 }
 
-export function CalendarRoomPreview({ room, onOpen }: { room: CalendarState; onOpen: () => void }) {
+function eventTiming(item: CalendarEvent) {
+  // All-day dates have an exclusive end. Use civil days even across DST changes.
+  if (item.allDay) {
+    const days = (Date.parse(item.end) - Date.parse(item.start)) / 86_400_000;
+    return days > 1 ? `All day · ${days} days` : "All day";
+  }
+  const start = dateOf(item.start), end = dateOf(item.end);
+  const minutes = Math.round((end.getTime() - start.getTime()) / 60_000);
+  const hours = Math.floor(minutes / 60), remaining = minutes % 60;
+  const duration = [hours && hours + " h", (remaining || !hours) && remaining + " min"].filter(Boolean).join(" ");
+  return `${timeLabel(start)} – ${timeLabel(end)} · ${duration}`;
+}
+
+function TimingBlock({ item, style }: { item: CalendarEvent; style?: CSSProperties }) {
+  const label = eventTiming(item);
+  return <span className={style ? s.slot : s.pill} title={label} style={style}>{label}</span>;
+}
+
+export function CalendarRoomPreview({ room, onOpen, streamerMode }: { room: CalendarState; onOpen: () => void; streamerMode?: boolean }) {
   const { now, query, ids } = room;
-  const items = eventsOn(query.data?.events ?? [], now).filter(item => item.allDay || dateOf(item.end) > now);
+  const today = eventsOn(query.data?.events ?? [], now);
+  const items = today.filter(item => item.allDay || dateOf(item.end) > now);
   const nearest = [...items.filter(item => !item.allDay), ...items.filter(item => item.allDay)].slice(0, 2);
   const missing = ids.some(id => !query.data?.accounts.some(account => account.calendars.some(item => item.id === id)));
-  return <button type="button" className={s.preview} onClick={() => { room.select(now); onOpen(); }} aria-label="Open calendar">
+  return <button type="button" className={s.preview} onClick={() => { room.select(now); onOpen(); }}
+    aria-label={streamerMode && nearest.length ? "Open calendar · " + nearest.map(eventTiming).join(", ") : "Open calendar"}>
     <span><CalendarDays size={15}/><b>Calendar</b><ArrowDownRight size={14}/></span>
     <strong>{timeLabel(now)} <small>{dayLabel(now, { weekday: "short", day: "numeric", month: "short" })}</small></strong>
-    {nearest.map(item => <span key={keyOf(item)} title={item.title} style={tint(item.calendarId)}>
-      <time>{item.allDay ? "All day" : dateOf(item.start) < now ? "Now" : timeLabel(dateOf(item.start))}</time>
-      <span>{item.title}</span>
-    </span>)}
+    {nearest.map(item => streamerMode ? <span key={keyOf(item)}>{eventTiming(item)}</span> :
+      <span key={keyOf(item)} title={item.title} style={tint(item.calendarId)}>
+        <time>{item.allDay ? "All day" : dateOf(item.start) < now ? "Now" : timeLabel(dateOf(item.start))}</time>
+        <span>{item.title}</span>
+      </span>)}
     {!nearest.length && <small>{query.isError ? "Calendar offline" : !ids.length ? "Choose calendars" : query.isFetching
       ? "Updating…" : missing || query.data?.accounts.some(account => account.warning) || query.data?.warnings.length ? "Check calendars" : "No upcoming events"}</small>}
   </button>;
@@ -101,7 +122,7 @@ function CalendarSources({ room }: { room: CalendarState }) {
   </aside>;
 }
 
-type GridProps = { room: CalendarState; open: (item: CalendarEvent) => void };
+type GridProps = { room: CalendarState; open?: (item: CalendarEvent) => void };
 function Month({ room, open }: GridProps) {
   const { now, current, days, query, select } = room;
   return <div className={s.month} style={{ "--weeks": days.length / 7 } as CSSProperties}>
@@ -111,8 +132,9 @@ function Month({ room, open }: GridProps) {
       return <div key={dateKey(day)} data-muted={day.getMonth() !== current.getMonth()} data-today={dateKey(day) === dateKey(now)}>
         <button type="button" aria-label={"Show " + dayLabel(day, { dateStyle: "long" })} className={s.date}
           onClick={() => select(day, "day")}>{day.getDate()}</button>
-        {events.slice(0, 3).map(item => <button type="button" key={keyOf(item)} className={s.pill} style={tint(item.calendarId)}
-          onClick={() => open(item)} title={item.title}>{!item.allDay && <time>{timeLabel(dateOf(item.start))} </time>}{item.title}</button>)}
+        {events.slice(0, 3).map(item => !open ? <TimingBlock key={keyOf(item)} item={item}/> :
+          <button type="button" key={keyOf(item)} className={s.pill} style={tint(item.calendarId)}
+            onClick={() => open(item)} title={item.title}>{!item.allDay && <time>{timeLabel(dateOf(item.start))} </time>}{item.title}</button>)}
         {events.length > 3 && <button className={s.more} type="button" onClick={() => select(day, "day")}>+{events.length - 3} more</button>}
       </div>;
     })}
@@ -141,18 +163,21 @@ function Schedule({ room, open }: GridProps) {
         <button type="button" aria-label={"Show " + dayLabel(day, { dateStyle: "long" })} onClick={() => select(day, "day")}>
           {dayLabel(day, { weekday: count === 1 ? "long" : "short" })} <span className={s.date}>{day.getDate()}</span>
         </button>
-        {items.filter(item => item.allDay).map(item => <button key={keyOf(item)} type="button" className={s.pill}
-          title={item.title} style={tint(item.calendarId)} onClick={() => open(item)}>{item.title}</button>)}
+        {items.filter(item => item.allDay).map(item => !open ? <TimingBlock key={keyOf(item)} item={item}/> :
+          <button key={keyOf(item)} type="button" className={s.pill}
+            title={item.title} style={tint(item.calendarId)} onClick={() => open(item)}>{item.title}</button>)}
       </div>)}
     </div>
     <div className={s.timeline}>
       <div className={s.hours}>{Array.from({ length: 24 }, (_, i) => <time key={i}>{String(i).padStart(2, "0")}:00</time>)}</div>
       {columns.map(({ day, key, items }) => <div key={key} className={s.lane} data-today={key === today}>
         {timedLayout(items, day).map(({ item, top, bottom, column, columns: total }) => {
+          const position = { left: column * 100 / total + "%", width: "calc(" + 100 / total + "% - 4px)",
+            top: top / 14.4 + "%", height: "calc(" + (bottom - top) / 14.4 + "% - 2px)" };
+          if (!open) return <TimingBlock key={keyOf(item)} item={item} style={position}/>;
           const label = timeLabel(dateOf(item.start)) + " – " + timeLabel(dateOf(item.end));
           return <button key={keyOf(item)} type="button" onClick={() => open(item)} className={s.slot}
-            title={item.title + " · " + label} style={{ ...tint(item.calendarId), left: column * 100 / total + "%",
-              width: "calc(" + 100 / total + "% - 4px)", top: top / 14.4 + "%", height: "calc(" + (bottom - top) / 14.4 + "% - 2px)" }}>
+            title={item.title + " · " + label} style={{ ...tint(item.calendarId), ...position }}>
             <strong>{item.title}</strong><span>{label}</span>{item.location && <span>{item.location}</span>}
           </button>;
         })}
@@ -181,33 +206,13 @@ function Detail({ event, room, close }: { event: CalendarEvent; room: CalendarSt
   </dialog>;
 }
 
-export function CalendarRoom({ room }: { room: CalendarState }) {
-  const { query, ids, view, current, days, now, select, move } = room;
-  const page = useRef<HTMLElement>(null);
-  const [sources, setSources] = useState(true);
-  useLayoutEffect(() => {
-    const width = page.current?.clientWidth;
-    if (width && width < 790 && ids.length) setSources(false);
-  }, []);
+function CalendarContent({ room, sources }: { room: CalendarState; sources: boolean }) {
+  const { query, ids, view, now } = room;
   const [eventId, setEventId] = useState<string>();
   const event = query.data?.events.find(item => keyOf(item) === eventId);
   const open = (item: CalendarEvent) => setEventId(keyOf(item));
   const hasSelection = query.data?.accounts.some(account => account.calendars.some(calendar => ids.includes(calendar.id)));
-  return <main className={s.calendar} ref={page}>
-    <header className={s.bar}>
-      <button type="button" aria-label="My calendars" title="My calendars" aria-expanded={sources} aria-controls="calendar-sources"
-        onClick={() => setSources(!sources)}><PanelLeft size={17}/></button>
-      <button type="button" onClick={() => select(now)}>Today</button>
-      <button type="button" aria-label={"Previous " + view} onClick={() => move(-1)}><ChevronLeft size={18}/></button>
-      <button type="button" aria-label={"Next " + view} onClick={() => move(1)}><ChevronRight size={18}/></button>
-      <h1>{caption(current, view, days)}</h1>
-      <div className={s.tabs} role="group" aria-label="Calendar view">
-        {(["day", "week", "month"] as const).map(item => <button type="button" key={item} aria-pressed={view === item}
-          onClick={() => select(current, item)}>{item[0].toUpperCase() + item.slice(1)}</button>)}
-      </div>
-      <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh calendar" title="Refresh calendar">
-        <RefreshCw size={16} className={query.isFetching ? "animate-spin" : undefined}/></button>
-    </header>
+  return <>
     <div className={s.body}>
       {sources && <CalendarSources room={room}/>}
       <section className={s.page} aria-label="Events">
@@ -220,5 +225,44 @@ export function CalendarRoom({ room }: { room: CalendarState }) {
       </section>
     </div>
     {event && <Detail event={event} room={room} close={() => setEventId(undefined)}/>}
+  </>;
+}
+
+function StreamerCalendar({ room }: { room: CalendarState }) {
+  const { query, ids, view } = room;
+  const status = query.isError ? "Calendar unavailable" : !ids.length ? "No calendars selected"
+    : query.isPending || query.isPlaceholderData ? "Updating…"
+    : query.data.warnings.length || query.data.accounts.some(account => account.warning) ? "Calendar incomplete"
+    : !query.data.events.length ? "No events" : undefined;
+  return <section className={s.page} aria-label="Events">
+    {status && <p role="status">{status}</p>}
+    {view === "month" ? <Month room={room}/> : <Schedule room={room}/>}
+  </section>;
+}
+
+export function CalendarRoom({ room, streamerMode }: { room: CalendarState; streamerMode?: boolean }) {
+  const { query, ids, view, current, days, now, select, move } = room;
+  const page = useRef<HTMLElement>(null);
+  const [sources, setSources] = useState(true);
+  useLayoutEffect(() => {
+    const width = page.current?.clientWidth;
+    if (width && width < 790 && ids.length) setSources(false);
+  }, []);
+  return <main className={s.calendar} ref={page}>
+    <header className={s.bar}>
+      {!streamerMode && <button type="button" aria-label="My calendars" title="My calendars" aria-expanded={sources} aria-controls="calendar-sources"
+        onClick={() => setSources(!sources)}><PanelLeft size={17}/></button>}
+      <button className={s.today} type="button" onClick={() => select(now)}>Today</button>
+      <button type="button" aria-label={"Previous " + view} onClick={() => move(-1)}><ChevronLeft size={18}/></button>
+      <button type="button" aria-label={"Next " + view} onClick={() => move(1)}><ChevronRight size={18}/></button>
+      <h1>{caption(current, view, days)}</h1>
+      <div className={s.tabs} role="group" aria-label="Calendar view">
+        {(["day", "week", "month"] as const).map(item => <button type="button" key={item} aria-pressed={view === item}
+          onClick={() => select(current, item)}>{item[0].toUpperCase() + item.slice(1)}</button>)}
+      </div>
+      <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh calendar" title="Refresh calendar">
+        <RefreshCw size={16} className={query.isFetching ? "animate-spin" : undefined}/></button>
+    </header>
+    {streamerMode ? <StreamerCalendar room={room}/> : <CalendarContent room={room} sources={sources}/>}
   </main>;
 }

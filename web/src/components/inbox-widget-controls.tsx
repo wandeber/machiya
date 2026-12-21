@@ -26,7 +26,7 @@ export function useInboxWidgetSettings(widget: "Teams" | "Telegram" | "Notificat
   return { widget, settingsId, expanded, setExpanded, limit, changeLimit };
 }
 
-type InboxWidgetSettings = ReturnType<typeof useInboxWidgetSettings>;
+export type InboxWidgetSettings = ReturnType<typeof useInboxWidgetSettings>;
 
 export function InboxWidgetSettingsButton({ settings }: { settings: InboxWidgetSettings }) {
   const label = `${settings.widget} widget settings`;

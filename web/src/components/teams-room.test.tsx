@@ -15,7 +15,7 @@ function message(index: number, content: Partial<RoomMessage> = {}): RoomMessage
   };
 }
 
-function renderTeams(messages: RoomMessage[], preview: boolean) {
+function renderTeams(messages: RoomMessage[], preview: boolean, streamerMode = false) {
   const client = new QueryClient();
   client.setQueryData(["desktop", "teams-room"], {
     room: "teams", local: { status: "configured", configPath: "fixture.json" }, providerAvailable: false,
@@ -23,12 +23,22 @@ function renderTeams(messages: RoomMessage[], preview: boolean) {
   });
   function View() {
     const room = useTeamsRoom(true);
-    return preview ? <TeamsRoomPreview room={room} onOpen={() => undefined}/> : <TeamsRoom room={room} onBack={() => undefined}/>;
+    return preview ? <TeamsRoomPreview room={room} streamerMode={streamerMode} onOpen={() => undefined}/> : <TeamsRoom room={room} onBack={() => undefined}/>;
   }
   return renderToStaticMarkup(<QueryClientProvider client={client}><View/></QueryClientProvider>);
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("keeps channel metadata, media and accessible labels out of the streamer preview", () => {
+  const messages = [message(1, { unread: true, conversation: { name: "Sensitive channel", kind: "channel" },
+    attachments: [{ kind: "image", image: { mimeType: "image/png", alt: "Chart", base64: "dGVhbXM=" } },
+      { kind: "audio", audio: { id: "voice", name: "Audio" } }, { kind: "file", name: "agenda.pdf" }] })];
+  const preview = renderTeams(messages, true, true);
+  expect(preview).toContain("New notification");
+  expect(preview).toContain('aria-label="Mark notification 1 as seen in Machiya"');
+  expect(preview).not.toMatch(/teams|fixture|sensitive|<time|<img|chart|dGVhbXM|audio|agenda|aria-haspopup|data-source/i);
+});
 
 test("shows the complete Teams body, local image and attachment status in the widget and room", () => {
   const content = `Lina ${"A long message from the source. ".repeat(220)}\nLast line: <a> literal markup`;

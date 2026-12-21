@@ -111,7 +111,7 @@ function DashboardEdges({ world, viewport, camera }: { world: CanvasRef; viewpor
 export function OfficeViewport({ children, stage, camera, controls, scene }: {
   children: ReactNode; stage: CanvasRef; camera: OfficeCamera; controls: ReactNode; scene?: string;
 }) {
-  const { wheel: wheelMode, edges } = useOfficePreferences();
+  const { wheel: wheelMode, edges, streamerMode } = useOfficePreferences();
   const viewport = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   const pointers = useRef(new Map<number, Point>());
@@ -219,6 +219,6 @@ export function OfficeViewport({ children, stage, camera, controls, scene }: {
         <SlidersHorizontal size={15} aria-hidden="true"/>
       </a>
     </div>
-    {edges && <DashboardEdges world={stage} viewport={viewport} camera={camera}/>}
+    {edges && <DashboardEdges key={String(streamerMode)} world={stage} viewport={viewport} camera={camera}/>}
   </div>;
 }

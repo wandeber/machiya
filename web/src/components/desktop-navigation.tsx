@@ -75,8 +75,9 @@ export function ConnectionMenu({ collapsed }: { collapsed: boolean }) {
   </div>;
 }
 
-export function DesktopNavigation({ screen, onNavigate, unreadCounts }: {
+export function DesktopNavigation({ screen, onNavigate, unreadCounts, streamerMode }: {
   screen: string;
+  streamerMode?: boolean;
   unreadCounts: Partial<Record<DesktopDestination, number>>;
   onNavigate: (destination: DesktopDestination) => void;
 }) {
@@ -92,6 +93,10 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts }: {
     return () => breakpoint.removeEventListener("change", resize);
   }, [breakpoint]);
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  // Both native shortcuts open the same anonymous view while sharing.
+  const activeScreen = streamerMode && screen === "telegram" ? "teams" : screen;
+  const links = streamerMode ? destinations.filter(item => item.id !== "telegram")
+    .map(item => item.id === "teams" ? { ...item, label: "Messages" } : item) : destinations;
   return <>
     <div className={styles.titlebar} data-collapsed={collapsed} data-tauri-drag-region={mac ? "" : undefined}>
       <button type="button" className="desktop-sidebar-toggle" aria-label={toggleLabel} title={toggleLabel} aria-expanded={!collapsed}
@@ -103,24 +108,25 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts }: {
         <PanelLeft size={20} aria-hidden="true" />
       </button>
       {screen !== "office" && <span data-tauri-drag-region={mac ? "" : undefined}>
-        {destinations.find(item => item.id === screen)?.label}
+        {links.find(item => item.id === activeScreen)?.label}
       </span>}
     </div>
     <aside id="desktop-navigation" className={styles.rail} data-collapsed={collapsed} data-tauri-drag-region={mac ? "" : undefined}>
       {!collapsed && <div className={styles.brand} data-tauri-drag-region={mac ? "" : undefined}>Machiya</div>}
       <nav aria-label="Machiya screens">
-        {destinations.map(({ id, label, icon: Icon }) => {
-          const shortcut = desktopShortcut(id, windows);
-          const active = screen === id || (screen === "office" && id === "building");
-          const unread = unreadCounts[id] ?? 0;
+        {links.map(({ id, label, icon: Icon }) => {
+          const messages = streamerMode && id === "teams";
+          const shortcut = messages ? undefined : desktopShortcut(id, windows);
+          const active = activeScreen === id || (activeScreen === "office" && id === "building");
+          const unread = messages ? (unreadCounts.teams ?? 0) + (unreadCounts.telegram ?? 0) : unreadCounts[id] ?? 0;
           return <Fragment key={id}>
             {(id === "activity" || id === "teams") && <hr />}
             <button type="button" onClick={() => onNavigate(id)} aria-current={active ? "page" : undefined}
-              aria-label={unread ? `${label}, ${unread} unread` : label} aria-keyshortcuts={shortcut.keys}>
+              aria-label={unread ? `${label}, ${unread} unread` : label} aria-keyshortcuts={shortcut?.keys}>
               <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
               <span>{label}</span>
               {unread > 0 && <i className={styles.unread} aria-hidden="true"/>}
-              <kbd aria-hidden="true" data-label={label}>{shortcut.label}</kbd>
+              <kbd aria-hidden="true" data-label={label}>{shortcut?.label}</kbd>
             </button>
           </Fragment>;
         })}

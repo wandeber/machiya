@@ -60,3 +60,18 @@
 .mailSubject bdi { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .summary { color: #e2d5e6; white-space: pre-wrap; }
 .empty { padding: 6px 8px; color: #e2d5e6; }
+.heading h2 button { display: flex; align-items: center; gap: 4px; }
+.privateScene { display: grid; place-items: center; padding: 18px; }
+.privateRoom {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 26px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  text-align: center;
+}
+.privateRoom > svg { color: var(--action); }
+.privateRoom h1 { font-size: 19px; font-weight: 650; }
+.privateRoom p { margin-bottom: 8px; color: var(--muted); }

@@ -39,6 +39,17 @@ it("moves automation into Settings while preserving the native destinations", ()
   expect(html).toContain('aria-label="Back to app"');
 });
 
+it("shows one source-free destination and unread indicator for both message rooms while sharing", () => {
+  setWindow("desktop");
+  for (const screen of ["teams", "telegram"]) {
+    const rail = renderToStaticMarkup(<ConsoleSelectionProvider>
+      <DesktopNavigation screen={screen} streamerMode onNavigate={() => {}} unreadCounts={{ teams: 3, telegram: 2 }}/>
+    </ConsoleSelectionProvider>);
+    expect(rail).toContain('aria-current="page" aria-label="Messages, 5 unread"');
+    expect(rail).not.toMatch(/teams|telegram|lucide-send/i);
+  }
+});
+
 it("shows one active section across preferences and automation on the web", () => {
   setWindow("web");
   const sections = ["settings", "quota-recovery", "usage-privacy", "agents", "flows"];

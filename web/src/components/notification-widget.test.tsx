@@ -32,7 +32,7 @@ const mailAccounts: MailConnection[] = [
 ];
 
 function renderWidget(saved: Record<string, unknown> = {}, connectedMail: MailConnection[] = mailAccounts, telegramMessages = [telegram],
-  connectedTeams: RoomConnection[] = teamsAccounts) {
+  connectedTeams: RoomConnection[] = teamsAccounts, streamerMode = false) {
   vi.stubGlobal("window", { localStorage: { getItem: (key: string) => key in saved ? JSON.stringify(saved[key]) : null } });
   vi.stubGlobal("localStorage", window.localStorage);
   const client = new QueryClient();
@@ -44,13 +44,24 @@ function renderWidget(saved: Record<string, unknown> = {}, connectedMail: MailCo
     const telegramRoom = useTelegramRoom(true);
     const teamsRoom = useTeamsRoom(true);
     const mailRoom = useMailRoom(true);
-    return <><NotificationWidget telegram={telegramRoom} teams={teamsRoom} mail={mailRoom} onOpen={noop} onOpenMail={noop}/>
+    return <><NotificationWidget telegram={telegramRoom} teams={teamsRoom} mail={mailRoom} streamerMode={streamerMode} onOpen={noop} onOpenMail={noop}/>
       <MailRoomPreview room={mailRoom} onOpen={noop} onOpenMessage={noop}/></>;
   }
   return renderToStaticMarkup(<QueryClientProvider client={client}><View/></QueryClientProvider>);
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("anonymizes all sources including mail while retaining the combined filters, limits and seen state", () => {
+  const saved = { [notificationSettingsKey]: { accounts: { teams: ["teams-a"] } },
+    "agent-control:notifications-preview-limit": 2, [mailWidgetStorageKey]: { seen: [id(4)] } };
+  const [combined, individualMail] = renderWidget(saved, mailAccounts, [telegram], teamsAccounts, true).split('aria-label="Mail preview"');
+  expect(combined).toContain("3 pending");
+  expect(combined.match(/New notification/g)).toHaveLength(2);
+  expect(combined).not.toMatch(/teams|telegram|mail|fixture|avery|voice|chart|agenda|<img|<time|audio|author|data-source|lucide-send|lucide-messages-square|aria-haspopup|<bdi/i);
+  expect(individualMail).toContain("Mail subject");
+  expect(renderWidget(saved)).toContain("Fixture team");
+});
 
 test("merges the room feed newest first and shows full Teams text and available attachments", () => {
   const view = renderWidget();

@@ -4,11 +4,27 @@ import { afterEach, expect, it, vi } from "vitest";
 import { defaultPreferences, parseOfficePreferences, setOfficePreference, wheelAction } from "@/lib/office-preferences";
 import { CachePerformance, LastTurn, UsagePrivacy } from "./office-cache";
 import { RecoverySettings } from "./office-quota-recovery";
+import { StreamerSettings } from "./office-settings";
 import { StatusPill } from "./ui";
 import { SectionTabs } from "./section-tabs";
 import { isOfficeSection } from "./settings-navigation";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps streamer mode opt-in and stores it independently of existing preferences", () => {
+  const key = "agent-control.office.privacy.streamer";
+  const values = new Map([[key, "invalid"], ["agent-control.office.tour.paused", "true"],
+    ["agent-control:calendar:v1", '{"ids":["private"],"view":"month"}'], ["agent-control:teams-preview-limit", "4"]]);
+  const getItem = (name: string) => values.get(name) ?? null;
+  const saved = new Map(values);
+  vi.stubGlobal("window", { localStorage: { getItem, setItem: (name: string, value: string) => values.set(name, value) } });
+  expect(parseOfficePreferences(getItem).streamerMode).toBe(false);
+  expect(renderToStaticMarkup(<StreamerSettings/>)).toMatch(/aria-label="Streamer mode" aria-describedby=/);
+  expect(setOfficePreference("streamerMode", true)).toBe(true);
+  expect(parseOfficePreferences(getItem)).toEqual({ ...defaultPreferences, streamerMode: true, paused: true });
+  setOfficePreference("streamerMode", false);
+  expect(values).toEqual(saved.set(key, "false"));
+});
 
 it("preserves the original pause preference and ignores invalid camera options", () => {
   const values = new Map([

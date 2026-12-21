@@ -28,7 +28,7 @@
   color:var(--muted);
 }
 .bar button:hover, .mini button:hover, .head button:hover, .detail button:hover, .month button:hover, .sources label:hover { background:var(--raised); color:white; }
-.bar > button:nth-child(2) { border:1px solid var(--line); padding:6px 12px; }
+.bar > .today { border:1px solid var(--line); padding:6px 12px; }
 .tabs { padding:3px; border-radius:8px; background:var(--background); gap:3px; margin-right:8px; }
 .tabs button { padding:5px 13px; font-size:12px; }
 .tabs button[aria-pressed=true] { background:var(--selected-surface); color:var(--action); font-weight:650; }
@@ -104,7 +104,10 @@
 .slot { position:absolute; margin:1px 2px; min-height:18px; padding:3px 6px; display:flex; flex-direction:column; gap:1px; }
 .slot > * { display:block; width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; flex:none; }
 .slot span { font-size:11px; color:#e0e0ec; }
-.slot:hover, .pill:hover { filter:brightness(1.25); }
+span.pill, span.slot { --tint:var(--action); font-variant-numeric:tabular-nums; }
+span.pill { white-space:normal; }
+span.slot { padding:2px 3px; font-size:11px; line-height:13px; }
+button.slot:hover, button.pill:hover { filter:brightness(1.25); }
 .line { position:absolute; inset-inline:0; height:2px; background:#ff8c76; pointer-events:none; }
 .line::before { content:""; position:absolute; left:-3px; top:-3px; border-radius:50%; background:inherit; width:8px; height:8px; }
 .detail { color:var(--text); background:var(--raised); padding:22px; border:1px solid var(--line); border-radius:12px; width:min(390px,90vw); margin:auto; overflow-wrap:anywhere; box-shadow:0 15px 50px #090a1b66; }

@@ -6,7 +6,8 @@ import { availableSlot, packOfficeTiles, placeOfficeGrid, projectWidget, readWid
   widgetColumns, widgetFits, type GridItem, type WidgetEdge, type WidgetPositions, type WidgetSpec, type WidgetWidth } from "@/lib/office-widget-layout";
 import styles from "./office-widgets.module.css";
 
-export type OfficeWidget = WidgetSpec & { label: string; content: ReactNode };
+// The DOM can use a neutral name while placement and visibility keep their saved IDs.
+export type OfficeWidget = WidgetSpec & { domId?: string; label: string; content: ReactNode };
 export type OfficeWidgetLayout = { widgets: OfficeWidget[]; editing: boolean; editorId: string };
 
 type View = "windows" | "offices";
@@ -44,7 +45,7 @@ function arrangeTiles(widgets: OfficeWidget[], positions: WidgetPositions, rooms
   view: View, editing: boolean, heights: Map<string, number>) {
   const placement = placeOfficeGrid(widgets, positions, rooms.length, columns, view === "offices" && rooms.length === 1);
   const ordered: Tile[] = [
-    ...widgets.map(widget => ({ key: "widget/" + widget.id, label: widget.label, widget, content: widget.content, area: placement.widgets.get(widget.id)! })),
+    ...widgets.map(widget => ({ key: "widget/" + (widget.domId ?? widget.id), label: widget.label, widget, content: widget.content, area: placement.widgets.get(widget.id)! })),
     ...rooms.map((room, index) => ({ ...room, key: "room/" + room.key, area: placement.rooms[index] }))
   ];
   const priority = (tile: Tile) => !tile.widget ? 0 : positions[tile.widget.id] ? 2 : 1;
@@ -88,6 +89,7 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
     : savedPositions;
   const widgets = layout.widgets.filter(widget => !hidden.includes(widget.id));
   const available = layout.widgets.filter(widget => hidden.includes(widget.id));
+  const widgetLabels = layout.widgets.map(widget => widget.label).join("\n");
 
   const { placement, tiles, height } = arrangeTiles(widgets, positions, rooms, columns, view, editing, heights);
   const keys = tiles.map(tile => tile.key).sort().join("\n");
@@ -130,14 +132,13 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
   const clearMove = () => { releaseMove(); setMoving(undefined); setDrop(undefined); setHeld(undefined); };
 
   useLayoutEffect(() => {
+    // A storage update can mask labels while a drag or keyboard move is active.
     clearMove();
     setResize(undefined);
-    if (!editing) {
-      setAdding(false);
-      setAnnouncement("");
-    }
+    setAnnouncement("");
+    if (!editing) setAdding(false);
     return releaseMove;
-  }, [editing, columns]);
+  }, [editing, columns, widgetLabels]);
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -160,7 +161,8 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
     const pending = restoreFocus.current;
     if (!pending) return;
     restoreFocus.current = undefined;
-    const tile = grid.current?.querySelector(`[data-office-widget="${CSS.escape(pending.widget)}"]`);
+    const id = widgets.find(widget => widget.id === pending.widget)?.domId ?? pending.widget;
+    const tile = grid.current?.querySelector(`[data-office-widget="${CSS.escape(id)}"]`);
     const control = tile?.querySelector<HTMLElement>(`[data-control="${pending.control}"]:not(:disabled)`)
       ?? tile?.querySelector<HTMLElement>('[data-control="move"]');
     if (control !== document.activeElement) control?.focus({ preventScroll: true });
@@ -360,7 +362,7 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
         return <div key={key} style={areaStyle(area, top)}
           className={addingHere ? styles.add : widget ? styles.widget : styles.room}
           data-office-grid-item={key} data-office-tile={key} data-office-tile-label={label}
-          data-office-row={area.row} data-office-widget={widget?.id} data-selected={!!widget && moving === widget.id}
+          data-office-row={area.row} data-office-widget={widget?.domId ?? widget?.id} data-selected={!!widget && moving === widget.id}
           data-held={!!held && widget?.id === moving}
           data-resizing={widget && resize?.widget.id === widget.id ? resize.edge : undefined}>
           {addingHere ? <>

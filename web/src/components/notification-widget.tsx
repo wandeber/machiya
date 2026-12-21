@@ -9,6 +9,7 @@ import { InboxWidgetSeenButton, InboxWidgetSettingsButton, InboxWidgetSettingsPa
 import { TeamsMessageContent } from "./teams-room";
 import { RoomAudioButton } from "./room-message";
 import { RoomFormattedText } from "./room-formatted-text";
+import { StreamerMessageWidget } from "./streamer-messages";
 import styles from "./notification-widget.module.css";
 
 type Account = { id: string; label: string };
@@ -39,9 +40,9 @@ function NotificationContent({ entry }: { entry: NotificationEntry }) {
   </>;
 }
 
-export function NotificationWidget({ telegram, teams, mail, onOpen, onOpenMail }: {
+export function NotificationWidget({ telegram, teams, mail, onOpen, onOpenMail, streamerMode }: {
   telegram: TelegramRoomState; teams: TeamsRoomState; mail: MailRoomState;
-  onOpen: (source: NotificationSource) => void; onOpenMail: (id: string, connectionId: string) => void;
+  onOpen: (source: NotificationSource) => void; onOpenMail: (id: string, connectionId: string) => void; streamerMode?: boolean;
 }) {
   const controls = useInboxWidgetSettings("Notifications");
   const [settings, setSettings] = useState(() => {
@@ -51,35 +52,14 @@ export function NotificationWidget({ telegram, teams, mail, onOpen, onOpenMail }
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const restoreFocus = useRef<number | null>(null);
-  const teamsConnections = teams.query.data?.connections ?? [];
-  const mailConnections = mail.query.data?.connections.filter(connection => connection.enabled !== false) ?? [];
-  const accounts = {
-    teams: teamsConnections.map(connection => ({ id: connection.id, label: `${connection.accountLabel || connection.label} · ${connection.mode === "local" ? "Local" : "Microsoft"}` })),
-    mail: mailConnections,
-  };
   const pending = notificationFeed({ telegram: telegram.widgetPending, teams: teams.widgetEntries, mail: mail.widgetFeed.pending }, settings);
   const shown = pending.slice(0, controls.limit);
-  const activeTeams = teamsConnections.filter(connection => includesNotificationAccount(settings.accounts.teams, connection.id));
-  const activeMail = mailConnections.filter(connection => includesNotificationAccount(settings.accounts.mail, connection.id));
-  const telegramSnapshot = telegram.query.data;
-  const statuses = {
-    telegram: telegram.query.isError || telegramSnapshot?.status === "unavailable" || telegramSnapshot?.status === "error"
-      ? "Unavailable" : telegram.query.isPending ? "Loading…" : telegramSnapshot?.status === "connecting" ? "Connecting…"
-      : telegramSnapshot?.status !== "connected" ? "Not connected" : telegramSnapshot.unread?.status === "ready" ? undefined
-      : telegramSnapshot.unread?.status === "partial" ? "Partial results" : telegramSnapshot.syncing ? "Syncing…" : "Unread unavailable",
-    teams: teams.query.isError ? "Unavailable" : teams.query.isPending ? "Loading…" : !teamsConnections.length ? "Not connected"
-      : !activeTeams.length ? "No accounts selected" : activeTeams.every(connection => connection.status === "ready") ? undefined
-      : activeTeams.some(connection => connection.status === "ready" || connection.status === "partial") ? "Partial results" : "Unavailable",
-    mail: mail.query.isError ? "Unavailable" : mail.query.isPending ? "Loading…" : !mailConnections.length ? "Not connected"
-      : !activeMail.length ? "No accounts selected" : activeMail.every(connection => connection.status === "ready") ? undefined
-      : activeMail.some(connection => connection.status === "ready") ? "Partial results" : "Unavailable",
-  };
-  const anyEnabled = notificationSources.some(source => settings.enabled[source]);
 
   useEffect(() => {
+    if (streamerMode) return;
     try { localStorage.setItem(notificationSettingsKey, JSON.stringify(settings)); }
     catch { /* The widget can use the preferences in memory. */ }
-  }, [settings]);
+  }, [settings, streamerMode]);
 
   useLayoutEffect(() => {
     if (restoreFocus.current === null) return;
@@ -97,6 +77,32 @@ export function NotificationWidget({ telegram, teams, mail, onOpen, onOpenMail }
     if (teamsMessages.length) teams.markSeen(teamsMessages);
     if (mailIds.length) mail.markSeen(mailIds);
   }
+
+  if (streamerMode) return <StreamerMessageWidget settings={controls} count={pending.length}
+    onSeen={index => markSeen([shown[index]])} onSeenAll={() => markSeen(shown)}/>;
+
+  const teamsConnections = teams.query.data?.connections ?? [];
+  const mailConnections = mail.query.data?.connections.filter(connection => connection.enabled !== false) ?? [];
+  const accounts = {
+    teams: teamsConnections.map(connection => ({ id: connection.id, label: `${connection.accountLabel || connection.label} · ${connection.mode === "local" ? "Local" : "Microsoft"}` })),
+    mail: mailConnections,
+  };
+  const activeTeams = teamsConnections.filter(connection => includesNotificationAccount(settings.accounts.teams, connection.id));
+  const activeMail = mailConnections.filter(connection => includesNotificationAccount(settings.accounts.mail, connection.id));
+  const telegramSnapshot = telegram.query.data;
+  const statuses = {
+    telegram: telegram.query.isError || telegramSnapshot?.status === "unavailable" || telegramSnapshot?.status === "error"
+      ? "Unavailable" : telegram.query.isPending ? "Loading…" : telegramSnapshot?.status === "connecting" ? "Connecting…"
+      : telegramSnapshot?.status !== "connected" ? "Not connected" : telegramSnapshot.unread?.status === "ready" ? undefined
+      : telegramSnapshot.unread?.status === "partial" ? "Partial results" : telegramSnapshot.syncing ? "Syncing…" : "Unread unavailable",
+    teams: teams.query.isError ? "Unavailable" : teams.query.isPending ? "Loading…" : !teamsConnections.length ? "Not connected"
+      : !activeTeams.length ? "No accounts selected" : activeTeams.every(connection => connection.status === "ready") ? undefined
+      : activeTeams.some(connection => connection.status === "ready" || connection.status === "partial") ? "Partial results" : "Unavailable",
+    mail: mail.query.isError ? "Unavailable" : mail.query.isPending ? "Loading…" : !mailConnections.length ? "Not connected"
+      : !activeMail.length ? "No accounts selected" : activeMail.every(connection => connection.status === "ready") ? undefined
+      : activeMail.some(connection => connection.status === "ready") ? "Partial results" : "Unavailable",
+  };
+  const anyEnabled = notificationSources.some(source => settings.enabled[source]);
 
   return <section className={styles.widget} aria-label="Notifications">
     <header className={styles.heading}>

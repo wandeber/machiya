@@ -12,6 +12,7 @@ export const signIntervals = [15, 30, 45, 60, 120] as const;
 export const wheelModes = ["auto", "zoom", "pan"] as const;
 
 export interface OfficePreferences {
+  streamerMode: boolean;
   paused: boolean;
   idle: typeof idleSeconds[number];
   pace: keyof typeof tourPace;
@@ -25,11 +26,13 @@ export interface OfficePreferences {
 }
 
 export const defaultPreferences: OfficePreferences = {
+  streamerMode: false,
   paused: false, idle: 15, pace: "normal", wheel: "auto", reduce: false, edges: true,
   signPriority: true, signMinimum: 10, signRotate: true, signInterval: 30
 };
 
 const keys: Record<keyof OfficePreferences, string> = {
+  streamerMode: "agent-control.office.privacy.streamer",
   paused: "agent-control.office.tour.paused",
   idle: "agent-control.office.tour.idle",
   pace: "agent-control.office.tour.pace",
@@ -51,6 +54,7 @@ export function parseOfficePreferences(read: (key: string) => string | null): Of
   const idle = Number(read(keys.idle)), pace = read(keys.pace), wheel = read(keys.wheel);
   const minimum = Number(read(keys.signMinimum)), interval = Number(read(keys.signInterval));
   return {
+    streamerMode: read(keys.streamerMode) === "true",
     signPriority: read(keys.signPriority) !== "false",
     signMinimum: signMinimums.find(value => value === minimum) ?? defaultPreferences.signMinimum,
     signRotate: read(keys.signRotate) !== "false",

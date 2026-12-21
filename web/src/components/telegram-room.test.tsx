@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { useTelegramRoom, type TelegramSnapshot, type TelegramUnreadMessage } from "@/lib/telegram-room";
 import { TelegramRoom, TelegramRoomPreview } from "./telegram-room";
 
-function renderRoom(snapshot: TelegramSnapshot, preview = false) {
+function renderRoom(snapshot: TelegramSnapshot, preview = false, streamerMode = false) {
   const client = new QueryClient();
   client.setQueryData(["desktop", "telegram-room"], snapshot);
   client.setQueryData(["desktop", "telegram-history", "21"], { chatId: "21", messages: [
@@ -12,7 +12,7 @@ function renderRoom(snapshot: TelegramSnapshot, preview = false) {
   ] });
   function View() {
     const room = useTelegramRoom(true);
-    return preview ? <TelegramRoomPreview room={room} onOpen={() => undefined}/> : <TelegramRoom room={room} onBack={() => undefined}/>;
+    return preview ? <TelegramRoomPreview room={room} streamerMode={streamerMode} onOpen={() => undefined}/> : <TelegramRoom room={room} onBack={() => undefined}/>;
   }
   return renderToStaticMarkup(<QueryClientProvider client={client}><View/></QueryClientProvider>);
 }
@@ -23,6 +23,17 @@ const connected: TelegramSnapshot = { status: "connected", revision: "1", accoun
   id: i.toString(16).padStart(64, "0"), chatId: "22", chatTitle: "Fixture archived chat", author: "Archive author",
   at: "2026-12-16T19:00:00Z", text: `Unread fixture ${i + 1}.`
 })) } };
+
+test("renders anonymous arrivals up to the preview limit, including accessible controls", () => {
+  const preview = renderRoom(connected, true, true);
+  expect(preview).toContain("11 pending");
+  expect(preview.match(/New notification/g)).toHaveLength(10);
+  expect(preview).toContain('title="Mark notification 1 as seen in Machiya"');
+  expect(preview).not.toMatch(/telegram|fixture|archived|author|2026-12-16|lucide-send|<time|data-source/i);
+  const empty = renderRoom({ ...connected, unread: { messages: [], status: "ready" } }, true, true);
+  expect(empty).toContain("No pending notifications");
+  expect(empty).not.toContain("New notification");
+});
 
 test("previews ten verified unread messages with their chat, author, and local seen controls", () => {
   const office = renderRoom(connected, true);
