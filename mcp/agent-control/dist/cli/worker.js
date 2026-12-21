@@ -29,7 +29,7 @@ export function registerWorkerCommands(program, deps) {
         .option("--repo-dir <dir>", "Repository directory.")
         .option("--dir <dir>", "Repository directory.")
         .option("--model <model>", "Backend model; pi-rpc requires an exact provider/model identifier.")
-        .option("--reasoning-effort <effort>", "Codex reasoning effort or Pi thinking level (for example high).")
+        .option("--reasoning-effort <effort>", "Codex reasoning effort, Pi thinking level or OpenCode model variant (for example high).")
         .requiredOption("--title <title>", "Worker title.")
         .option("--prompt <text>", "Task text for an ad hoc worker; use --prompt-file for a skill-owned canonical prompt.")
         .option("--prompt-file <path>", "Canonical prompt file. Do not use per-run temporary prompt files.")
@@ -116,8 +116,8 @@ export async function launchWorker(options, deps) {
     // Validate the complete handoff envelope before authentication can lead to
     // run/agent registration. Invalid workflow state must never reach a backend.
     const normalizedInputHandoffsJson = parseWorkerInputHandoffs(options.inputHandoffsJson);
-    if (options.reasoningEffort && !["codex-thread", "codex-cli", "pi-rpc"].includes(options.backend)) {
-        throw new Error("--reasoning-effort is only supported by codex-thread, codex-cli or pi-rpc.");
+    if (options.reasoningEffort && !["codex-thread", "codex-cli", "pi-rpc", "opencode-server"].includes(options.backend)) {
+        throw new Error("--reasoning-effort is only supported by codex-thread, codex-cli, pi-rpc or opencode-server.");
     }
     const auth = deps.authOptions({ allowStoredAdminKey: true });
     if (Boolean(options.promptFile) === Boolean(options.prompt))

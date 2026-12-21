@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
+import { json as readJson } from "node:stream/consumers";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -43,6 +44,68 @@ it("exports safe backend query annotations through the shared MCP SDK transport"
   expect(tools.find(tool => tool.name === "backend_list")?.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
   expect(tools.find(tool => tool.name === "worker_launch")?.annotations).toBeUndefined();
   expect((await client.callTool({ name: "backend_list", arguments: {} })).isError).not.toBe(true);
+});
+it("launches and continues an OpenChamber worker through MCP, tracking V2 execution and transcript", async () => {
+  let session: any;
+  let active = false;
+  let outcome: string | undefined;
+  const messages: any[] = [];
+  const chamber = createServer(async (req, res) => {
+    const path = new URL(req.url!, "http://localhost").pathname;
+    const json = (data: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data }));
+    if (path === "/session/status") return res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>");
+    if (path === "/api/session/active") return json(active ? { [session.id]: { type: "running" } } : {});
+    if (path === `/api/session/${session?.id}`) return json({ ...session, outcome });
+    if (path === `/api/session/${session?.id}/message`) return json([...messages].reverse());
+    if (path === `/api/session/${session?.id}/interrupt`) {
+      active = false; outcome = "interrupted";
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ interrupted: true }));
+    }
+    if (req.method === "POST") {
+      const body = await readJson(req) as any;
+      if (path === "/api/session") { session = body; return json(session); }
+      if (path === `/api/session/${session?.id}/prompt`) {
+        active = true;
+        messages.push({ type: "user", id: body.id, text: body.text, time: { created: 1 } });
+        return json({ id: body.id, sessionID: session.id, type: "user" });
+      }
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => chamber.listen(0, "localhost", resolve));
+  try {
+    const server = `http://localhost:${(chamber.address() as { port: number }).port}`;
+    const { client } = await connect();
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+      const content = (result.content as Array<{ type: string; text?: string }>).find(item => item.type === "text");
+      return result.structuredContent ?? JSON.parse(content!.text!);
+    };
+    const launch = await call("worker_launch", { backend: "opencode-server", server, model: "softec-ai-lab/yoda", reasoning_effort: "high",
+      title: "Yoda test", repo_dir: realpathSync(directory), prompt: "First request", requester_thread_id: "chat-test", watch: false });
+    const agent_id = launch.agent_id;
+    expect(session).toMatchObject({ title: "Yoda test", model: { providerID: "softec-ai-lab", id: "yoda", variant: "high" },
+      location: { directory: realpathSync(directory) }, metadata: { agentControlAgentId: agent_id, agentControlRunId: launch.run_id } });
+    expect(messages[0].text).toContain("First request");
+    expect(await call("agent_status", { agent_id })).toMatchObject({ status: "running" });
+    messages.push({ type: "assistant", id: "msg_response", time: { created: 2, completed: 3 }, content: [{ type: "text", text: "First answer" }] },
+      { type: "idle", id: "msg_idle", outcome: "succeeded", time: { created: 3 } });
+    active = false; outcome = "succeeded";
+    expect(await call("agent_status", { agent_id })).toMatchObject({ status: "completed" });
+    const transcript = await call("agent_read_latest", { agent_id, limit: 10 });
+    expect(transcript).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: "user", text: expect.stringContaining("First request") }),
+      expect.objectContaining({ role: "assistant", text: "First answer" })
+    ]));
+    await call("agent_send_message", { agent_id, message: "Second request" });
+    expect(messages.at(-1)?.text).toBe("Second request");
+    expect(await call("agent_status", { agent_id })).toMatchObject({ status: "running" });
+    await call("agent_stop", { agent_id });
+    expect(active).toBe(false);
+  } finally {
+    await new Promise<void>(resolve => { chamber.close(() => resolve()); chamber.closeAllConnections(); });
+  }
 });
 it("serves three chats with overlapping request IDs and isolated console ownership", async () => {
   const group = await Promise.all([connect(), connect(), connect()]);

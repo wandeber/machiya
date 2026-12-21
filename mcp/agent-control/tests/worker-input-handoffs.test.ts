@@ -36,9 +36,9 @@ describe("worker launch input handoffs", () => {
     expect(harness.startAgent).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-5.5", metadata: { reasoning_effort: "high" } }));
   });
 
-  it("rejects Codex reasoning on another backend before registering work", async () => {
+  it("rejects reasoning on an unsupported backend before registering work", async () => {
     const harness = createCliHarness();
-    await expect(launchWorker(createLaunchOptions({ backend: "opencode-server", reasoningEffort: "max" }), harness.deps)).rejects.toThrow(/only supported by codex-thread/);
+    await expect(launchWorker(createLaunchOptions({ backend: "manual", reasoningEffort: "max" }), harness.deps)).rejects.toThrow(/only supported by codex-thread/);
     expect(harness.registerAgent).not.toHaveBeenCalled();
   });
 

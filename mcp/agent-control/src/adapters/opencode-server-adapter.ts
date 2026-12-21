@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url";
 import { agentRuntimeDir, defaultControlHome } from "../core/paths.js";
 import { findExecutable } from "../core/executables.js";
 import { ControllerError } from "../core/errors.js";
+import { chamberActive, chamberModels, chamberRequest, readChamberSession, sendChamberChat } from "../activity/chamber-chat.js";
+import { record } from "../activity/local.js";
 import type {
   AgentAdapter,
   AgentCapabilities,
@@ -44,6 +46,7 @@ interface OpenCodeModel {
 interface OpenCodeHandleData {
   server: string;
   model: string;
+  modelRef?: OpenCodeModel;
   title: string;
   repoDir: string;
   pidFile: string;
@@ -61,6 +64,7 @@ interface OpenCodeHandleData {
 interface ServerEnsureResult {
   reachable: boolean;
   started: boolean;
+  chamberServer?: string;
   pid?: number;
   logFile?: string;
 }
@@ -74,7 +78,7 @@ export class OpenCodeServerAdapter implements AgentAdapter {
   }
 
   async start(input: StartAgentInput): Promise<AgentHandle> {
-    const server = requiredString(input.server ?? input.metadata?.server, "server");
+    let server = requiredString(input.server ?? input.metadata?.server, "server");
     const repoDir = requiredString(input.agent.repo_dir, "repo_dir");
     const model = requiredString(input.model ?? input.agent.model, "model");
     const prompt = requiredString(input.prompt, "prompt");
@@ -86,8 +90,6 @@ export class OpenCodeServerAdapter implements AgentAdapter {
     const expectedArtifacts = input.expectedArtifacts ?? [];
     const attachments = input.attachments ?? [];
 
-    const serverEnsure = await ensureServerReachable(server);
-
     for (const attachment of attachments) {
       if (!existsSync(attachment)) {
         throw new ControllerError("OpenCode attachment does not exist.", "tool_error", { attachment });
@@ -95,28 +97,45 @@ export class OpenCodeServerAdapter implements AgentAdapter {
     }
 
     mkdirSync(runtimeDir, { recursive: true });
-    const openCodeModel = parseOpenCodeModel(model);
-    const session = await createOpenCodeSession(server, {
-      title: input.agent.title,
-      repoDir,
-      model: openCodeModel,
-      metadata: {
-        ...(input.metadata ?? {}),
-        agentControlAgentId: input.agent.agent_id,
-        agentControlRunId: input.agent.run_id
+    let openCodeModel = parseOpenCodeModel(model);
+    const serverEnsure = await ensureServerReachable(server);
+    const effort = stringFieldOrUndefined(input.metadata?.reasoning_effort);
+    const metadata = {
+      ...(input.metadata ?? {}),
+      agentControlAgentId: input.agent.agent_id,
+      agentControlRunId: input.agent.run_id
+    };
+    let sessionId: string;
+    if (serverEnsure.chamberServer) {
+      server = serverEnsure.chamberServer;
+      // V2 model IDs may contain a colon (e.g. Ollama tags). Prefer an exact
+      // catalog match before treating a colon as the legacy variant suffix.
+      if (model.includes(":")) {
+        const exact = (await chamberModels(repoDir, server)).find(choice => choice.id === model);
+        if (exact) openCodeModel = { providerID: exact.provider, modelID: model.slice(exact.provider.length + 1) };
       }
-    });
-    await sendOpenCodePromptAsync(server, session.id, {
-      model: openCodeModel,
-      prompt,
-      attachments
-    });
+      if (effort !== undefined) openCodeModel.variant = effort;
+      const session = await sendChamberChat({ server, directory: repoDir, title: input.agent.title,
+        text: prompt, model: `${openCodeModel.providerID}/${openCodeModel.modelID}`, effort: openCodeModel.variant,
+        metadata, files: attachments.map(file => ({ uri: pathToFileURL(file).href, name: basename(file) })) });
+      sessionId = session.sessionId;
+    } else {
+      if (effort !== undefined) openCodeModel.variant = effort;
+      const session = await createOpenCodeSession(server, {
+        title: input.agent.title,
+        repoDir,
+        model: openCodeModel,
+        metadata
+      });
+      sessionId = session.id;
+      await sendOpenCodePromptAsync(server, sessionId, { model: openCodeModel, prompt, attachments });
+    }
 
     writeFileSync(pidFile, "\n", "utf8");
     writeFileSync(
       logFile,
       [
-        `OpenCode session ${session.id} started through the server API.`,
+        `OpenCode session ${sessionId} started through the server API.`,
         `Server: ${server}`,
         `Repository: ${repoDir}`,
         `Title: ${input.agent.title}`
@@ -127,6 +146,7 @@ export class OpenCodeServerAdapter implements AgentAdapter {
     const data: OpenCodeHandleData = {
       server,
       model,
+      modelRef: openCodeModel,
       title: input.agent.title,
       repoDir,
       pidFile,
@@ -134,7 +154,7 @@ export class OpenCodeServerAdapter implements AgentAdapter {
       exitFile,
       metadataFile,
       expectedArtifacts,
-      sessionId: session.id,
+      sessionId,
       serverAutoStarted: serverEnsure.started,
       serverPid: serverEnsure.pid,
       serverLogFile: serverEnsure.logFile,
@@ -147,19 +167,21 @@ export class OpenCodeServerAdapter implements AgentAdapter {
           backend: this.kind,
           server,
           model,
+          modelRef: openCodeModel,
           title: input.agent.title,
           repoDir,
           pidFile,
           logFile,
           exitFile,
           expectedArtifacts,
-          sessionId: session.id,
+          sessionId,
           serverAutoStarted: serverEnsure.started,
           serverPid: serverEnsure.pid,
           serverLogFile: serverEnsure.logFile,
           metadata: input.metadata ?? {},
           attachments: attachments.map((attachment) => basename(attachment)),
-          commandShape: "POST /session?directory=<repo>, then POST /session/<sessionId>/prompt_async"
+          commandShape: serverEnsure.chamberServer ? "POST /api/session, then POST /api/session/<sessionId>/prompt"
+            : "POST /session?directory=<repo>, then POST /session/<sessionId>/prompt_async"
         },
         null,
         2
@@ -176,8 +198,8 @@ export class OpenCodeServerAdapter implements AgentAdapter {
 
   async sendMessage(handle: AgentHandle, message: AgentMessageInput): Promise<void> {
     const data = parseHandle(handle);
-    const model = parseOpenCodeModel(data.model);
-    await ensureServerReachable(data.server);
+    const model = data.modelRef ?? parseOpenCodeModel(data.model);
+    const serverEnsure = await ensureServerReachable(data.server);
     const sessionId = data.sessionId ?? (await findSessionId(data));
     if (!sessionId) {
       throw new ControllerError("OpenCode session could not be found for follow-up message.", "tool_error", {
@@ -186,6 +208,11 @@ export class OpenCodeServerAdapter implements AgentAdapter {
       });
     }
 
+    if (serverEnsure.chamberServer) {
+      await sendChamberChat({ server: serverEnsure.chamberServer, sessionId, directory: data.repoDir,
+        text: message.message, model: `${model.providerID}/${model.modelID}`, effort: model.variant, queueWhileBusy: true });
+      return;
+    }
     await sendOpenCodePromptAsync(data.server, sessionId, {
       model,
       prompt: message.message,
@@ -209,11 +236,15 @@ export class OpenCodeServerAdapter implements AgentAdapter {
     const sessionId = data.sessionId ?? (serverAvailable ? await findSessionId(data) : undefined);
     if (serverAvailable && sessionId) {
       const sessionMessages = await fetchOpenCodeMessages(data.server, sessionId);
-      const sessionState = summarizeOpenCodeSession(sessionMessages);
+      const sessionState = isChamberServer(data.server)
+        ? await summarizeChamberSession(data.server, sessionId, sessionMessages) : summarizeOpenCodeSession(sessionMessages);
       if (sessionState.error) {
         status = "failed";
         failureReason = "worker_reported_blocker";
-        message = "OpenCode session ended with an assistant error.";
+        message = sessionState.errorMessage ?? "OpenCode session ended with an assistant error.";
+      } else if (sessionState.interrupted) {
+        status = "stopped";
+        message = "OpenCode session was interrupted.";
       } else if (sessionState.completed) {
         if (data.expectedArtifacts.length === 0 || artifactReady) {
           status = "completed";
@@ -324,6 +355,9 @@ export class OpenCodeServerAdapter implements AgentAdapter {
     const abortResult = await abortOpenCodeSession(data);
     const pid = readPid(data.pidFile);
     if (!pid) {
+      if (isChamberServer(data.server) && !abortResult.ok) {
+        return { status: "unknown", message: "OpenChamber did not confirm the interruption.", data: { abortResult } };
+      }
       return {
         status: "stopped",
         message: abortResult.sessionId ? "OpenCode session abort requested; no local PID recorded." : "No PID file or empty PID.",
@@ -403,18 +437,28 @@ function parseHandle(handle: AgentHandle): OpenCodeHandleData {
 
 async function ensureServerReachable(server: string): Promise<ServerEnsureResult> {
   const localServer = parseLocalServer(server);
-  if (localServer) {
-    removeLegacyLaunchAgent(localServer.port);
+  if (isChamberServer(server)) {
+    if (await isServerReachable(server)) return { reachable: true, started: false, chamberServer: trimSlash(server) };
+    throw new ControllerError("OpenChamber server is unreachable.", "backend_unavailable", { server });
   }
 
   if (await isServerReachable(server)) {
+    if (localServer) removeLegacyLaunchAgent(localServer.port);
     return { reachable: true, started: false };
   }
 
+  // OpenChamber serves a web frontend at the root and the OpenCode 2 API
+  // under /api. Its HTTP 200 HTML fallback is not the OpenCode 1 status API.
+  const chamberServer = `${trimSlash(server)}/api`;
+  if (await isServerReachable(chamberServer)) return { reachable: true, started: false, chamberServer };
   if (!localServer) {
     throw new ControllerError("OpenCode server is unreachable.", "backend_unavailable", { server });
   }
+  if (localServer.port === (process.env.AGENT_CONTROL_OPENCHAMBER_PORT ?? "57123")) {
+    throw new ControllerError("OpenChamber server is unreachable.", "backend_unavailable", { server });
+  }
 
+  removeLegacyLaunchAgent(localServer.port);
   const started = await startLocalServer(server, localServer);
   const deadline = Date.now() + 12000;
   while (Date.now() < deadline) {
@@ -528,20 +572,34 @@ function removeLegacyLaunchAgent(port: string): void {
 
 async function isServerReachable(server: string): Promise<boolean> {
   try {
+    if (isChamberServer(server)) {
+      await chamberActive(server);
+      return true;
+    }
     const response = await fetchWithTimeout(`${trimSlash(server)}/session/status`, {}, OPENCODE_STATUS_TIMEOUT_MS);
-    return response.ok;
+    return response.ok && !!record(await response.json());
   } catch {
     return false;
   }
 }
 
+function isChamberServer(server: string): boolean {
+  return URL.canParse(server) && new URL(server).pathname.replace(/\/+$/, "").endsWith("/api");
+}
+
 async function findSessionId(data: OpenCodeHandleData): Promise<string | undefined> {
   try {
-    const response = await fetchWithTimeout(`${trimSlash(data.server)}/session`);
-    if (!response.ok) {
-      return undefined;
+    let payload: unknown;
+    if (isChamberServer(data.server)) {
+      payload = await chamberRequest("session", { server: data.server, directory: data.repoDir,
+        failure: "OpenChamber could not list conversations." });
+    } else {
+      const response = await fetchWithTimeout(`${trimSlash(data.server)}/session`);
+      if (!response.ok) return undefined;
+      payload = await response.json();
     }
-    const sessions = (await response.json()) as Array<Record<string, unknown>>;
+    if (!Array.isArray(payload)) return undefined;
+    const sessions = payload as Array<Record<string, unknown>>;
     const matches = sessions.filter((session) => sessionMatchesHandle(session, data));
     matches.sort((a, b) => sessionTimestamp(b) - sessionTimestamp(a));
     const match = matches[0];
@@ -619,6 +677,13 @@ async function sendOpenCodePromptAsync(
 }
 
 async function fetchOpenCodeMessages(server: string, sessionId: string): Promise<unknown[]> {
+  if (isChamberServer(server)) {
+    const payload = await chamberRequest(`session/${encodeURIComponent(sessionId)}/message`, { server,
+      failure: "OpenChamber could not read conversation messages." });
+    if (!Array.isArray(payload)) throw new Error("OpenChamber returned an invalid message list.");
+    // The V2 API returns newest messages first; the adapter exposes chronological order.
+    return payload.filter(message => ["user", "assistant"].includes(String(record(message)?.type))).reverse();
+  }
   const response = await fetchWithTimeout(`${trimSlash(server)}/session/${encodeURIComponent(sessionId)}/message`);
   if (!response.ok) {
     throw new ControllerError("OpenCode messages request failed.", "tool_error", {
@@ -643,6 +708,12 @@ async function abortOpenCodeSession(
   }
 
   try {
+    if (isChamberServer(data.server)) {
+      const receipt = record(await chamberRequest(`session/${encodeURIComponent(sessionId)}/interrupt`, {
+        server: data.server, body: {}, rawResponse: true, failure: "OpenChamber could not interrupt the conversation."
+      }));
+      return { sessionId, requested: true, ok: typeof receipt?.interrupted === "boolean" };
+    }
     const response = await fetchWithTimeout(`${trimSlash(data.server)}/session/${encodeURIComponent(sessionId)}/abort`, {
       method: "POST"
     });
@@ -670,7 +741,7 @@ async function fetchWithTimeout(
 
 function sessionMatchesHandle(session: Record<string, unknown>, data: OpenCodeHandleData): boolean {
   const titleMatches = session.title === data.title;
-  const directory = session.directory ?? session.cwd ?? session.path;
+  const directory = record(session.location)?.directory ?? session.directory ?? session.cwd ?? session.path;
   const dirMatches = typeof directory === "string" ? directory === data.repoDir : true;
   return titleMatches && dirMatches;
 }
@@ -693,11 +764,14 @@ function sessionTimestamp(session: Record<string, unknown>): number {
 }
 
 function parseOpenCodeModel(model: string): OpenCodeModel {
-  const [providerID, rest] = model.split("/", 2);
-  if (!providerID || !rest) {
+  const separator = model.indexOf("/");
+  const providerID = model.slice(0, separator), rest = model.slice(separator + 1);
+  if (separator <= 0 || !rest) {
     throw new ControllerError("OpenCode model must use provider/model format.", "tool_error", { model });
   }
-  const [modelID, variant] = rest.split(":", 2);
+  const variantSeparator = rest.lastIndexOf(":");
+  const modelID = variantSeparator < 0 ? rest : rest.slice(0, variantSeparator);
+  const variant = variantSeparator < 0 ? undefined : rest.slice(variantSeparator + 1);
   return {
     providerID,
     modelID,
@@ -835,8 +909,8 @@ function normalizeOpenCodeMessages(payload: unknown, limit: number): AgentMessag
 function normalizeOpenCodeMessage(raw: unknown, index: number): AgentMessage[] {
   const item = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const info = item.info && typeof item.info === "object" ? (item.info as Record<string, unknown>) : item;
-  const parts = Array.isArray(item.parts) ? item.parts : [];
-  const role = normalizeMessageRole(typeof info.role === "string" ? info.role : item.role);
+  const parts = Array.isArray(item.parts) ? item.parts : Array.isArray(item.content) ? item.content : [];
+  const role = normalizeMessageRole(typeof info.role === "string" ? info.role : item.role ?? item.type);
   const messageId = typeof info.id === "string" ? info.id : typeof item.id === "string" ? item.id : `message-${index}`;
   const createdAt = isoFromOpenCodeTime(readNested(info, ["time", "created"]) ?? item.created_at ?? item.createdAt) ?? new Date().toISOString();
   const completedAt = isoFromOpenCodeTime(readNested(info, ["time", "completed"]));
@@ -898,7 +972,8 @@ function normalizeOpenCodePart(
     role: string;
   }
 ): AgentMessage[] {
-  const part = rawPart && typeof rawPart === "object" ? (rawPart as Record<string, unknown>) : {};
+  const raw = record(rawPart) ?? {};
+  const part = raw.type === "tool" && typeof raw.name === "string" && !raw.tool ? { ...raw, tool: raw.name, callID: raw.id } : raw;
   const partType = typeof part.type === "string" ? part.type : "unknown";
   const partId = typeof part.id === "string" ? part.id : `${context.messageId}-part-${context.partIndex}`;
   const createdAt = isoFromOpenCodeTime(readNested(part, ["time", "start"])) ?? context.createdAt;
@@ -954,12 +1029,31 @@ function normalizeOpenCodePart(
   return [];
 }
 
-function summarizeOpenCodeSession(messages: unknown[]): {
+interface OpenCodeSessionState {
   completed: boolean;
   error: boolean;
+  errorMessage?: string;
+  interrupted?: boolean;
   latestAssistantMessageId?: string;
   latestAssistantCompletedAt?: string;
-} {
+}
+
+async function summarizeChamberSession(server: string, sessionId: string, messages: unknown[]): Promise<OpenCodeSessionState> {
+  const session = await readChamberSession(sessionId, server);
+  const active = await chamberActive(server);
+  const latest = messages.map(record).filter(message => message?.type === "assistant").at(-1);
+  const busy = Object.hasOwn(active, sessionId);
+  return {
+    completed: !busy && session.outcome === "succeeded",
+    error: !busy && session.outcome === "failed",
+    errorMessage: stringFieldOrUndefined(record(latest?.error)?.message),
+    interrupted: !busy && session.outcome === "interrupted",
+    latestAssistantMessageId: stringFieldOrUndefined(latest?.id),
+    latestAssistantCompletedAt: isoFromOpenCodeTime(record(latest?.time)?.completed)
+  };
+}
+
+function summarizeOpenCodeSession(messages: unknown[]): OpenCodeSessionState {
   const assistantMessages = messages
     .map((raw) => (raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}))
     .map((item) => (item.info && typeof item.info === "object" ? (item.info as Record<string, unknown>) : item))

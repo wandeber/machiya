@@ -1348,7 +1348,12 @@ The first backend adapters are:
   server before each worker start and starts it as a detached local process if
   it is down. Agent Control does not install a persistent LaunchAgent for this
   server; if the server is stopped later, the next local worker start can bring
-  it back up.
+  it back up. To launch a worker in the running OpenChamber application, use
+  `worker_launch` with `backend: "opencode-server"`,
+  `server: "http://localhost:57123/api"`, and an exact model ID such as
+  `model: "softec-ai-lab/yoda"`. Set `reasoning_effort` to a supported model
+  variant if desired. The OpenChamber session stays available to
+  `agent_status`, `agent_read_latest`, `agent_send_message` and `agent_stop`.
 - `codex-thread`: creates, attaches, messages, reads, and interrupts Codex
   threads through Codex app-server. The default transport is the documented
   Unix socket transport so Agent Control can use a persistent local app-server
