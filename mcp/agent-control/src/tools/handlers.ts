@@ -9,6 +9,7 @@ import { AgentDefinitionService } from "../agent-definitions.js";
 import type { DeleteAgentDefinitionInput } from "../core/agent-definitions.js";
 import { resolveAdminKey } from "../core/identity.js";
 import { openChamberModels } from "./openchamber-models.js";
+import { openChamberProjects } from "./openchamber-projects.js";
 
 export async function handleTool(
   controller: AgentController,
@@ -71,6 +72,10 @@ export async function handleTool(
     case "run_ack": return controller.acknowledgeRunEvents({ wakeOn: input.wake_on as "control" | "all" | undefined, runId: String(input.run_id), observerAgentId: String(input.observer_agent_id), cursor: String(input.cursor), agentToken: maybeString(input.agent_token), adminKey: maybeString(input.admin_key) });
     case "codex_accounts": return { accounts: await codexAccountChoices() };
     case "openchamber_models": return openChamberModels(input);
+    case "openchamber_projects_list": return openChamberProjects({ ...input, action: "list" });
+    case "openchamber_projects_create": return openChamberProjects({ ...input, action: "create" });
+    case "openchamber_projects_update": return openChamberProjects({ ...input, action: "update" });
+    case "openchamber_projects_delete": return openChamberProjects({ ...input, action: "delete" });
     case "worker_launch": return launchWorkerTool(controller, input);
     case "worker_attach": return attachWorkerTool(controller, input);
     case "flow_launch": return launchFlowTool(controller, input);

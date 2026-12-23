@@ -242,6 +242,17 @@ export const flowCatalogGetSchema = z.object({
 export const openchamberModelsSchema = z.object({
     repo_dir: z.string().min(1)
 }).strict();
+const openChamberProjectLabel = z.string().trim().min(1).max(200);
+export const openChamberProjectsListSchema = z.object({}).strict();
+export const openChamberProjectsCreateSchema = z.object({
+    path: z.string().min(1).max(4096),
+    label: openChamberProjectLabel.optional()
+}).strict();
+export const openChamberProjectsUpdateSchema = z.object({
+    id: z.string().min(1),
+    label: openChamberProjectLabel
+}).strict();
+export const openChamberProjectsDeleteSchema = z.object({ id: z.string().min(1) }).strict();
 export const flowStartSchema = z.object({
     acceptance_context: z.string().min(1).optional(),
     ...requesterFields,

@@ -685,6 +685,22 @@ result identifies the catalog as configured while leaving account availability
 unverified. Provider settings and credentials are never returned, and the tool
 does not start a session or send a prompt.
 
+Four MCP tools manage project registrations in OpenChamber. Use
+`openchamber_projects_list`, `openchamber_projects_create`,
+`openchamber_projects_update` and `openchamber_projects_delete`. They use the
+OpenChamber settings endpoint only at localhost, using port
+`AGENT_CONTROL_OPENCHAMBER_PORT` when configured and otherwise 57123. A harness project
+registration is separate from a Machiya project and from the directory or
+repository it names. Creation requires an existing real directory and never
+creates a repository. Updates change only the visible label and preserve the
+other fields of that registration. Deletion removes only the harness
+registration. The directory, files and repository remain in place. The tools
+verify mutations with a follow-up read and report concurrent membership
+changes. They exclude unrelated settings, do not send `activeProjectId`, and
+reject writes unless the installed OpenChamber exposes compatible project
+membership revisions. OpenChamber capabilities beyond these operations remain
+unsupported.
+
 Select the microphone and then **Finish dictation** to insert editable text
 at the cursor. Cancel discards the recording. Only sending the message
 submits the text to the agent. Recordings are limited to five minutes and
