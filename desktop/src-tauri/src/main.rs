@@ -5,6 +5,8 @@ mod calendar;
 mod service;
 #[cfg(target_os = "macos")]
 mod telegram_keychain;
+#[cfg(target_os = "macos")]
+mod voice;
 
 use service::{Online, Ports};
 use std::process::Command;
@@ -46,7 +48,21 @@ fn present(app: &AppHandle) -> Option<WebviewWindow> {
     Some(main)
 }
 
+#[cfg(target_os = "macos")]
+fn voice_action(id: &str) -> bool {
+    if id.starts_with("voice-") && id != "voice-status" {
+        voice::action(id);
+        true
+    } else {
+        false
+    }
+}
+
 fn action(app: &AppHandle, id: &str) {
+    #[cfg(target_os = "macos")]
+    if voice_action(id) {
+        return;
+    }
     match id {
         "show" => {
             present(app);
@@ -100,6 +116,8 @@ fn install_menus(app: &AppHandle) -> tauri::Result<()> {
         Some("CmdOrCtrl+R"),
     )?)?;
     bar.insert(&go, if cfg!(windows) { 2 } else { 4 })?;
+    #[cfg(target_os = "macos")]
+    voice::install(app, &bar, &tray)?;
     app.set_menu(bar)?;
     tray.append(&PredefinedMenuItem::separator(app)?)?;
     tray.append(&MenuItem::with_id(
@@ -271,6 +289,10 @@ fn sync_titlebar(window: &tauri::Window) -> tauri::Result<()> {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("MACHIYA_VOICE_HELPER").is_some() {
+        voice::helper_main();
+    }
     service::trace("initializing Tauri");
     let builder = tauri::Builder::default();
     #[cfg(windows)]
@@ -320,6 +342,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Machiya could not start");
     app.run(|_handle, _event| {
+        #[cfg(target_os = "macos")]
+        if matches!(_event, tauri::RunEvent::Exit) {
+            voice::shutdown();
+        }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = _event {
             present(_handle);

@@ -23,6 +23,50 @@ The desktop shell, service and Windows runtime are built from the same
 sources as macOS. The Windows target is x64. Native WebView2, tray, IPC,
 microphone and harness behavior still require validation on a Windows machine.
 
+## Voice Input Gate on macOS
+
+Machiya currently enables only direct **AirPods Mute** for the explicitly
+selected Bluetooth microphone. The stem gesture changes that input's hardware
+mute for every app using the microphone; no output, default device, or volume
+is changed. A minimal capture session discards every sample, and audio is never
+recorded, saved, or sent.
+
+### Recovery, Stop, and limits
+
+- **Start AirPods Mute for all apps using that mic** arms only the chosen stable
+  UID until Stop or quit. Nothing is captured merely because the GUI starts.
+- Once per second, the controller requires the UID to be in the live HAL device
+  list and to still match. If it is missing, the controller waits for that same
+  UID; a different microphone is never substituted.
+- Helper crash, interruption, or no `READY` within 35 seconds triggers recovery
+  with exponential backoff capped at 30 seconds. A live helper that loses its
+  UID is terminated without writing through the stale HAL object.
+- **Stop Voice Input** and quit cancel the timer and pending retry. They restore
+  the initial mute only through a live owned helper and preserve external mute
+  changes; an absent UID is not modified.
+- Denied or pending microphone permission remains visible without repeated
+  modal alerts or retry storms. Granting permission externally resumes the
+  armed controller. Reconnecting under a renamed stable UID, and real hardware
+  disconnect/crash behavior, still require validation.
+
+Virtual Input remains dormant and unavailable in the menu, tray, and settings.
+
+Run the synthetic mute/queue test and native compile check from the repository
+root:
+
+```sh
+sh desktop/scripts/test-voice-gate.sh
+cargo check --manifest-path desktop/src-tauri/Cargo.toml --locked
+```
+
+The synthetic test also covers deterministic physical-controller decisions:
+waiting for the chosen UID, accepting its return, interruption and capped
+backoff timing, Stop/quit cancellation, permanent permission failure, and
+abandoning a different or absent microphone. It uses no real audio, UI, or
+wall-clock sleeps. Real hardware interruption, permission, and app behavior
+still require device validation; the full debug app build remains
+`pnpm --dir desktop build:debug`.
+
 ## Build and open
 
 Use Rust stable, Git, pnpm 11 and a native Node version matching the target

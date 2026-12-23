@@ -6,8 +6,10 @@
   <string>Read events from the calendars you select for your local agenda. Machiya never edits your calendars.</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>Read recent messages in Mail or Outlook when you enable that account. Machiya does not send or modify messages.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Relay audio from Machiya's locally muted carrier into the Machiya Voice Input selected in Codex. Audio is processed in memory and is not recorded or sent over the network.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Record a voice note when you choose Dictate, then insert the transcription into your draft for review.</string>
+  <string>Use the microphone when you choose Dictate, relay the explicitly selected Bluetooth microphone to Virtual Input, or receive AirPods mute gestures for that microphone. Physical mute mode discards captured samples and changes only the selected microphone's mute state; no voice-input audio is recorded, saved, or sent.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>
