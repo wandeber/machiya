@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { realpathSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { chamberModels, chamberSession, sendChamberChat } from "../src/activity/chamber-chat.js";
+import { openChamberModels } from "../src/tools/openchamber-models.js";
 
-const directory = resolve("projects", "research & tools");
+const directory = resolve("projects", "research & tools 日本");
 const sessionId = "ses_current";
 const model = { providerID: "ollama", id: "local/qwen3.5:9b", variant: "high" };
 const input = { directory, text: "Next step\nSecond line", model: "ollama/local/qwen3.5:9b" };
@@ -36,8 +38,8 @@ afterEach(async () => {
   });
 });
 
-function json(response: ServerResponse, data: unknown) {
-  response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data }));
+function json(response: ServerResponse, data: unknown, location?: { directory: string }) {
+  response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data, ...(location ? { location } : {}) }));
 }
 
 async function body(request: IncomingMessage) {
@@ -48,8 +50,10 @@ async function body(request: IncomingMessage) {
 
 test("lists available chat models by provider and exposes only selectable metadata", async () => {
   let requested: URL | undefined;
+  let projectHeader: string | string[] | undefined;
   await serve((request, response) => {
     requested = new URL(request.url!, "http://localhost");
+    projectHeader = request.headers["x-opencode-directory"];
     json(response, [
       { id: model.id, providerID: "ollama", name: "Local Qwen", enabled: true, settings: { apiKey: "secret" },
         variants: [{ id: "high", settings: { header: "secret" } }, { id: "low" }, { id: "high" }] },
@@ -66,6 +70,41 @@ test("lists available chat models by provider and exposes only selectable metada
   ]);
   expect(requested?.pathname).toBe("/api/model");
   expect(requested?.searchParams.get("directory")).toBe(directory);
+  expect(projectHeader).toBe(encodeURIComponent(directory));
+});
+
+test("refuses a model catalog reported for a different project", async () => {
+  await serve((_request, response) => {
+    json(response, [], { directory: "/projects/other" });
+  });
+
+  await expect(chamberModels(directory)).rejects.toThrow("OpenChamber could not load its model catalog.");
+});
+
+test("exposes only selectable model metadata through the MCP operation", async () => {
+  const repo = realpathSync(process.cwd());
+  await serve((request, response) => {
+    const url = new URL(request.url!, "http://localhost");
+    expect(url.searchParams.get("directory")).toBe(repo);
+    expect(request.headers["x-opencode-directory"]).toBe(encodeURIComponent(repo));
+    json(response, [
+      { id: model.id, providerID: "ollama", name: "Local Qwen", enabled: true, settings: { apiKey: "secret" },
+        variants: [{ id: "high", settings: { header: "secret" } }] }
+    ], { directory: repo });
+  });
+
+  await expect(openChamberModels({ repo_dir: repo })).resolves.toEqual({
+    repo_dir: repo,
+    models: [{ provider: "ollama", id: input.model, display_name: "Local Qwen", reasoning_variants: ["default", "high"], default_reasoning_variant: "default" }],
+    provider_availability: "listed_in_catalog",
+    catalog_availability: "configured",
+    account_availability: "unverified"
+  });
+});
+
+test("requires an existing absolute project directory", async () => {
+  await expect(openChamberModels({ repo_dir: "relative/project" })).rejects.toThrow("repo_dir must be an existing absolute directory.");
+  await expect(openChamberModels({ repo_dir: resolve("missing-project-for-catalog-test") })).rejects.toThrow("repo_dir must be an existing absolute directory.");
 });
 
 test("returns only current model, effort, directory and activity for the exact existing session", async () => {

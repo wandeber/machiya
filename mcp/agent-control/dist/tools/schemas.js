@@ -239,6 +239,9 @@ export const flowCatalogGetSchema = z.object({
     repo_dir: z.string().optional(),
     flow_id: z.string().min(1)
 });
+export const openchamberModelsSchema = z.object({
+    repo_dir: z.string().min(1)
+}).strict();
 export const flowStartSchema = z.object({
     acceptance_context: z.string().min(1).optional(),
     ...requesterFields,

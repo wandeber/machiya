@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { isAbsolute, resolve } from "node:path";
 import { json } from "node:stream/consumers";
@@ -27,6 +28,8 @@ interface ModelRef {
 interface ChamberRequest {
   server?: string;
   directory?: string;
+  expectedDirectory?: string;
+  headers?: Record<string, string>;
   body?: object;
   retryOnDisconnect?: boolean;
   rawResponse?: boolean;
@@ -37,6 +40,18 @@ interface ChamberRequest {
 const SESSION_ID = /^ses[a-zA-Z0-9_-]+$/;
 const DEFAULT_VARIANT = "default";
 const sending = new Set<string>();
+
+function sameDirectory(left: string, right: string): boolean {
+  if (!isAbsolute(left)) return false;
+  const requested = resolve(left);
+  const observed = resolve(right);
+  if (sameNativePath(requested, observed)) return true;
+  try {
+    return realpathSync(requested) === realpathSync(observed);
+  } catch {
+    return false;
+  }
+}
 
 function defaultServer() {
   const port = Number(process.env.AGENT_CONTROL_OPENCHAMBER_PORT ?? 57123);
@@ -65,7 +80,10 @@ export async function chamberRequest(path: string, options: ChamberRequest): Pro
           // A direct connection ignores any proxy configured on the global HTTP agent.
           agent: false,
           method: body === undefined ? "GET" : "POST",
-          headers: body === undefined ? undefined : { "content-type": "application/json" },
+          headers: {
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            ...options.headers
+          },
           signal: AbortSignal.timeout(5000)
         }, resolveResponse);
         outgoing.on("error", reject);
@@ -89,6 +107,12 @@ export async function chamberRequest(path: string, options: ChamberRequest): Pro
         break;
       }
       const envelope = record(value);
+      const location = record(envelope?.location);
+      if (options.expectedDirectory && location && Object.hasOwn(location, "directory") &&
+          (typeof location.directory !== "string" || !sameDirectory(location.directory, options.expectedDirectory))) {
+        failure = { cause: "invalid_response" };
+        break;
+      }
       if (options.rawResponse && envelope) return envelope;
       if (envelope && Object.hasOwn(envelope, "data")) return envelope.data;
       failure = { cause: "invalid_response" };
@@ -115,7 +139,11 @@ export async function chamberModels(
   operation?: OpenChamberOperation
 ): Promise<ChamberModel[]> {
   const failure = "OpenChamber could not load its model catalog.";
-  const rows = await chamberRequest("model", { directory, server, failure, operation });
+  const rows = await chamberRequest("model", {
+    directory, server, failure, operation, expectedDirectory: directory,
+    // The server decodes the header, including paths outside the HTTP Latin-1 range.
+    headers: directory ? { "x-opencode-directory": encodeURIComponent(directory) } : undefined
+  });
   if (!Array.isArray(rows)) {
     throw operation
       ? openChamberFailure(failure, operation, "invalid_response")

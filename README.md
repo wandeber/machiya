@@ -676,6 +676,15 @@ in memory per conversation. A rejected send leaves the text editable.
 - OpenChamber v2 exposes models and variants through its local server.
   Wait for the current turn to finish before changing the session's model.
 
+The read-only `openchamber_models` MCP tool lists selectable chat models from
+the configured OpenChamber catalog for one existing absolute `repo_dir`. It
+returns each provider, provider/model identifier, display name and supported
+reasoning variants when reported for that project. The query is scoped to the
+requested directory. Machiya rejects a response tagged for another project. The
+result identifies the catalog as configured while leaving account availability
+unverified. Provider settings and credentials are never returned, and the tool
+does not start a session or send a prompt.
+
 Select the microphone and then **Finish dictation** to insert editable text
 at the cursor. Cancel discards the recording. Only sending the message
 submits the text to the agent. Recordings are limited to five minutes and
