@@ -84,4 +84,25 @@ if [ "$links_only" = false ] && [ "$(uname -s)" = "Darwin" ]; then
     *'"status":"deferred"'*) echo "Machiya MCP migration is pending until existing sessions close." >&2 ;;
   esac
 fi
+
+# A local development installation may have exposed these two skills through
+# the previous project-name symlink. Point only those exact aliases at the
+# same canonical checkout; keep the project alias for saved worker paths.
+node - "${CODEX_HOME:-$HOME/.codex}/skills" <<'JS'
+const fs = require("node:fs"), path = require("node:path"), { randomUUID } = require("node:crypto");
+for (const name of ["agent-office", "agent-sprite"]) {
+  const link = path.join(process.argv[2], name);
+  if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+  const target = path.resolve(path.dirname(link), fs.readlinkSync(link));
+  const project = path.dirname(path.dirname(target));
+  if (path.basename(project) !== "agent-control" || target !== path.join(project, "skills", name) || !fs.lstatSync(project, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+  if (!fs.existsSync(target)) continue;
+  const canonical = fs.realpathSync(project);
+  const replacement = path.join(canonical, "skills", name);
+  if (path.basename(canonical) !== "machiya" || fs.realpathSync(target) !== fs.realpathSync(replacement)) continue;
+  const temporary = `${link}.machiya-${randomUUID()}`;
+  fs.symlinkSync(replacement, temporary);
+  try { fs.renameSync(temporary, link); } finally { fs.rmSync(temporary, { force: true }); }
+}
+JS
 echo "$DESTINATION_DIR/machiya"

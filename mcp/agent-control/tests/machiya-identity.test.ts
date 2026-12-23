@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -59,13 +59,21 @@ test.skipIf(process.platform === "win32")("updates stable CLI and skills links w
   writeFileSync(join(packageDir, "service.mjs"), "");
   const installer = join(canonical, "scripts", "install-machiya-link.sh");
   copyFileSync(new URL("../../../scripts/install-machiya-link.sh", import.meta.url), installer);
+  const project = join(home, "projects", "machiya"), oldProject = join(home, "projects", "agent-control");
+  const codexHome = join(home, ".codex");
+  mkdirSync(join(project, "skills", "agent-office"), { recursive: true });
+  mkdirSync(join(codexHome, "skills"), { recursive: true });
+  symlinkSync(project, oldProject);
+  symlinkSync(join(oldProject, "skills", "agent-office"), join(codexHome, "skills", "agent-office"));
   symlinkSync(legacySkills, join(shareDir, "skills"));
   symlinkSync(join(legacy, "mcp", "agent-control", "bin", "agentctl"), join(binDir, "agentctl"));
-  execFileSync("sh", [installer], { env: { ...process.env, MACHIYA_BIN_DIR: binDir, MACHIYA_SHARE_DIR: shareDir } });
+  execFileSync("sh", [installer], { env: { ...process.env, CODEX_HOME: codexHome, MACHIYA_BIN_DIR: binDir, MACHIYA_SHARE_DIR: shareDir } });
   expect(readlinkSync(join(binDir, "machiya"))).toBe(launcher);
   expect(readlinkSync(join(binDir, "agentctl"))).toBe(launcher);
   expect(readlinkSync(join(binDir, "machiya-mcp"))).toBe(mcpLauncher);
   expect(readlinkSync(join(shareDir, "skills"))).toBe(newSkills);
+  expect(readlinkSync(join(codexHome, "skills", "agent-office"))).toBe(join(realpathSync(project), "skills", "agent-office"));
+  expect(readlinkSync(oldProject)).toBe(project);
   expect(readdirSync(legacySkills)).toEqual([]);
 });
 
