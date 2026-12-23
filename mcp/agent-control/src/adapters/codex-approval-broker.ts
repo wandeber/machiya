@@ -1,4 +1,5 @@
 import Database from "../storage/database.js";
+import { installationPath } from "../core/machiya-identity.js";
 import { randomUUID } from "node:crypto";
 import { PermissionRequests, type PermissionDecision, type PermissionRequest } from "../core/permission-requests.js";
 
@@ -16,7 +17,7 @@ interface ApprovalClient {
 
 /** Keep the requesting connection alive; a restart/disconnect invalidates unanswerable requests. */
 export function attachApprovalBroker(client: ApprovalClient, data: { agent_id: string; thread_id: string; db_path: string; closeOnTurnCompleted?: boolean }) {
-  const db = new Database(data.db_path);
+  const db = new Database(installationPath(data.db_path));
   db.pragma("busy_timeout = 5000");
   const requests = new PermissionRequests(db);
   const connectionId = randomUUID();

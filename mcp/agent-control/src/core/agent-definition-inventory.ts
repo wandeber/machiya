@@ -9,7 +9,6 @@ import { CodexAppServerClient } from "../adapters/codex-thread-adapter.js";
 import { capabilityIcon } from "./capability-icons.js";
 import {
   REQUIRED_AGENT_CONTROL_MCP,
-  REQUIRED_AGENT_CONTROL_PLUGIN,
   MACHIYA_PLUGIN_ID,
   isMachiyaPlugin,
   type AgentDefinition
@@ -79,7 +78,7 @@ function preferredMachiyaPlugin(plugins: PluginInventory[]): string {
   return available.find(plugin => plugin.required)?.id ??
     available.find(plugin => plugin.id === MACHIYA_PLUGIN_ID && plugin.enabled_by_default)?.id ??
     available.find(plugin => plugin.enabled_by_default)?.id ??
-    available.find(plugin => plugin.id === MACHIYA_PLUGIN_ID)?.id ?? available[0]?.id ?? REQUIRED_AGENT_CONTROL_PLUGIN;
+    available.find(plugin => plugin.id === MACHIYA_PLUGIN_ID)?.id ?? available[0]?.id ?? MACHIYA_PLUGIN_ID;
 }
 
 function migrateControlSelection(definition: AgentDefinition, inventory: AgentDefinitionInventory, id: string): AgentDefinition["plugins"] {

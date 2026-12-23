@@ -41,3 +41,25 @@ test("refuses to reuse or overwrite a truncated previous recovery copy", async (
     expect(statSync(saved).size).toBe(0);
   } finally { db.close(); }
 });
+
+test("preserves the original upgrade backup and takes a distinct current backup for the physical move", async () => {
+  home = mkdtempSync(join(tmpdir(), "machiya-physical-state-backup-"));
+  const db = new Database(join(home, "state.sqlite"));
+  const filename = "physical-home-before-11111111-1111-4111-8111-111111111111.sqlite";
+  try {
+    db.pragma("journal_mode = WAL");
+    db.exec("CREATE TABLE records(value TEXT); INSERT INTO records VALUES ('before first upgrade')");
+    await backupLegacyState(home);
+    db.exec("INSERT INTO records VALUES ('after first upgrade')");
+    expect(await backupLegacyState(home, undefined, filename)).toBe("created");
+    const directory = join(home, "identity-migration");
+    const original = new Database(join(directory, "state.sqlite"), { readonly: true });
+    const current = new Database(join(directory, filename), { readonly: true });
+    try {
+      expect(original.prepare("SELECT COUNT(*) AS count FROM records").get()).toEqual({ count: 1 });
+      expect(current.prepare("SELECT COUNT(*) AS count FROM records").get()).toEqual({ count: 2 });
+      expect(current.pragma("quick_check", { simple: true })).toBe("ok");
+    } finally { original.close(); current.close(); }
+    if (process.platform !== "win32") expect(statSync(join(directory, filename)).mode & 0o777).toBe(0o600);
+  } finally { db.close(); }
+});

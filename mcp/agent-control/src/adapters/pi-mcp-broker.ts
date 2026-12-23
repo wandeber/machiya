@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { installationPath } from "../core/machiya-identity.js";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -23,7 +24,7 @@ export interface BrokerTool { name: string; server: string; original_name: strin
 export function authorizePiControlCall(principal: PiWorkerPrincipal, name: string, supplied: Json): Json {
   if (!controlTools.has(name)) throw denied(`Agent Control tool '${name}' is not available to a Pi worker principal.`);
   if (Object.keys(supplied).some(key => authority.has(key))) throw denied("Worker tool arguments cannot supply credentials or conversation authority.");
-  const db = new Database(principal.db_path, { readonly: true, fileMustExist: true });
+  const db = new Database(installationPath(principal.db_path), { readonly: true, fileMustExist: true });
   try {
     const owner = db.prepare("select run_id, unregistered_at from agents where agent_id = ?").get(principal.agent_id) as Json | undefined;
     if (!owner || owner.run_id !== principal.run_id || owner.unregistered_at) throw denied("The Pi worker identity is no longer active in this run.");

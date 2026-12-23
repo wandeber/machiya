@@ -89,8 +89,7 @@ export async function ensureRuntime() {
   const version = JSON.parse(readFileSync(join(sqliteRoot, 'package.json'), 'utf8')).version;
   const canonicalCache = join(homedir(), '.cache', 'machiya', 'native');
   const legacyCache = join(homedir(), '.cache', 'agent-control', 'native');
-  const cache = process.env.MACHIYA_NATIVE_CACHE || process.env.AGENT_CONTROL_NATIVE_CACHE ||
-    (existsSync(canonicalCache) || !existsSync(legacyCache) ? canonicalCache : legacyCache);
+  const cache = process.env.MACHIYA_NATIVE_CACHE || process.env.AGENT_CONTROL_NATIVE_CACHE || canonicalCache;
   const target = join(cache, 'better-sqlite3', version, `${process.platform}-${process.arch}-${process.versions.modules}`);
   const binding = join(target, 'better_sqlite3.node');
   if (healthy(binding, sqliteRoot)) return binding;
@@ -99,8 +98,9 @@ export async function ensureRuntime() {
     const stage = mkdtempSync(join(dirname(target), '.stage-'));
     try {
       const existing = join(sqliteRoot, 'build', 'Release', 'better_sqlite3.node');
-      let built = existing;
-      if (!healthy(existing, sqliteRoot)) {
+      const previous = join(legacyCache, 'better-sqlite3', version, `${process.platform}-${process.arch}-${process.versions.modules}`, 'better_sqlite3.node');
+      let built = cache === canonicalCache && healthy(previous, sqliteRoot) ? previous : existing;
+      if (!healthy(built, sqliteRoot)) {
         const source = join(stage, 'source');
         cpSync(sqliteRoot, source, { recursive: true, filter: path => !['node_modules', 'build'].includes(basename(path)) });
         symlinkSync(join(packageDir, 'node_modules'), join(source, 'node_modules'), 'dir');
@@ -124,5 +124,5 @@ export async function ensureRuntime() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { process.stdout.write(await ensureRuntime()); }
-  catch (error) { process.stderr.write('Agent Control runtime preparation failed: ' + error.message + '\n'); process.exitCode = 1; }
+  catch (error) { process.stderr.write('Machiya runtime preparation failed: ' + error.message + '\n'); process.exitCode = 1; }
 }

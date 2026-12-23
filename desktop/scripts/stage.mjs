@@ -50,6 +50,7 @@ copy("scripts/migrate-codex-identity.mjs");
 copy("scripts/migrate-opencode-identity.mjs");
 copy(join(pkg, "runtime/bootstrap.mjs"));
 copy(join(pkg, "runtime/state-backup.mjs"));
+copy(join(pkg, "runtime/physical-home-migration.mjs"));
 copy("LICENSE");
 const nodeLicense = cross ? join(cross, "LICENSE-node") : resolve(dirname(process.execPath), windows ? "LICENSE" : "../LICENSE");
 if (existsSync(nodeLicense)) copyFileSync(nodeLicense, join(service, "LICENSE-node"));

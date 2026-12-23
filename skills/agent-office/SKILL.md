@@ -1,6 +1,6 @@
 ---
 name: agent-office
-description: Use the local Agent Control Office from a Codex thread. Applies to inbox questions, text, URL and file deliveries, file reviews, playing audio or selecting choices by voice, recording native Codex answers, checking their delivery, opening or reloading a console, configuring companies or departments, assigning work, reading results and posting to Office channels.
+description: Use the local Machiya Office from a Codex thread. Applies to inbox questions, text, URL and file deliveries, file reviews, playing audio or selecting choices by voice, recording native Codex answers, checking their delivery, opening or reloading a console, configuring companies or departments, assigning work, reading results and posting to Office channels.
 ---
 
 # Agent Office
@@ -12,7 +12,7 @@ configured company and department IDs for room launches, including linked
 worktrees. Never substitute the control server's working directory.
 
 
-Run `node` with the absolute path to this skill's [scripts/office.mjs](scripts/office.mjs), followed by a command from `--help`. The script discovers the loopback API from the bundled Agent Control console. It uses the installation's existing local runtime. It does not need a console URL, login token, or plugin settings change.
+Run `node` with the absolute path to this skill's [scripts/office.mjs](scripts/office.mjs), followed by a command from `--help`. The script discovers the loopback API from the bundled Machiya console. It uses the installation's existing local runtime. It does not need a console URL, login token, or plugin settings change.
 
 ## Send a request to the user's inbox
 
@@ -59,7 +59,7 @@ Use `inbox_list` in the user's personal Codex thread. Only pending requests are 
 
 ### Native Codex questions
 
-The native form remains read-only in Agent Control. Only when the user explicitly gives their answer, use `inbox_native_record` with `activity_id`, `native_id` (the native question's `id` in `inbox_view` or `nativeId` in `inbox_list`) and exactly one of `option_id` or `text`. Missing identity means display only. Saving removes just that local alert. Tell the user that delivery to Codex is pending.
+The native form remains read-only in Machiya. Only when the user explicitly gives their answer, use `inbox_native_record` with `activity_id`, `native_id` (the native question's `id` in `inbox_view` or `nativeId` in `inbox_list`) and exactly one of `option_id` or `text`. Missing identity means display only. Saving removes just that local alert. Tell the user that delivery to Codex is pending.
 
 Use `inbox_native_deliveries` to recover pending answers, or pass `native_id` for one receipt including an already confirmed one. Match the original thread, turn, call and question in `target` before using the owning client's native answer channel. If that channel is unavailable, leave the receipt pending. Never send a fabricated reply envelope, open another turn, or treat a plain thread message as a native response.
 
@@ -100,7 +100,7 @@ Pass the returned `next_offset` as `offset` when you need more of the loaded fee
 For a specific item, resolve the operator's intended message and use its exact
 `message_id` with `operation: "mark_seen"`. Ask if matches are ambiguous. Use
 `operation: "mark_all_seen"` only when explicitly asked to clear that widget's
-loaded pending feed. These operations affect Agent Control on this desktop only.
+loaded pending feed. These operations affect Machiya on this desktop only.
 They never send provider read receipts. An `applied` result confirms the response
 from the visible local desktop. If the desktop or item changes, list again.
 

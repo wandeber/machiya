@@ -1,6 +1,6 @@
 ---
 name: flow-runner
-description: Execute or resume an authorized Agent Control flow, or inspect and diagnose it without starting work. Preserve declared steps, evidence gates, owner continuity, and event supervision.
+description: Execute or resume an authorized Machiya flow, or inspect and diagnose it without starting work. Preserve declared steps, evidence gates, owner continuity, and event supervision.
 ---
 
 # Flow Runner
@@ -17,7 +17,7 @@ the source of truth for steps, roles, artifacts, structured reports, and
 transitions. The coordinator applies the config; it does not invent hidden
 workflow state.
 
-When debugging flow semantics, prefer the Agent Control flow patterns reference
+When debugging flow semantics, prefer the Machiya flow patterns reference
 at `docs/flow-patterns.md` if that repository path is available. It explains
 the intended meaning of transitions, notifications,
 subscriptions, artifacts, and visual relationships.
@@ -68,19 +68,19 @@ software lifecycle policy to unrelated workflows.
 
 Expect one of:
 
-- a flow name or flow id from the Agent Control flow catalog;
+- a flow name or flow id from the Machiya flow catalog;
 - a path to a flow config file;
 - an inline flow config object;
 - an existing `flow_instance_id` to inspect or resume.
 
-Agent Control accepts JSON and YAML config files. Prefer passing file paths
-directly to `agentctl flow validate --config-file` or `agentctl flow start
---config-file` so Agent Control can parse YAML/JSON and expand environment
+Machiya accepts JSON and YAML config files. Prefer passing file paths
+directly to `machiya flow validate --config-file` or `machiya flow start
+--config-file` so Machiya can parse YAML/JSON and expand environment
 placeholders consistently.
 
 ## Runtime
 
-Use Agent Control MCP tools when available:
+Use Machiya MCP tools when available:
 
 - `flow_catalog_list`
 - `flow_catalog_get`
@@ -102,9 +102,9 @@ Use Agent Control MCP tools when available:
 - `flow_packages`
 - `event_list`
 
-Use `agentctl flow ...` only when MCP tools are unavailable or for manual/debug
+Use `machiya flow ...` only when MCP tools are unavailable or for manual/debug
 smoke checks. If `flow_continue` is not present in the loaded MCP tools, use
-`agentctl flow continue` immediately without discovery commands; do not fall
+`machiya flow continue` immediately without discovery commands; do not fall
 back to manual `agent_register` + `agent_start` for normal flow execution.
 
 For an authorized first launch, satisfy the
@@ -125,24 +125,24 @@ action. Retain that contract while it remains in context. Ordinary
 ## Flow Discovery
 
 When the user asks for a named flow, a default flow, or a flow without a config
-path, resolve it through Agent Control before launching:
+path, resolve it through Machiya before launching:
 
 1. For a known flow id or directory name, call `flow_catalog_get` directly.
 2. Use `flow_catalog_list` only to choose a flow or resolve a missing/ambiguous
    id. The default catalogs are bundled `flows/` and
-   `${AGENT_CONTROL_USER_DIR:-$HOME/.agent-control}/flows`.
+   `${MACHIYA_HOME:-${MACHIYA_USER_DIR:-${AGENT_CONTROL_HOME:-${AGENT_CONTROL_USER_DIR:-$HOME/.machiya}}}}/flows`.
 3. For execution, first satisfy or reuse the
    [right-side panel gate](references/side-panel.md), then call `flow_launch`
    with the selected `flow_id` and objective,
-   or pass its `config_path` to `agentctl flow launch`. For inspection, read the
+   or pass its `config_path` to `machiya flow launch`. For inspection, read the
    returned package and finish the requested analysis without launching.
 
 For CLI fallback, use:
 
 ```bash
-agentctl flow catalog get --flow "$FLOW_ID"
+machiya flow catalog get --flow "$FLOW_ID"
 # List only when the requested id is unknown or could not be resolved.
-agentctl flow catalog list
+machiya flow catalog list
 ```
 
 Do not manually search the repository for flow files before using the catalog.
@@ -150,8 +150,8 @@ If the catalog cannot resolve the requested flow, stop and report the available
 flow ids from `flow_catalog_list`.
 
 User-added flows should normally live under the user catalog. Override the user
-catalog with `AGENT_CONTROL_USER_FLOW_CATALOG_DIR`, or set
-`AGENT_CONTROL_USER_DIR` to move the whole user Agent Control home.
+catalog with `MACHIYA_USER_FLOW_CATALOG_DIR`, or set
+`AGENT_CONTROL_USER_DIR` to move the whole user Machiya home.
 
 ## Preferred One-Shot Launch
 
@@ -168,7 +168,7 @@ CLI bridge requires private local credential storage, use the equivalent CLI
 operation:
 
 ```bash
-agentctl flow launch \
+machiya flow launch \
   --config-file "$FLOW_CONFIG" \
   --title "$RUN_OBJECTIVE" \
   --repo-dir "$PWD"
@@ -177,7 +177,7 @@ agentctl flow launch \
 This command authenticates/registers the local coordinator, starts or reuses the
 flow instance, attaches the initiating conversational thread as a run observer
 before dispatch, subscribes to all supported run events unless explicitly filtered,
-asks Agent Control to continue the flow, dispatches the currently
+asks Machiya to continue the flow, dispatches the currently
 active worker when one is ready, and returns immediately. The response is a
 compact control contract: read `next`, `run_id`, `flow_instance_id`,
 `active_step`, `worker_agent_id`, `expected_artifacts`, `blocked_reason`, and
@@ -213,7 +213,7 @@ After dispatch, retain the launch response and event cursor and enter
 repeating startup or health checks. If it is lost, repair only presentation;
 do not relaunch workers or discard acknowledged events.
 
-When run from a visible Codex coordinator, `agentctl flow launch` automatically
+When run from a visible Codex coordinator, `machiya flow launch` automatically
 attaches that coordinator to the current Codex thread through `CODEX_THREAD_ID`
 when the environment provides it. Do not pass the thread id in the user prompt
 or manually rewrite the orchestrator backend handle unless the user explicitly
@@ -230,40 +230,40 @@ the persisted run/parent requester, the authenticated caller's run requester,
 `AGENT_CONTROL_REQUESTER_THREAD_ID`, then `CODEX_THREAD_ID`. Never replace the
 original with an intermediate worker's thread or put thread identity in task
 text. A host without a Codex conversation must supply a real requester id to
-attach one; Agent Control does not invent an observer identity. If both identities are the same, Agent Control reuses one agent.
+attach one; Machiya does not invent an observer identity. If both identities are the same, Machiya reuses one agent.
 An attached observer has no worker lifecycle or native execution grant.
 
 For ordinary execution, do not reread the full config, prompts, implementation,
-CLI help, or backend logs before this launch operation. Agent Control owns config
+CLI help, or backend logs before this launch operation. Machiya owns config
 validation, prompt composition, worker registration, subscription creation, and
-detached supervision. If the installed Agent Control version lacks the launch operation,
+detached supervision. If the installed Machiya version lacks the launch operation,
 report the missing capability. Use the installation/update workflow only when
 that change is already authorized. Do not
 replace it with a manual login/register/observe sequence, polling, or
 hand-written worker prompts.
 
 After launch, report the selected run URL compactly, for example
-the returned `ui_url`. Never run `agentctl web start`, health probes, Browser
+the returned `ui_url`. Never run `machiya web start`, health probes, Browser
 setup, or foreground server work from a visible coordinator turn.
 
 The console is observation-only for the runner. Do not use the web UI as the
-source of truth for flow state; use Agent Control flow/agent tools.
+source of truth for flow state; use Machiya flow/agent tools.
 
-## Agent Control CLI Resolution
+## Machiya CLI Resolution
 
-When using the local CLI, call `agentctl` directly first. Do not spend a
+When using the local CLI, call `machiya` directly first. Do not spend a
 preflight step on `command -v`, `--help`, filesystem inspection, or version
 checks before the flow operation. If the direct command fails because
-`agentctl` is not found, retry the same operation with these paths in order:
+`machiya` is not found, retry the same operation with these paths in order:
 
 1. if the current checkout contains
-   `mcp/agent-control/bin/agentctl`, use that path.
+   `mcp/agent-control/bin/machiya`, use that path.
 2. otherwise, use the installed plugin cache path:
-   `$HOME/.codex/plugins/cache/agent-control/agent-control/<installed-version>/mcp/agent-control/bin/agentctl`.
+   `${CODEX_HOME:-$HOME/.codex}/plugins/cache/machiya/machiya/<installed-version>/mcp/agent-control/bin/machiya`.
 
-If none of those paths exists, stop and report that Agent Control CLI is
+If none of those paths exists, stop and report that Machiya CLI is
 unavailable. Do not inspect implementation files or hand-roll equivalent
-commands as a substitute for `agentctl`.
+commands as a substitute for `machiya`.
 
 ## Turn Boundary Contract
 
@@ -297,10 +297,10 @@ be queued behind their active turn and resumed with the original profile. A
 queued receipt is not delivery or completion: keep waiting for that reply.
 Stopping cancels pending messages and interrupts the verified writer. Reattach with the owning endpoint
 when disconnected. Never create a replacement session or second active writer.
-Native work keeps native waits unless Agent Control was selected. Do not infer
+Native work keeps native waits unless Machiya was selected. Do not infer
 independent CLI liveness from desktop `wait_threads`; use `run_wait`.
 
-While any supervised Agent Control work is pending, keep the launching Codex
+While any supervised Machiya work is pending, keep the launching Codex
 turn open. Do not send a final response or rely on a notification to reactivate
 it. This applies to the conversational requester and to a separate Codex
 coordinator that still has work or decisions to supervise. Tool return is a
@@ -354,7 +354,7 @@ handled events, errors, and actual timeouts. The bundled Codex server declares
 `tool_timeout_sec: 3700`, leaving headroom for `timeout_ms: 3600000`:
 
 ```bash
-agentctl run wait \
+machiya run wait \
   --run "$RUN_ID" \
   --observer-agent-id "$OBSERVER_AGENT_ID" \
   --wake-on control \
@@ -386,12 +386,12 @@ continue supervising any remaining runs before considering a final response.
 
 Default observation covers every supported event type for the entire run,
 including workers registered later. Narrow filters only when explicitly requested. Select specific events with repeated
-`--requester-event` options on launch or `--event` on `agentctl run observe`.
+`--requester-event` options on launch or `--event` on `machiya run observe`.
 For quiet supervision, keep the default full subscription and `wake_on: "control"`.
 Filtering only `flow.completed` would miss requester decisions. Independent
 worker terminal events do not mean the entire run has completed.
 
-The observer may inspect Agent Control run/flow state and compact agent
+The observer may inspect Machiya run/flow state and compact agent
 summaries when answering a user question or resolving an actionable event.
 Otherwise stay in the pending wait. It must
 not claim a native action from an informational notification. If the same
@@ -424,7 +424,7 @@ flow config file's directory. When the config was supplied inline, resolve
 relative prompt paths from the current working directory unless the caller gives
 a different base directory.
 
-Flow config string values may contain environment placeholders. Agent Control
+Flow config string values may contain environment placeholders. Machiya
 resolves these before validation:
 
 - `${VAR}` requires `VAR`.
@@ -432,9 +432,9 @@ resolves these before validation:
 - `${VAR:-default}` uses `default` when `VAR` is unset or empty.
 
 Do not source `.env` files inside the runner. The caller is responsible for the
-process environment used by Agent Control.
+process environment used by Machiya.
 
-When a step is active, Agent Control exposes ordered `prompt_sources`, a
+When a step is active, Machiya exposes ordered `prompt_sources`, a
 generated `runtime_contract`, and a generated `reporting_contract` in the step
 `input_json` and `flow.step_started` event. The runtime contract carries the durable acceptance revision, immutable artifact
 references, and current causal correction. `flow_context_update` persists a
@@ -482,7 +482,7 @@ modify an installed plugin cache to create a project flow.
 
 ## Execution Model
 
-1. For a new flow, use `flow_launch` or `agentctl flow launch`. This single
+1. For a new flow, use `flow_launch` or `machiya flow launch`. This single
    operation validates, authenticates locally, registers/reuses the coordinator,
    attaches the original conversation with its event subscription, and dispatches
    the first ready worker. Keep the returned run, flow, observer, and cursor.
@@ -501,14 +501,14 @@ modify an installed plugin cache to create a project flow.
    for a manual route decision. Only use `flow_get` after `flow_continue`
    reports no active step, a blocker, or an already assigned/running step that
    needs human diagnosis.
-6. For each ready active step, let Agent Control `flow_continue` (or
-   `agentctl flow continue`) dispatch exactly that step. This operation composes
+6. For each ready active step, let Machiya `flow_continue` (or
+   `machiya flow continue`) dispatch exactly that step. This operation composes
    worker prompts from the flow's prompt sources and generated contracts,
    registers/reuses the worker, starts the worker, and returns immediately.
 7. Do not manually compose worker prompts, create per-run prompt files, register
    step workers, start backend workers, or create terminal-event subscriptions
    when `flow_continue` is available.
-8. When the worker reports with `flow_step_report`, Agent Control validates the
+8. When the worker reports with `flow_step_report`, Machiya validates the
    result schema, author/step identity, required artifacts, and configured
    evidence guards before recording the report and selecting the next
    transition. Reuse the returned report receipt for retries; do not fabricate
@@ -521,7 +521,7 @@ modify an installed plugin cache to create a project flow.
    concrete causal correction. Persist changed acceptance with
    `flow_context_update` before resuming. Neither a manual route nor a worker
    conclusion bypasses current artifact approvals or evidence requirements.
-10. If Agent Control returns `blocked`, notify the orchestrator/user with a short
+10. If Machiya returns `blocked`, notify the orchestrator/user with a short
     reason and wait for correction instructions.
 11. On `blocked`, stop dependent dispatch, explain the blocker, and stay
     available through event waiting while awaiting the required decision. End
@@ -537,7 +537,7 @@ If that is not enough to continue safely, report the missing runner capability
 and stop dependent dispatch. Preserve event observation for existing work;
 do not hand-roll a foreground polling loop.
 
-For external detached backends such as OpenCode server, Agent Control should
+For external detached backends such as OpenCode server, Machiya should
 launch the worker in detached mode. The conversational observer can remain
 in `run_wait` while deterministic supervision refreshes backend state. Do not
 keep a model turn open to poll status or repeatedly read worker logs.
@@ -582,7 +582,7 @@ relay, relay only that original worker report. For a non-strict flow whose
 contract permits a relay, a coordinator may submit the explicit worker output
 on its behalf. The coordinator may not inspect an
 artifact, infer a result, and submit a step report as if the worker had reported
-it. If the worker reaches a terminal status without reporting, Agent Control
+it. If the worker reaches a terminal status without reporting, Machiya
 marks the step blocked so the coordinator/user can decide what to do. Do not
 start fresh duplicate workers for the same active step as a retry loop unless
 the flow config explicitly defines that retry strategy.

@@ -1,6 +1,6 @@
 ---
 name: development-flow
-description: Run the Agent Control development-flow-v1 workflow with user-owned intent, exact plan approval, incremental evidence, delegated implementation, optional UAT, and independent verified closure. Use for a requested flow or substantial coordinated software work.
+description: Run the Machiya development-flow-v1 workflow with user-owned intent, exact plan approval, incremental evidence, delegated implementation, optional UAT, and independent verified closure. Use for a requested flow or substantial coordinated software work.
 ---
 
 # Development Flow
@@ -77,7 +77,7 @@ invalidates the dependent approvals; unchanged valid approval is reusable.
 ## Launch And Observe
 
 1. Discover `development-flow-v1` through `flow_catalog_get`, then
-   `flow_catalog_list` if needed. CLI fallback is `agentctl flow catalog get
+   `flow_catalog_list` if needed. CLI fallback is `machiya flow catalog get
    --flow development-flow-v1`. Do not search for a path before discovery.
 2. Immediately before the first launch, open or reuse the
    [integrated Codex panel](../flow-runner/references/side-panel.md) through

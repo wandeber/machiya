@@ -20,7 +20,7 @@ function main() {
   const configPath = resolveFlowConfigPath({
     flowId,
     configFile: stringArg(args, "config-file"),
-    agentctl: stringArg(args, "agentctl"),
+    machiya: stringArg(args, "machiya") ?? stringArg(args, "agentctl"),
   });
   const variables = discoverFlowVariables(configPath);
   const envValues = readEnvFile(envFile);
@@ -113,31 +113,31 @@ function stringArg(args, key) {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function resolveFlowConfigPath({ flowId, configFile, agentctl }) {
+function resolveFlowConfigPath({ flowId, configFile, machiya }) {
   if (configFile) {
     return resolve(configFile);
   }
 
-  const executable = agentctl ?? "agentctl";
+  const executable = machiya ?? "machiya";
   const result = spawnSync(executable, ["flow", "catalog", "get", "--flow", flowId], {
     encoding: "utf8",
   });
 
   if (result.error) {
     throw new Error(
-      `Unable to run ${executable}. Pass --config-file or make agentctl available: ${result.error.message}`
+      `Unable to run ${executable}. Pass --config-file or make machiya available: ${result.error.message}`
     );
   }
 
   if (result.status !== 0) {
-    throw new Error(`agentctl flow catalog get failed:\n${result.stderr || result.stdout}`);
+    throw new Error(`machiya flow catalog get failed:\n${result.stderr || result.stdout}`);
   }
 
   let payload;
   try {
     payload = JSON.parse(result.stdout);
   } catch (error) {
-    throw new Error(`agentctl did not return JSON: ${error.message}`);
+    throw new Error(`machiya did not return JSON: ${error.message}`);
   }
 
   if (!payload.config_path) {
@@ -344,9 +344,10 @@ function printUsage() {
   flow-env-configurator.mjs set --flow <flow-id> --set KEY=value [--set KEY=value]
 
 Options:
-  --config-file <path>   Read placeholders from a flow file path instead of Agent Control catalog.
+  --config-file <path>   Read placeholders from a flow file path instead of Machiya catalog.
   --agents-env <path>    Project-local env file to inspect or update. Defaults to .agents.env.
-  --agentctl <path>      agentctl executable path. Defaults to PATH lookup.
+  --machiya <path>       Machiya executable path. Defaults to PATH lookup.
+  --agentctl <path>      Compatibility alias for --machiya.
   --allow-unknown        Permit writing keys not present in the selected flow.
   --dry-run              Show the write result without editing the env file.
 `);

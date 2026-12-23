@@ -9,6 +9,7 @@ import { ControllerError, workerError } from "../core/errors.js";
 import { piSandboxCommand, type PiSandbox } from "./pi-sandbox.js";
 import { piInstructionsHash, piVerificationExtension, preparePiConfiguredRuntime } from "./pi-configured-runtime.js";
 import { piToolSelection } from "./pi-tool-selection.js";
+import { installationPath } from "../core/machiya-identity.js";
 
 export interface PiJob {
   executable: string;
@@ -211,6 +212,10 @@ async function runPiTurn(dir: string, entry: Entry): Promise<void> {
     }
     if (!entry.initial && (!sessionId || !sessionFile || !existsSync(sessionFile))) throw unavailable("The exact Pi session file is unavailable; no replacement was started.");
     if (!entry.initial) {
+      // Only a verified installation alias may change the lexical path of a
+      // saved session; arbitrary nested symlinks still fail the exact check.
+      if (resolve(sessionFile!) !== sessionFile) throw unavailable("The exact Pi session path changed.");
+      sessionFile = installationPath(sessionFile!);
       if (realpathSync(sessionFile!) !== sessionFile || !sessionFile!.startsWith(sessionRoot + "/")) throw unavailable("The exact Pi session path changed.");
       let header: Record<string, unknown>;
       try { header = JSON.parse(readFileSync(sessionFile!, "utf8").split("\n")[0]!); }
@@ -305,7 +310,7 @@ async function runPiTurn(dir: string, entry: Entry): Promise<void> {
     if (modelHash && modelHash !== identity) throw unavailable("Pi changed the session's endpoint or API; no prompt was sent.");
     modelHash = identity;
     if (typeof state?.sessionId !== "string" || typeof state.sessionFile !== "string") throw unavailable("Pi did not establish a persistent session; no prompt was sent.");
-    const selectedFile = resolve(state.sessionFile);
+    const selectedFile = installationPath(resolve(state.sessionFile));
     if (!selectedFile.startsWith(sessionRoot + "/")) throw unavailable("Pi selected a session outside its owned session directory.");
     if (sessionId && (sessionId !== state.sessionId || sessionFile !== selectedFile)) throw unavailable("Pi did not reopen the exact existing session; no prompt was sent.");
     sessionId = state.sessionId; sessionFile = selectedFile;
@@ -323,7 +328,9 @@ async function runPiTurn(dir: string, entry: Entry): Promise<void> {
         const active = Array.isArray(observed?.tools) ? observed.tools : [];
         if (observed?.append_hash !== piInstructionsHash(portable.instructions) || !Array.isArray(observed.context_paths) || observed.context_paths.length ||
             JSON.stringify(skills) !== JSON.stringify(portable.skills)) throw unavailable("Pi did not retain the pinned instructions, project context or selected skills; no model prompt was sent.");
-        if (observed.session_id !== sessionId || observed.session_file !== sessionFile || observed.catalog_hash !== portable.catalog_hash || observed.restore_source !== "pi_transcript") throw unavailable("Pi tool restoration does not belong to the exact session and pinned catalog; no model prompt was sent.");
+        const observedFile = typeof observed.session_file === "string" && resolve(observed.session_file) === observed.session_file
+          ? installationPath(observed.session_file) : undefined;
+        if (observed.session_id !== sessionId || observedFile !== sessionFile || observed.catalog_hash !== portable.catalog_hash || observed.restore_source !== "pi_transcript") throw unavailable("Pi tool restoration does not belong to the exact session and pinned catalog; no model prompt was sent.");
         const restored = Array.isArray(observed.restored_tools) ? observed.restored_tools : [];
         if (!Array.isArray(observed.restored_tools) || restored.some(name => !selection.restorable.includes(String(name))) || !Array.isArray(observed.invalid_history_tools) || observed.invalid_history_tools.length) throw unavailable("Pi's historical tool loadout is outside the pinned capability selection; no model prompt was sent.");
         const expectedActive = new Set([...selection.active, ...restored.map(String)]);

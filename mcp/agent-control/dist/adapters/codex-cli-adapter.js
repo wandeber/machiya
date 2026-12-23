@@ -16,7 +16,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ControllerError } from "../core/errors.js";
-import { agentRuntimeDir } from "../core/paths.js";
+import { agentRuntimeDir, defaultControlHome } from "../core/paths.js";
+import { credentialIdentityPath, installationPath } from "../core/machiya-identity.js";
 import { enqueueCliJob, requestCliStop } from "./codex-cli-runner.js";
 import { compiledSnapshotHash } from "../core/agent-definition-inventory.js";
 const unsupported = (message) => new ControllerError(message, "unsupported_operation");
@@ -45,6 +46,11 @@ function configuredAgent(value) {
 }
 function agentRuntimeDirFromData(data) {
     return dirname(data.dir);
+}
+/** Preserve historical job bytes for deduplication, including runtime paths
+ * in a flow or quota fence. New workers record the current physical paths. */
+function workerJobPath(data, path) {
+    return installationPath(data.dir) !== data.dir ? credentialIdentityPath(path) : installationPath(path);
 }
 export class CodexCliAdapter {
     kind = "codex-cli";
@@ -101,7 +107,7 @@ export class CodexCliAdapter {
             data.flow_instance_id = flowId;
             data.step_instance_id = stepId;
             if (data.sandbox === "workspace-write" && typeof writableRoot === "string")
-                data.flow_writable_root = resolve(writableRoot);
+                data.flow_writable_root = installationPath(resolve(writableRoot));
         }
         mkdirSync(data.dir, { recursive: true, mode: 0o700 });
         if (existsSync(join(data.dir, "state.json")))
@@ -121,7 +127,7 @@ export class CodexCliAdapter {
         data.executable = configured?.executable ?? (process.platform === "win32" ? requireCodexExecutable() : process.env.AGENT_CONTROL_CODEX_CLI_BIN ?? "codex");
         if (typeof input.metadata?.permission_db_path === "string" && input.metadata.permission_db_path !== ":memory:") {
             data.access_agent_id = input.agent.agent_id;
-            data.access_db_path = input.metadata.permission_db_path;
+            data.access_db_path = installationPath(input.metadata.permission_db_path);
         }
         if (input.metadata?.approval_policy === "on-request")
             data.approval_policy = "on-request";
@@ -143,7 +149,8 @@ export class CodexCliAdapter {
     }
     async continueFlow(input, flowId, stepId) {
         const previous = input.agent.backend_handle;
-        if (previous.dir !== join(agentRuntimeDir(input.agent.run_id, input.agent.agent_id), "codex-cli") ||
+        const ownerDir = join(agentRuntimeDir(input.agent.run_id, input.agent.agent_id), "codex-cli");
+        if ((previous.dir !== ownerDir && (typeof previous.dir !== "string" || resolve(previous.dir) !== previous.dir || installationPath(previous.dir) !== ownerDir)) ||
             resolve(previous.cwd) !== resolve(input.agent.repo_dir ?? process.cwd()) || previous.flow_instance_id !== flowId) {
             throw unsupported("CLI flow continuation does not match the existing execution owner.");
         }
@@ -162,7 +169,7 @@ export class CodexCliAdapter {
         const data = { ...previous, step_instance_id: stepId,
             sandbox: input.metadata?.sandbox === "read_only" ? "read-only" : "workspace-write",
             flow_writable_root: input.metadata?.sandbox === "workspace" && typeof input.metadata.flow_writable_root === "string"
-                ? resolve(input.metadata.flow_writable_root) : undefined };
+                ? workerJobPath(previous, resolve(input.metadata.flow_writable_root)) : undefined };
         await this.launch(data, input.prompt ?? "", false, input.agentToken, input.attachments ?? [], true);
         return { backend: this.kind, id: input.agent.agent_id, data: { ...data } };
     }
@@ -209,7 +216,7 @@ export class CodexCliAdapter {
             : undefined;
         let interactiveRequested = Boolean(data.approval_policy || snapshotPath);
         if (data.access_db_path && data.access_agent_id) {
-            const db = new Database(data.access_db_path);
+            const db = new Database(installationPath(data.access_db_path));
             try {
                 interactiveRequested ||= Boolean(new AgentAccessStore(db).getAgentAccess(data.access_agent_id).requested);
             }
@@ -224,7 +231,7 @@ export class CodexCliAdapter {
         if (!initial && data.codex_account)
             await verifyCodexAccount(data.codex_account.id, data.codex_account);
         const job = { codex_account: data.codex_account, executable: data.executable ?? process.env.AGENT_CONTROL_CODEX_CLI_BIN ?? "codex", args, cwd: data.cwd, prompt,
-            ...(recovery ? { quota_turn: recovery.turn, quota_fence: recovery.fence,
+            ...(recovery ? { quota_turn: recovery.turn, quota_fence: { ...recovery.fence, database: workerJobPath(data, recovery.fence.database) },
                 idempotency_key: JSON.stringify(["quota", recovery.turn, recovery.fence.generation]) } : {}),
             ...(flowStart ? { idempotency_key: JSON.stringify([data.flow_instance_id, data.step_instance_id]) } : {}),
             ...(profilePath ? { profile_path: profilePath, profile_hash: data.profile_hash } : {}),
@@ -238,7 +245,7 @@ export class CodexCliAdapter {
         // separate short lock, so a finishing supervisor cannot lose a new message.
         const bundledRunner = fileURLToPath(new URL("./codex-cli-runner.js", import.meta.url));
         const runner = existsSync(bundledRunner) ? bundledRunner : fileURLToPath(new URL("../../dist/adapters/codex-cli-runner.js", import.meta.url));
-        const env = { ...process.env };
+        const env = { ...process.env, AGENT_CONTROL_HOME: defaultControlHome() };
         delete env.AGENT_CONTROL_TOKEN;
         delete env.AGENT_CONTROL_ADMIN_KEY;
         if (existsSync(join(data.dir, "credential")))
@@ -275,7 +282,7 @@ export class CodexCliAdapter {
         const data = handle.data, state = this.state(data);
         let permissionId;
         if (state.status === "running" && data.access_db_path && data.access_agent_id) {
-            const db = new Database(data.access_db_path);
+            const db = new Database(installationPath(data.access_db_path));
             try {
                 permissionId = new PermissionRequests(db).list([data.access_agent_id]).find(request => request.state === "pending" && request.thread_id === state.thread_id)?.request_id;
             }

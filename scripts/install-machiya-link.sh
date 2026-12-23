@@ -105,4 +105,5 @@ for (const name of ["agent-office", "agent-sprite"]) {
   try { fs.renameSync(temporary, link); } finally { fs.rmSync(temporary, { force: true }); }
 }
 JS
+node "$PLUGIN_ROOT/scripts/migrate-agent-catalog.mjs" >/dev/null
 echo "$DESTINATION_DIR/machiya"

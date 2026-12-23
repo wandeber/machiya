@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { containsPath } from "./portable-resources.js";
-import { installationHome, installationPath } from "./machiya-identity.js";
+import { credentialIdentityPath, installationHome, installationPath } from "./machiya-identity.js";
 /** Native clients can report Windows paths with different casing or separators. */
 export function sameNativePath(left, right) {
     if (left === right)
@@ -39,7 +39,7 @@ export function credentialsRoot(dbPath = defaultStatePath()) {
     // created the records. A stable database-specific sibling prevents one
     // overridden AGENT_CONTROL_DB from deleting another database's secrets while
     // preserving the historical path for the default state database.
-    const authorityPath = dbPath === ":memory:" ? dbPath : resolve(dbPath);
+    const authorityPath = dbPath === ":memory:" ? dbPath : credentialIdentityPath(resolve(dbPath));
     const namespace = createHash("sha256").update(authorityPath).digest("hex").slice(0, 20);
     return join(controlHome, `credentials-${namespace}`);
 }

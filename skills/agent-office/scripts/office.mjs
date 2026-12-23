@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { randomUUID } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -209,7 +209,9 @@ function prepareExistingBinding() {
   // Match the launcher’s ABI cache without installing dependencies or downloading anything.
   const require = createRequire(new URL("package.json", runtime));
   const { version } = require("better-sqlite3/package.json");
-  const cache = process.env.AGENT_CONTROL_NATIVE_CACHE || join(homedir(), ".cache", "agent-control", "native");
+  const canonical = join(homedir(), ".cache", "machiya", "native");
+  const legacy = join(homedir(), ".cache", "agent-control", "native");
+  const cache = process.env.AGENT_CONTROL_NATIVE_CACHE || (existsSync(canonical) || !existsSync(legacy) ? canonical : legacy);
   const binding = join(cache, "better-sqlite3", version, `${process.platform}-${process.arch}-${process.versions.modules}`, "better_sqlite3.node");
   try {
     if (statSync(binding).isFile()) process.env.AGENT_CONTROL_SQLITE_BINDING = binding;
@@ -230,7 +232,7 @@ async function checkCaller(command, id, departmentId) {
   const path = defaultStatePath();
   try { statSync(path); } catch (error) {
     if (error.code === "ENOENT" && !hasToken) return;
-    throw new OfficeError("Agent Control could not verify the current Office caller.");
+    throw new OfficeError("Machiya could not verify the current Office caller.");
   }
 
   prepareExistingBinding();
@@ -283,7 +285,7 @@ async function connect() {
       || !/^\d{1,5}$/.test(apiPort ?? "") || Number(apiPort) < 1 || Number(apiPort) > 65535) throw new Error();
     return { origin: ui.origin, api: `http://localhost:${apiPort}` };
   } catch {
-    throw new OfficeError("The local Agent Control console could not be opened. Check the Agent Control runtime.");
+    throw new OfficeError("The local Machiya console could not be opened. Check the Machiya runtime.");
   }
 }
 
@@ -475,12 +477,14 @@ async function save(company) {
 try {
   const command = parseCommand(process.argv.slice(2));
   if (command) {
+    const { normalizeMachiyaEnvironment } = await import(new URL("dist/core/machiya-identity.js", runtime));
+    normalizeMachiyaEnvironment();
     const result = await run(command);
     console.log(JSON.stringify(result, null, 2));
   } else {
     help();
   }
 } catch (error) {
-  console.error(error instanceof OfficeError ? error.message : "The local Office command could not complete. Check the Agent Control runtime and current Office state.");
+  console.error(error instanceof OfficeError ? error.message : "The local Office command could not complete. Check the Machiya runtime and current Office state.");
   process.exitCode = 1;
 }

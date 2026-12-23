@@ -77,3 +77,22 @@ test("verifies activation before moving links or restarting a service", async ()
   } })).rejects.toThrow("did not verify");
   expect(dependencies.installLinks).not.toHaveBeenCalled();
 });
+
+
+test("updates an older canonical plugin only when its shared listener is idle", async () => {
+  const { dependencies } = installedLegacy();
+  let version = "0.3.1", sessions = 2;
+  const upgradeCodex = vi.fn(async () => { version = "0.3.2"; });
+  const config = { ...dependencies, expectedVersion: "0.3.2", upgradeCodex,
+    codexPlan: async () => ({ legacyInstalled: true, legacyEnabled: false, canonicalInstalled: true, canonicalEnabled: true, canonicalVersion: version }),
+    serviceStatus: async () => ({ label: "dev.machiya.mcp", sessions }),
+    openCodePlan: async () => undefined
+  };
+  expect(await advanceIdentityUpgrade(config)).toEqual({ status: "deferred", reason: "active-mcp-sessions" });
+  expect(upgradeCodex).not.toHaveBeenCalled();
+  sessions = 0;
+  expect(await advanceIdentityUpgrade(config)).toEqual({ status: "complete" });
+  expect(upgradeCodex).toHaveBeenCalledTimes(1);
+  expect(await advanceIdentityUpgrade(config)).toEqual({ status: "complete" });
+  expect(upgradeCodex).toHaveBeenCalledTimes(1);
+});

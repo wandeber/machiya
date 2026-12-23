@@ -14,6 +14,7 @@ import { AgentAccessStore } from "../core/agent-access.js";
 import { runInteractiveCliTurn, type InteractiveCliJob } from "./codex-cli-interactive.js";
 import { verifyQuotaBeforeDispatch } from "../usage/codex-capacity.js";
 import { claimQuotaTurn, permitsCodexQuotaDispatch, type CodexQuotaFence } from "../usage/codex-quota-policy.js";
+import { installationPath } from "../core/machiya-identity.js";
 
 export interface CliJob { quota_turn?: string; quota_fence?: CodexQuotaFence; codex_account?: CodexAccountBinding; idempotency_key?: string; executable: string; args: string[]; cwd: string; prompt: string; profile_path?: string; profile_hash?: string; interactive?: Omit<InteractiveCliJob, "executable" | "cwd" | "prompt" | "profile_path" | "profile_hash">; }
 export interface CliState { status: "running" | "queued" | "waiting_for_input" | "completed" | "failed" | "stopped" | "blocked"; thread_id?: string; turn_id?: string; runtime_turn_id?: string; transport?: "app-server"; updated_at: string; exit_code?: number | null; error?: ReturnType<typeof workerError>; quota_intervention?: boolean; }
@@ -67,7 +68,7 @@ export function enqueueCliJob(dir: string, job: CliJob, initial: boolean): strin
 function quotaDispatch<T>(job: CliJob, action: () => T, thread?: string): { allowed: true; value: T } | { allowed: false } {
   const { quota_fence: fence, quota_turn: turn, codex_account: account } = job;
   if (!fence || !turn || !account) return { allowed: false };
-  const db = new Database(fence.database, { fileMustExist: true });
+  const db = new Database(installationPath(fence.database), { fileMustExist: true });
   try {
     // Order a dispatch against a policy change or durable stop from another
     // controller. For exec, the queue claim is the process-launch boundary.
@@ -169,13 +170,14 @@ export async function supervise(dir: string): Promise<void> {
             release(); return;
           }
         } else claim();
-        const args = [...next.job.args, ...(session ? ["resume", session] : []), "-"];
+        const args = [...next.job.args.map((argument, index) => next.job.args[index - 1] === "--add-dir" ? installationPath(argument) : argument),
+          ...(session ? ["resume", session] : []), "-"];
         appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.prompt", text: next.job.prompt, created_at: new Date().toISOString() }) + "\n", { mode: 0o600 });
         let interactive = state.transport === "app-server" || Boolean(
           next.job.interactive?.approval_policy || next.job.interactive?.snapshot_path
         );
         if (next.job.interactive) {
-          const accessDb = new Database(next.job.interactive.db_path);
+          const accessDb = new Database(installationPath(next.job.interactive.db_path));
           try { interactive ||= Boolean(new AgentAccessStore(accessDb).getAgentAccess(next.job.interactive.agent_id).requested); }
           finally { accessDb.close(); }
         }

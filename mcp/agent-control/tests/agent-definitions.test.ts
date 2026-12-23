@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AgentDefinitionService, assertCatalogMutationAuthority } from "../src/agent-definitions.js";
 import {
   AgentDefinitionCatalog,
+  MACHIYA_PLUGIN_ID,
   REQUIRED_AGENT_CONTROL_MCP,
   REQUIRED_AGENT_CONTROL_PLUGIN,
   type AgentDefinitionEditable
@@ -248,4 +249,25 @@ describe("bundled configured agents", () => {
     expect(store.get({ definitionId: definition_id }).definition.capabilities_mode).toBe("custom");
     expect(custom.definition.bundled_key).toBe("development-context");
   });
+});
+
+
+it("migrates only reusable Machiya selections and defaults fresh definitions to the canonical plugin", () => {
+  const store = catalog();
+  const root = join(dirname(dirname(store.path)), "machiya-package");
+  const skill = join(root, "skills", "agent-office", "SKILL.md");
+  mkdirSync(join(root, ".codex-plugin"), { recursive: true });
+  mkdirSync(dirname(skill), { recursive: true });
+  writeFileSync(join(root, ".codex-plugin", "plugin.json"), '{"name":"machiya"}');
+  writeFileSync(skill, "fixture");
+  const old = store.configure({ operation: "create", expected_revision: store.list().revision, patch: {
+    ...editable("Existing"), plugins: [{ id: REQUIRED_AGENT_CONTROL_PLUGIN, enabled: true, skills: [{ path: "/fixture/plugins/cache/agent-control/agent-control/0.3.0/skills/agent-office/SKILL.md", enabled: false }] }]
+  } }).definition;
+  const fresh = store.configure({ operation: "create", expected_revision: store.list().revision, patch: { ...editable("Fresh"), plugins: [] } }).definition;
+  expect(fresh.plugins).toEqual([{ id: MACHIYA_PLUGIN_ID, enabled: true }]);
+  expect(store.migrateMachiyaSelections(root).migrated).toBe(1);
+  expect(store.get({ definitionId: old.definition_id }).definition).toEqual({ ...old,
+    plugins: [{ id: MACHIYA_PLUGIN_ID, enabled: true, skills: [{ path: skill, enabled: false }] }] });
+  expect(store.get({ definitionId: fresh.definition_id }).definition).toEqual(fresh);
+  expect(store.migrateMachiyaSelections(root).migrated).toBe(0);
 });

@@ -14,6 +14,7 @@ import { AgentAccessStore } from "../core/agent-access.js";
 import { runInteractiveCliTurn } from "./codex-cli-interactive.js";
 import { verifyQuotaBeforeDispatch } from "../usage/codex-capacity.js";
 import { claimQuotaTurn, permitsCodexQuotaDispatch } from "../usage/codex-quota-policy.js";
+import { installationPath } from "../core/machiya-identity.js";
 export function writeState(dir, state) { save(join(dir, "state.json"), state); }
 function save(path, value) {
     const temp = `${path}.${randomUUID()}.tmp`;
@@ -78,7 +79,7 @@ function quotaDispatch(job, action, thread) {
     const { quota_fence: fence, quota_turn: turn, codex_account: account } = job;
     if (!fence || !turn || !account)
         return { allowed: false };
-    const db = new Database(fence.database, { fileMustExist: true });
+    const db = new Database(installationPath(fence.database), { fileMustExist: true });
     try {
         // Order a dispatch against a policy change or durable stop from another
         // controller. For exec, the queue claim is the process-launch boundary.
@@ -224,11 +225,12 @@ export async function supervise(dir) {
                 }
                 else
                     claim();
-                const args = [...next.job.args, ...(session ? ["resume", session] : []), "-"];
+                const args = [...next.job.args.map((argument, index) => next.job.args[index - 1] === "--add-dir" ? installationPath(argument) : argument),
+                    ...(session ? ["resume", session] : []), "-"];
                 appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.prompt", text: next.job.prompt, created_at: new Date().toISOString() }) + "\n", { mode: 0o600 });
                 let interactive = state.transport === "app-server" || Boolean(next.job.interactive?.approval_policy || next.job.interactive?.snapshot_path);
                 if (next.job.interactive) {
-                    const accessDb = new Database(next.job.interactive.db_path);
+                    const accessDb = new Database(installationPath(next.job.interactive.db_path));
                     try {
                         interactive ||= Boolean(new AgentAccessStore(accessDb).getAgentAccess(next.job.interactive.agent_id).requested);
                     }

@@ -1,9 +1,9 @@
 ---
 name: agent-sprite
-description: Design, generate, validate, and apply animated characters for saved agents in Agent Control Office. Use for an Office character, a 4 × 6 or 4 × 4 PNG sprite sheet, or an artist brief.
+description: Design, generate, validate, and apply animated characters for saved agents in Machiya Office. Use for an Office character, a 4 × 6 or 4 × 4 PNG sprite sheet, or an artist brief.
 ---
 
-# Agent Control Office characters
+# Machiya Office characters
 
 Resolve the saved agent with `agent_definition_get`, passing the requested name or ID. Use its returned `definition_id` for the appearance. Use `agent_definition_list` to resolve a name that was unavailable or ambiguous. A running worker has a separate ID.
 
@@ -48,12 +48,12 @@ Before applying, inspect every cell individually and play the loops at 40–64 p
 
 Apply an appearance when the user requests it. For a generation or artist brief alone, deliver the asset or brief and the intended target if specified.
 
-Resolve the directory for the installed `agent-office` skill and use its local script. From the Agent Control repository, the equivalent directory is `skills/agent-office`.
+Resolve the directory for the installed `agent-office` skill and use its local script. From the Machiya repository, the equivalent directory is `skills/agent-office`.
 
 ```bash
 node "$AGENT_OFFICE_SKILL_DIR/scripts/office.mjs" appearance "$DEFINITION_ID" "$PNG_PATH"
 ```
 
-Use `corgi` instead of the PNG path to select the included corgi. Use `robot` to restore the default. The script uses the local Agent Control server and returns the target `definitionId` and `updated: true` on success.
+Use `corgi` instead of the PNG path to select the included corgi. Use `robot` to restore the default. The script uses the local Machiya server and returns the target `definitionId` and `updated: true` on success.
 
 In the browser console, open the agent in Settings → Agents and use **Office character** to choose a preset or upload the PNG. Confirm the result in that setting and in Office when the browser is available. If visual verification is unavailable, report the saved result from the command and provide the PNG path for a custom character.

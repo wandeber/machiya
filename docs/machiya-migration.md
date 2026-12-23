@@ -12,7 +12,8 @@ The native startup check prepares and verifies the old WebKit profile before
 creating a window. It then creates the canonical state alias and a private,
 consistent SQLite backup at `~/.machiya/identity-migration/state.sqlite`.
 The backup includes committed WAL writes and is retained for recovery.
-The previous physical authority and credentials stay in place. The backup
+The previous physical authority and credentials stay in place until the
+physical relocation can run with all state writers stopped. The backup
 directory must be private. An invalid or truncated recovery file stops the
 upgrade and remains available for inspection.
 
@@ -26,7 +27,8 @@ using the workspace port, a custom port setting or an unknown format requires
 review. The migration never merges independent profiles.
 
 After the workspace opens, the installation helper migrates the existing Codex
-plugin and its approval policy, establishes the stable CLI and skill links,
+plugin and its approval policy, updates an older canonical plugin when idle,
+relocates saved capability selections, establishes the stable CLI and skill links,
 and switches the launch agent once its current MCP sessions have closed.
 OpenCode's configuration and skill links are updated when OpenCode and
 OpenChamber are closed. The helper retries deferred work every minute while
@@ -121,6 +123,45 @@ and SQLite backup before opening the old database. Custom homes and database
 overrides keep their existing paths. Codex marketplace, launchd and OpenCode
 automation in the desktop installer is specific to macOS.
 
+## Physical state relocation on macOS
+
+Starting with Desktop 0.1.14 and MCP 0.3.2, the state directory can become a
+physical `~/.machiya` directory. The old pathname remains a verified symlink
+for immutable execution snapshots and stored worker paths. A private marker
+inside the controller home preserves the original credential namespace and
+custom database scope hashes. Fresh installations need no marker. Custom
+homes and database overrides retain their explicit location.
+
+The desktop startup helper attempts relocation when the installed canonical
+launchers support the new layout, no related launch agent is registered, and
+no state writer or OpenCode process is active. Otherwise the verified forward
+alias remains usable until a coordinated maintenance window. The move never
+runs with a live SQLite writer and preserves a new, independently verified
+SQLite backup alongside the previous migration backup.
+
+For an existing installation, close Machiya and OpenChamber/OpenCode, finish
+or pause managed workers safely, and stop the Machiya launch agent. Use the
+newly installed canonical plugin package's private maintenance script:
+
+```bash
+node "$plugin_root/mcp/agent-control/runtime/physical-home-migration.mjs" plan
+node "$plugin_root/mcp/agent-control/runtime/physical-home-migration.mjs" migrate
+```
+
+The migration verifies the source inode, alias, backup and quiescence. It
+recovers an interrupted filesystem transition using its private journal.
+Afterward, run the new package's `service.mjs install`, reopen the canonical
+app and OpenCode, verify the state and a read-only MCP request, and authorize
+Telegram's new Keychain service if requested. The native authorization copies
+and verifies the legacy registration without removing it; the current storage
+scope and Telegram session data remain intact. AirPods Mute never starts
+recording automatically after the app restarts.
+
+To restore the previous physical layout, stop all state clients again and use
+`physical-home-migration.mjs rollback` from the new runtime before starting
+older binaries. Preserve the old directory alias and immutable plugin cache
+for historical execution identities.
+
 ## Desktop release checks
 
 The desktop service queries GitHub Releases for `wandeber/machiya` on launch
@@ -136,7 +177,7 @@ The app never installs a download or restarts during a check.
 
 ## Compatibility and rollback
 
-The legacy physical authority, credential namespace, Telegram Keychain service
+The legacy home alias, credential namespace, prior Telegram Keychain entries
 and Windows DPAPI name, persisted MCP protocol and tool identifiers, office IPC
 identities and pinned plugin caches remain valid. They are part of existing
 data and interoperability contracts. Retain the old project-path symlink when
@@ -152,6 +193,6 @@ agent and verify the listener. Restore the earlier CLI links if required by the
 old package, and replace the canonical desktop app with the preserved signed
 legacy bundle. The old WebKit profile is retained for that bundle. Changes made
 in the new profile after activation may need to be carried back before rollback.
-Keep the canonical state alias and both profiles until rollback has been
-verified. The controller's authoritative state continues to use its original
-physical directory throughout.
+Keep both profiles and the historical state alias until rollback has been
+verified. The physical relocation preserves the database inode, credential
+namespace and original paths through the reverse alias.

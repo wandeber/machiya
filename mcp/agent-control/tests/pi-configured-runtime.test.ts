@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "smol-toml";
@@ -10,6 +11,7 @@ import { preparePiConfiguredRuntime } from "../src/adapters/pi-configured-runtim
 import { compileAgentConfiguration, compiledSnapshotHash, type AgentDefinitionInventory } from "../src/core/agent-definition-inventory.js";
 import { REQUIRED_AGENT_CONTROL_MCP, REQUIRED_AGENT_CONTROL_PLUGIN, type AgentDefinition } from "../src/core/agent-definitions.js";
 import { brokerResourceUri } from "../src/adapters/pi-mcp-broker.js";
+import { relocatePhysicalHome } from "../src/core/physical-home-migration.js";
 
 const fixture = vi.hoisted(() => ({ inventory: {} as any, root: {}, plugin: {}, calls: [] as Array<{ method: string; params: any }>, unavailable: false, alias: false, controlViaPlugin: false, largeCatalog: false, selectedApp: false, missingPublicTool: false, appResources: [] as any[], appTemplates: [] as any[], appToolResult: undefined as any, appOutputSchema: undefined as any }));
 vi.mock("../src/core/agent-definition-inventory.js", async original => ({ ...await original<typeof import("../src/core/agent-definition-inventory.js")>(), loadAgentDefinitionInventory: async () => fixture.inventory }));
@@ -66,7 +68,7 @@ beforeEach(() => {
     plugins: [REQUIRED_AGENT_CONTROL_PLUGIN, "selected@fixture"].map(id => ({ id, name: id, required: id === REQUIRED_AGENT_CONTROL_PLUGIN, available: true, enabled_by_default: true, bundled_skills: [], bundled_mcp_servers: [{ name: id === REQUIRED_AGENT_CONTROL_PLUGIN ? REQUIRED_AGENT_CONTROL_MCP : "selected", root_transport: true }], bundled_apps: [] })), skills: [], mcp_servers: [{ name: "agent_control", required: true, available: true, enabled_by_default: true }], apps: [] } satisfies AgentDefinitionInventory;
 });
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
-async function start() {
+async function start(dbPath = join(root, "state.sqlite")) {
   if (fixture.selectedApp) {
     fixture.inventory.plugins[1].bundled_apps.push({ id: "selected-app", name: "Selected app" });
     fixture.inventory.apps.push({ id: "selected-app", name: "Selected app", available: true, enabled_by_default: false });
@@ -74,8 +76,8 @@ async function start() {
   const definition: AgentDefinition = { definition_id: "11111111-1111-4111-8111-111111111111", name: "Pi fixture", description: "", instructions: "Own fixture instructions", model: "yoda", model_provider: "softec", reasoning_effort: "off", plugins: [{ id: "selected@fixture", enabled: true }], skills: [], mcp_servers: [], created_at: "2026-11-07T00:00:00.000Z", updated_at: "2026-11-07T00:00:00.000Z" };
   const compiled = compileAgentConfiguration(definition, "catalog", fixture.inventory, root), snapshot = { ...compiled, execution_agent_id: "worker" };
   mkdirSync(join(root, "pi-config")); const path = join(root, "snapshot.json"); writeFileSync(path, JSON.stringify(snapshot));
-  const db = new Database(join(root, "state.sqlite")); db.exec("create table if not exists agents(agent_id text,run_id text,unregistered_at text);delete from agents;insert into agents values ('worker','run',NULL)"); db.close();
-  const runtime = await preparePiConfiguredRuntime({ dir: root, snapshot_path: path, snapshot_hash: compiledSnapshotHash(snapshot), principal: { agent_id: "worker", run_id: "run", db_path: join(root, "state.sqlite"), token: "worker-credential" }, bindThread: vi.fn() });
+  const db = new Database(dbPath); db.exec("create table if not exists agents(agent_id text,run_id text,unregistered_at text);delete from agents;insert into agents values ('worker','run',NULL)"); db.close();
+  const runtime = await preparePiConfiguredRuntime({ dir: root, snapshot_path: path, snapshot_hash: compiledSnapshotHash(snapshot), principal: { agent_id: "worker", run_id: "run", db_path: dbPath, token: "worker-credential" }, bindThread: vi.fn() });
   cleanups.push(() => runtime.close()); return runtime;
 }
 async function connectBroker() {
@@ -130,6 +132,28 @@ it("verifies the native plugin transport when effective root config contains onl
   const read = fixture.calls.find(call => call.method === "plugin/read");
   expect(read?.params).toEqual({ pluginName: "agent-control", marketplacePath: "/fixture/marketplace.json" });
   expect(fixture.calls.findIndex(call => call.method === "plugin/read")).toBeLessThan(fixture.calls.findIndex(call => call.method === "thread/start"));
+});
+
+it.skipIf(process.platform === "win32")("uses the unmodified legacy plugin transport and worker database binding after physical relocation", async () => {
+  fixture.controlViaPlugin = true;
+  const home = realpathSync(root), legacy = join(home, ".agent-control");
+  mkdirSync(legacy, { mode: 0o700 });
+  vi.stubEnv("HOME", home); vi.stubEnv("AGENT_CONTROL_HOME", undefined);
+  const packageMcp = join(root, "codex", "plugins", "cache", "agent-control", "agent-control", "0.2.32", ".mcp.json");
+  const helper = 'cat "${AGENT_CONTROL_HOME:-$HOME/.agent-control}/mcp-headers.json"';
+  const headers = JSON.stringify({ Authorization: "Bearer " + "a".repeat(64) });
+  const transport = JSON.stringify({ mcpServers: { agent_control: { type: "http", url: "http://localhost:19432/mcp", http_headers_helper: helper } } });
+  writeFileSync(packageMcp, transport);
+  writeFileSync(join(legacy, "mcp-service.json"), JSON.stringify({ port: 19432, token: "a".repeat(64) }));
+  writeFileSync(join(legacy, "mcp-headers.json"), headers);
+  relocatePhysicalHome(home, "migrate", () => {});
+  const runtime = await start(join(legacy, "state.sqlite"));
+  expect(runtime.tools).toContain("mcp__agent_control_bridge__agent_control__backend_list");
+  expect(execFileSync("/bin/sh", ["-c", helper], { encoding: "utf8" })).toBe(headers);
+  const client = await connectBroker();
+  const call = await client.callTool({ name: "agent_control__backend_list", arguments: {} });
+  expect(call.isError).not.toBe(true);
+  expect(readFileSync(packageMcp, "utf8")).toBe(transport);
 });
 
 it("rechecks the pinned plugin source before forwarding a worker credential", async () => {

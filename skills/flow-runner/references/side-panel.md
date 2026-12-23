@@ -1,6 +1,6 @@
 # Integrated Codex Panel
 
-Use the native Agent Control MCP App, opened with
+Use the native Machiya MCP App, opened with
 `mcp__agent_control__open_agent_control_console`, in the initiating user
 conversation. Omit `run_id` to follow the latest run, or supply a known run to
 select it. The default screen is Subagents; Full console is a separate screen.

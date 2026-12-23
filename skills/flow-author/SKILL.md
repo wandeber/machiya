@@ -1,12 +1,12 @@
 ---
 name: flow-author
-description: Use when the user wants to design, create, or refine a declarative Agent Control flow config from a workflow idea, including roles, steps, artifacts, report schemas, and transitions.
+description: Use when the user wants to design, create, or refine a declarative Machiya flow config from a workflow idea, including roles, steps, artifacts, report schemas, and transitions.
 ---
 
 # Flow Author
 
-Use this skill to turn a user's workflow intent into an Agent Control flow
-config. Prefer YAML flow packages for repository-authored flows. Agent Control
+Use this skill to turn a user's workflow intent into an Machiya flow
+config. Prefer YAML flow packages for repository-authored flows. Machiya
 also accepts JSON, but YAML is easier to review for multi-agent workflows.
 New roles without an executor choice default to Pi. Keep harness independent of
 model/provider, preserve explicit backend choices and consult runtime compatibility.
@@ -15,7 +15,7 @@ phases requiring host evidence commands, work packages or other non-portable
 capabilities; never silently change a selected agent to obtain availability.
 
 For transition semantics, notification patterns, artifact handoffs,
-subscriptions, and visual relationship guidance, use the Agent Control flow
+subscriptions, and visual relationship guidance, use the Machiya flow
 patterns reference at `docs/flow-patterns.md` when that repository path is
 available.
 
@@ -60,7 +60,7 @@ modify an installed plugin cache to create a project flow.
   does not authorize executing a destructive database reset/delete. Preserve
   migration history, necessary schema tooling, and actual external contracts.
   Keep this policy conditional for non-software flows.
-- Keep Agent Control generic: do not bake one workflow's result labels into the
+- Keep Machiya generic: do not bake one workflow's result labels into the
   runtime contract.
 - Model real documents as named artifacts referenced from step `inputs` and
   `outputs`. Keep semantic reports, ledgers, decisions, and check receipts as
@@ -105,13 +105,13 @@ modify an installed plugin cache to create a project flow.
 - Avoid `waits_for` as workflow state. A step depends on artifacts or on a
   transition, not on a visual wait edge.
 - Do not duplicate runtime details in prompt files. Active steps receive
-  generated runtime and reporting contracts from Agent Control.
+  generated runtime and reporting contracts from Machiya.
 - Put project-authored flow packages under `.agents/flows/<flow-id>/flow.yaml`.
   Local IDs replace matching installed IDs; prompts resolve relative to the local package.
 - Put shared user-authored flow packages under the user flow catalog unless the user
   explicitly asks to edit bundled repository flows. The default user catalog is
-  `${AGENT_CONTROL_USER_DIR:-$HOME/.agent-control}/flows`, and it can be
-  overridden with `AGENT_CONTROL_USER_FLOW_CATALOG_DIR`. Create the directory
+  `${MACHIYA_HOME:-${MACHIYA_USER_DIR:-${AGENT_CONTROL_HOME:-${AGENT_CONTROL_USER_DIR:-$HOME/.machiya}}}}/flows`, and it can be
+  overridden with `MACHIYA_USER_FLOW_CATALOG_DIR`. Create the directory
   if it does not exist before writing a user flow package.
 
 ## Minimal Shape
@@ -171,12 +171,12 @@ The step prompt and artifact contract stay in the flow.
 - Material user questions have a configured handback route and reach the
   original conversation's available question interface. Isolated workers receive
   the accepted constraints and cannot approve an unresolved choice themselves.
-- Repo-authored flow files validate with `agentctl flow validate --config-file
+- Repo-authored flow files validate with `machiya flow validate --config-file
   <flow.yaml>`, including prompt file existence relative to that config file.
-- The canonical schema is available with `agentctl flow schema`.
+- The canonical schema is available with `machiya flow schema`.
 
-When Agent Control is available, validate the finished config with
-`flow_validate_config` or `agentctl flow validate` before handing it back.
+When Machiya is available, validate the finished config with
+`flow_validate_config` or `machiya flow validate` before handing it back.
 
 ## Efficient Phase Contracts
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -8,6 +8,8 @@ import { piSandboxCommand } from "../src/adapters/pi-sandbox.js";
 import { createDefaultAdapterRegistry } from "../src/adapters/registry.js";
 import type { AgentHandle } from "../src/core/types.js";
 import type { CompiledAgentConfiguration } from "../src/core/agent-definition-inventory.js";
+import Database from "../src/storage/database.js";
+import { relocatePhysicalHome } from "../src/core/physical-home-migration.js";
 
 let directory: string, repository: string, original: NodeJS.ProcessEnv;
 const handles: AgentHandle[] = [];
@@ -64,7 +66,10 @@ process.stdin.on('end',()=>{if(!process.env.PI_FIXTURE_IGNORE_EOF)process.exit(0
 });
 afterEach(async () => {
   for (const handle of handles.splice(0)) { try { await new PiRpcAdapter().stop(handle, { mode: "kill" }); } catch { /* An asserted unavailable runtime may already be gone. */ } }
-  vi.restoreAllMocks(); process.env = original; rmSync(directory, { recursive: true, force: true });
+  vi.restoreAllMocks();
+  for (const name of Object.keys(process.env)) if (!(name in original)) delete process.env[name];
+  Object.assign(process.env, original);
+  rmSync(directory, { recursive: true, force: true });
 });
 async function start(prompt = "hello", sandbox = "workspace") {
   const handle = await new PiRpcAdapter().start({ agent: { agent_id: "pi-test", run_id: "run-test", repo_dir: repository } as any,
@@ -105,6 +110,40 @@ it.skipIf(!supported)("persists and reopens the exact Pi session and renders onl
   expect(config).not.toContain("unrelated-private-credential"); expect(config).not.toContain('"other"');
   expect(JSON.stringify(handle)).not.toContain("existing-helper");
   expect(adapter.readUsage(handle)).toMatchObject({ input_tokens: 24, output_tokens: 8, total_tokens: 32, cached_input_tokens: 4, model: "yoda" });
+});
+it.skipIf(!supported)("resumes the exact Pi flow session with migrated artifact paths and rejects nested session aliases", async () => {
+  const home = realpathSync(directory), legacy = join(home, ".agent-control"), canonical = join(home, ".machiya");
+  mkdirSync(legacy, { mode: 0o700 });
+  process.env.HOME = home; process.env.AGENT_CONTROL_HOME = legacy;
+  const dbPath = join(legacy, "state.sqlite"), db = new Database(dbPath);
+  try {
+    db.exec("create table flow_instances(flow_instance_id text, run_id text); create table flow_step_instances(step_instance_id text, flow_instance_id text, agent_id text, input_json text)");
+    db.prepare("insert into flow_instances values (?,?)").run("flow", "run-test");
+    db.prepare("insert into flow_step_instances values (?,?,?,?)").run("review", "flow", "pi-test", JSON.stringify({
+      output_artifacts: { answer: { path: join(canonical, "runs", "run-test", "review.txt") } }
+    }));
+  } finally { db.close(); }
+  // Seed the durable session using the local fake Pi, then represent an
+  // existing flow owner with the saved database and assignment paths.
+  const adapter = new PiRpcAdapter(), first = await start("plan");
+  expect((await terminal(first)).status).toBe("completed");
+  const before = calls(first)[0];
+  const owner = { ...first.data, job: { ...(first.data.job as object), flow_instance_id: "flow", db_path: dbPath } };
+  relocatePhysicalHome(home, "migrate", () => {});
+  const continued = await new PiRpcAdapter().start({ agent: { agent_id: "pi-test", run_id: "run-test", repo_dir: repository, backend_handle: owner } as any,
+    model: "softec/yoda", prompt: "review", agentToken: "worker-identity", metadata: { sandbox: "workspace", flow_instance_id: "flow", flow_step_instance_id: "review" } });
+  expect((await terminal(continued)).status).toBe("completed");
+  const turns = calls(continued);
+  expect(turns.map(turn => turn.prompt)).toEqual(["plan", "review"]);
+  expect(turns[1].session).toBe(before.session);
+  expect(turns[1].file).toBe(before.file.replace(legacy + "/", canonical + "/"));
+  const path = join(String(first.data.dir), "state.json"), state = JSON.parse(readFileSync(path, "utf8"));
+  const impostor = join(String(first.data.dir), "pi", "sessions", "alias.jsonl");
+  symlinkSync(turns[1].file, impostor);
+  writeFileSync(path, JSON.stringify({ ...state, session_file: impostor }));
+  await adapter.sendMessage(continued, { message: "must not dispatch" });
+  expect((await terminal(continued)).status).toBe("failed");
+  expect(calls(continued)).toHaveLength(2);
 });
 it.skipIf(!supported)("does not confuse acceptance, agent_end or a zero exit with successful completion", async () => {
   const handle = await start("no-settled"); expect((await terminal(handle)).status).toBe("failed");

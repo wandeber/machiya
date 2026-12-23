@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { appendFileSync, existsSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentController } from "../src/core/controller.js";
 import { SqliteStore } from "../src/storage/sqlite-store.js";
 import { createDefaultAdapterRegistry } from "../src/adapters/registry.js";
 import { CodexCliAdapter } from "../src/adapters/codex-cli-adapter.js";
+import { relocatePhysicalHome } from "../src/core/physical-home-migration.js";
 let dir: string; let previous: NodeJS.ProcessEnv;
 beforeEach(() => {
  previous={...process.env}; dir=mkdtempSync(join(tmpdir(), "codex-cli-test-"));
@@ -22,7 +23,14 @@ console.log(JSON.stringify({type:'turn.completed'}));
 setTimeout(()=>process.exit(0),input.includes('slow')?15000:150);
 });`,{mode:0o700});
 });
-afterEach(()=>{vi.restoreAllMocks();process.env=previous;rmSync(dir,{recursive:true,force:true});});
+afterEach(()=>{
+ vi.restoreAllMocks();
+ // Keep Node's real environment object: replacing it stops HOME updates
+ // reaching os.homedir(), which the isolated migration fixture relies on.
+ for(const key of Object.keys(process.env)) if(!(key in previous)) delete process.env[key];
+ Object.assign(process.env,previous);
+ rmSync(dir,{recursive:true,force:true});
+});
 const input=()=>({agent:{agent_id:'agent_test',run_id:'run_test',repo_dir:dir},prompt:'poem',metadata:{profile:'softec-yoda',sandbox:'read_only'}} as any);
 async function terminal(adapter: CodexCliAdapter, handle: any) {for(let i=0;i<100;i++){const state=await adapter.getStatus(handle);if(!['running','queued'].includes(state.status))return state;await new Promise(r=>setTimeout(r,50));}throw Error('timeout');}
 it('persists profile-only launch, restores plan/messages and resumes exact session',async()=>{
@@ -313,6 +321,30 @@ it('resumes flow phases exactly once with phase sandboxes and durable deduplicat
  await adapter.stop(second, { mode: 'kill' });
  await expect(adapter.start(next)).rejects.toThrow('cancelled');
 });
+it('retains the completed flow receipt across physical home migration and resumes the same Codex thread', async () => {
+ const home = realpathSync(dir), legacy = join(home, '.agent-control'), canonical = join(home, '.machiya');
+ mkdirSync(legacy, { mode: 0o700 });
+ process.env.HOME = home; process.env.AGENT_CONTROL_HOME = legacy;
+ const oldGrant = join(legacy, 'runs', 'run_test'), newGrant = join(canonical, 'runs', 'run_test');
+ const launch = (step: string, root: string, previousHandle?: any) => ({ ...flowInput(step),
+   ...(previousHandle ? { agent: { ...input().agent, backend_handle: previousHandle.data } } : {}),
+   prompt: step, metadata: { ...flowInput(step).metadata, flow_writable_root: root } });
+ const adapter = new CodexCliAdapter(), first = await adapter.start(launch('plan', oldGrant));
+ expect((await terminal(adapter, first)).status).toBe('completed');
+ const second = await adapter.start(launch('review', oldGrant, first));
+ expect((await terminal(adapter, second)).status).toBe('completed');
+ relocatePhysicalHome(home, 'migrate', () => {});
+ const restored = new CodexCliAdapter();
+ await restored.start(launch('review', newGrant, second));
+ const third = await restored.start(launch('finish', newGrant, second));
+ expect((await terminal(restored, third)).status).toBe('completed');
+ const calls = readFileSync(join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+ expect(calls.map(call => call.input)).toEqual(['plan', 'review', 'finish']);
+ expect(calls[2].args).toContain(newGrant);
+ expect(calls[2].args.slice(-3)).toEqual(['resume', '11111111-1111-1111-1111-111111111111', '-']);
+ expect(third.data.dir).toBe(first.data.dir);
+ await expect(restored.start({ ...launch('finish', newGrant, second), prompt: 'different prompt' })).rejects.toThrow('different input');
+}, 10_000);
 it('queues a flow phase with user followups and preserves FIFO through interruption', async () => {
  const adapter = new CodexCliAdapter(), first = await adapter.start({ ...flowInput('plan'), prompt: 'slow' });
  await until(() => Boolean(JSON.parse(readFileSync(join(String(first.data.dir), 'state.json'), 'utf8')).thread_id));

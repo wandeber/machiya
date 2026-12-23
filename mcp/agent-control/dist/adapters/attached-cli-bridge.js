@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "smol-toml";
 import { defaultControlHome } from "../core/paths.js";
+import { installationPath } from "../core/machiya-identity.js";
 import { ControllerError } from "../core/errors.js";
 import { readCodexSession, isCliSession } from "./codex-session.js";
 import { hasRolloutWriter, discoverCliWriter } from "./cli-writer.js";
@@ -152,7 +153,7 @@ export function ensureCliBridge(threadId) {
     starting.add(key);
     const bundled = fileURLToPath(new URL("./attached-cli-bridge.js", import.meta.url));
     const entry = existsSync(bundled) ? bundled : fileURLToPath(new URL("../../dist/adapters/attached-cli-bridge.js", import.meta.url));
-    const env = { ...process.env };
+    const env = { ...process.env, AGENT_CONTROL_HOME: defaultControlHome() };
     delete env.AGENT_CONTROL_ADMIN_KEY;
     delete env.AGENT_CONTROL_TOKEN;
     const logFile = join(key, "supervisor.log");
@@ -175,9 +176,10 @@ catch {
 function withDispatchFence(entry, action) {
     const fence = entry.dispatch_fence;
     const policy = entry.continuity.quota_policy;
-    const database = fence?.database ?? policy?.database;
-    if (!database)
+    const recordedDatabase = fence?.database ?? policy?.database;
+    if (!recordedDatabase)
         return action();
+    const database = installationPath(recordedDatabase);
     // Hold the controller's write reservation through spawn. A cancellation
     // committed before dispatch wins even if the sending MCP process has died.
     if (!existsSync(database))

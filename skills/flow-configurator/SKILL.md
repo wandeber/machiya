@@ -1,6 +1,6 @@
 ---
 name: flow-configurator
-description: Configure or inspect project-local model and reasoning overrides for Agent Control flows without editing their instructions or base flow definitions.
+description: Configure or inspect project-local model and reasoning overrides for Machiya flows without editing their instructions or base flow definitions.
 ---
 
 # Flow Configurator

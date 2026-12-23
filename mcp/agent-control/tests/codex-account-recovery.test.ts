@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -18,6 +18,7 @@ import { workerLaunchSchema } from "../src/tools/schemas.js";
 import { CodexQuotaRecovery, hasRecoveredQuota } from "../src/usage/codex-recovery.js";
 import { resolveQuotaAlias, codexQuotaAccountPolicy, disableCodexQuotaPolicy, setCodexQuotaPolicy } from "../src/usage/codex-quota-policy.js";
 import { startControlServer } from "../src/control-server.js";
+import { relocatePhysicalHome } from "../src/core/physical-home-migration.js";
 
 const id = "11111111-1234-4234-8989-000000000001";
 const turn = "turn-out-of-quota";
@@ -279,7 +280,16 @@ if (process.argv[2] === "app-server") {
     expect(readCodexSession(id, secondary)?.status).toBe("failed");
   });
 
-  it("keeps the original observer across the quota wait, a restart, and same-thread recovery", async () => {
+  it.each([false, true])("keeps the original observer across a quota wait and same-thread recovery (physical migration: %s)", async migrate => {
+    const legacy = join(root, ".agent-control"), canonical = join(root, ".machiya");
+    if (migrate) {
+      await controller.dispose(); store.close();
+      mkdirSync(legacy, { mode: 0o700 });
+      copyFileSync(join(root, "codex-cli-profiles.json"), join(legacy, "codex-cli-profiles.json"));
+      vi.stubEnv("AGENT_CONTROL_HOME", legacy); vi.stubEnv("AGENT_CONTROL_DB", join(legacy, "state.sqlite"));
+      store = new SqliteStore(join(legacy, "state.sqlite"));
+      controller = new AgentController(store, createDefaultAdapterRegistry());
+    }
     const account = await verifyCodexAccount("team");
     setCodexQuotaPolicy(store.db, account, true, false);
     expect(codexQuotaAccountPolicy(store.db, "default").enabled).toBe(false);
@@ -302,7 +312,11 @@ if (process.argv[2] === "app-server") {
     await watcher().check();
     expect(calls()).toHaveLength(1);
     await controller.dispose(); store.close();
-    store = new SqliteStore(join(root, "controller.sqlite"));
+    if (migrate) {
+      relocatePhysicalHome(root, "migrate", () => {});
+      vi.stubEnv("AGENT_CONTROL_HOME", canonical); vi.stubEnv("AGENT_CONTROL_DB", join(canonical, "state.sqlite"));
+    }
+    store = new SqliteStore(migrate ? join(canonical, "state.sqlite") : join(root, "controller.sqlite"));
     controller = new AgentController(store, createDefaultAdapterRegistry());
     setAccount(8, "other");
     await watcher().check();

@@ -3,8 +3,9 @@
 Machiya is the successor to Agent Control. The desktop app, web console and
 Codex panel share the same local workspace. New installations use the
 `machiya@machiya` plugin, the `machiya` CLI, `MACHIYA_*` environment variables
-and the `~/.machiya` state directory. Existing installations retain their
-physical state authority and pinned execution identities. The `agent_control`
+and the `~/.machiya` state directory. Existing macOS installations relocate
+their physical state once the related services are stopped, while retaining
+credential scopes and pinned execution identities. The `agent_control`
 MCP server name and `agentctl` command remain supported for compatibility.
 See [identity migration and rollback](docs/machiya-migration.md) before updating
 an installation that used Agent Control.
@@ -1289,7 +1290,7 @@ machiya flow report \
   --step <step-instance-id> \
   --status completed \
   --result-json '{"size":"s"}' \
-  --artifact analysis=/tmp/agent-control/analysis.md
+  --artifact analysis=/tmp/machiya/analysis.md
 machiya flow get --flow <flow-instance-id>
 ```
 
@@ -1703,7 +1704,7 @@ machiya web start --mode dev --port 3766 --api-port 3767
 Run the MCP server locally:
 
 ```bash
-mcp/agent-control/run-agent-control-mcp.sh
+mcp/agent-control/run-machiya-mcp.sh
 ```
 
 Use the CLI after building:

@@ -8,7 +8,7 @@ import { startControlServer } from "./mcp/agent-control/dist/control-server.js";
 import { defaultControlHome, credentialsRoot } from "./mcp/agent-control/dist/core/paths.js";
 import { TelegramKeychainAccessError } from "./mcp/agent-control/dist/rooms/telegram-room.js";
 import { createWindowsTelegramStorage } from "./mcp/agent-control/dist/rooms/telegram-windows.js";
-import { ensureMachiyaHomeAlias, normalizeMachiyaEnvironment } from "./mcp/agent-control/dist/core/machiya-identity.js";
+import { credentialIdentityPath, ensureMachiyaHomeAlias, normalizeMachiyaEnvironment } from "./mcp/agent-control/dist/core/machiya-identity.js";
 
 normalizeMachiyaEnvironment();
 const automaticUpgrade = process.platform === "darwin" && process.env.AGENT_CONTROL_DESKTOP_BUNDLE_ID === "com.wandeber.machiya" &&
@@ -70,7 +70,7 @@ async function requestNative(kind, query, timeout) {
 function localCalendar(query) {
   return requestNative("calendar", query, query.requestAccess ? 65000 : 15000);
 }
-const telegramAccount = createHash("sha256").update(credentialsRoot()).digest("hex");
+const telegramAccount = createHash("sha256").update(credentialIdentityPath(credentialsRoot())).digest("hex");
 const windowsTelegram = createWindowsTelegramStorage(telegramAccount);
 async function telegramRegistration(operation, project) {
   // Keep the explicit authorization in flight until macOS answers, even if the user takes a while.

@@ -23,9 +23,10 @@ export function piSandboxCommand(executable: string, args: string[], cwd: string
   const command = requirePiSandbox();
   const quote = (value: string) => JSON.stringify(value);
   const writable = [join(privateDirectory, "sessions"), join(privateDirectory, "tmp")].map(path => realpathSync(path));
+  const configurationRoot = realpathSync(configurationDirectory);
   // Pi locks credential/settings reads even when configuration is immutable.
   // The lock is mutable, while provider/settings/auth snapshots stay read-only.
-  writable.push(...["auth.json.lock", "settings.json.lock"].map(name => join(realpathSync(configurationDirectory), name)));
+  writable.push(...["auth.json.lock", "settings.json.lock"].map(name => join(configurationRoot, name)));
   const protectedRoots = [...new Set([defaultControlHome(), ...Object.values(installationHomes()), dirname(privateDirectory)]
     .map(path => existsSync(path) ? realpathSync(path) : resolve(path)))];
   if (sandbox === "workspace") {
@@ -35,10 +36,10 @@ export function piSandboxCommand(executable: string, args: string[], cwd: string
     }
     writable.push(workspace);
   }
-  const readable = [realpathSync(privateDirectory), realpathSync(configurationDirectory)];
+  const readable = [realpathSync(privateDirectory), configurationRoot];
   const canonicalArtifact = (path: string) => {
     const canonical = existsSync(path) ? realpathSync(path) : join(realpathSync(dirname(path)), path.slice(dirname(path).length + 1));
-    const ownedRun = resolve(privateDirectory, "../../../..");
+    const ownedRun = realpathSync(resolve(privateDirectory, "../../../.."));
     if (protectedRoots.some(root => containsPath(root, canonical)) && (!containsPath(ownedRun, canonical) || containsPath(join(ownedRun, "agents"), canonical))) {
       throw new ControllerError("Pi artifact access cannot expose the Agent Control control plane.", "unsupported_operation");
     }
@@ -56,7 +57,7 @@ export function piSandboxCommand(executable: string, args: string[], cwd: string
     `(deny file-read* ${operatorFiles.map(path => `(literal ${quote(path)})`).join(" ")})`,
     ...readable.map(path => `(allow file-read* (subpath ${quote(path)}))`),
     ...[...readArtifacts, ...writeArtifacts].map(path => `(allow file-read* (literal ${quote(path)}))`),
-    ...["mcp.log", "mcp.log.1"].map(name => `(allow file-write* (literal ${quote(join(configurationDirectory, name))}))`),
+    ...["mcp.log", "mcp.log.1"].map(name => `(allow file-write* (literal ${quote(join(configurationRoot, name))}))`),
     ...writable.map(path => `(allow file-write* (subpath ${quote(path)}))`),
     ...writeArtifacts.map(path => `(allow file-write* (literal ${quote(path)}))`),
     '(allow file-write-data (literal "/dev/null"))'

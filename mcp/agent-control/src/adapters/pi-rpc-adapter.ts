@@ -4,10 +4,11 @@ import { createHash, randomUUID } from "node:crypto";
 import Database from "../storage/database.js";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ControllerError } from "../core/errors.js";
-import { agentRuntimeDir } from "../core/paths.js";
+import { agentRuntimeDir, defaultControlHome } from "../core/paths.js";
+import { installationPath } from "../core/machiya-identity.js";
 import { compileAgentConfiguration, compiledSnapshotHash, loadAgentDefinitionInventory, type CompiledAgentConfiguration } from "../core/agent-definition-inventory.js";
 import { readPiModels } from "../core/pi-inventory.js";
 import { discoverHarnessRuntime, executionHarness } from "../core/harnesses.js";
@@ -140,7 +141,7 @@ export class PiRpcAdapter implements AgentAdapter {
     if (input.agentToken) writeFileSync(join(dir, "credential"), input.agentToken, { mode: 0o600, flag: "wx" });
     const data: Data = { ...(configured ? { snapshot_hash: snapshotHash, definition_id: configured.definition_id, definition_name: configured.definition_name } : {}), dir, logFile: join(dir, "stderr.log"), resolved_model: modelId, model_provider: provider,
       job: { executable: binary, cwd, model, provider, model_id: modelId, thinking: configured?.reasoning_effort ?? thinking as string | undefined,
-        sandbox, agent_id: input.agent.agent_id, run_id: input.agent.run_id, db_path: typeof dbPath === "string" ? dbPath : undefined,
+        sandbox, agent_id: input.agent.agent_id, run_id: input.agent.run_id, db_path: typeof dbPath === "string" ? installationPath(dbPath) : undefined,
         snapshot_path: snapshotPath, snapshot_hash: snapshotHash, flow_instance_id: flowId as string | undefined, step_instance_id: stepId as string | undefined,
         read_artifacts: artifacts.read, write_artifacts: sandbox === "workspace" ? artifacts.write : [], executable_hash: createHash("sha256").update(readFileSync(binary)).digest("hex"), config_hash: piConfigHash(dir) } };
     await this.launch(data, input.prompt ?? "", true);
@@ -148,7 +149,8 @@ export class PiRpcAdapter implements AgentAdapter {
   }
   private async continueFlow(input: StartAgentInput, flowId: string, stepId: string): Promise<AgentHandle> {
     const previous = input.agent.backend_handle as unknown as Data;
-    if (previous.dir !== join(agentRuntimeDir(input.agent.run_id, input.agent.agent_id), "pi-rpc") || previous.job.cwd !== realpathSync(input.agent.repo_dir ?? process.cwd()) || previous.job.flow_instance_id !== flowId ||
+    const ownerDir = join(agentRuntimeDir(input.agent.run_id, input.agent.agent_id), "pi-rpc");
+    if ((previous.dir !== ownerDir && (typeof previous.dir !== "string" || resolve(previous.dir) !== previous.dir || installationPath(previous.dir) !== ownerDir)) || previous.job.cwd !== realpathSync(input.agent.repo_dir ?? process.cwd()) || previous.job.flow_instance_id !== flowId ||
         input.metadata?.configured_agent !== undefined || input.server || input.attachments?.length || input.metadata?.profile || input.metadata?.approval_policy ||
         (input.model !== undefined && ![previous.job.model, previous.job.model_id].includes(input.model)) ||
         (input.metadata?.model_provider !== undefined && input.metadata.model_provider !== previous.job.provider) ||
@@ -166,7 +168,7 @@ export class PiRpcAdapter implements AgentAdapter {
     const id = enqueuePiJob(data.dir, { ...data.job, prompt, source_thread_id: sourceThreadId }, initial);
     const bundled = fileURLToPath(new URL("./pi-rpc-runner.js", import.meta.url));
     const runner = existsSync(bundled) ? bundled : fileURLToPath(new URL("../../dist/adapters/pi-rpc-runner.js", import.meta.url));
-    const env = { ...process.env }; delete env.AGENT_CONTROL_TOKEN; delete env.AGENT_CONTROL_ADMIN_KEY; delete env.CODEX_THREAD_ID; delete env.AGENT_CONTROL_REQUESTER_THREAD_ID;
+    const env: NodeJS.ProcessEnv = { ...process.env, AGENT_CONTROL_HOME: defaultControlHome() }; delete env.AGENT_CONTROL_TOKEN; delete env.AGENT_CONTROL_ADMIN_KEY; delete env.CODEX_THREAD_ID; delete env.AGENT_CONTROL_REQUESTER_THREAD_ID;
     await spawnDetachedSupervisor(runner, ["--supervise-pi", data.dir], { cwd: data.dir, env, logFile: join(data.dir, "supervisor.log") });
     if (initial) {
       for (let i = 0; i < 100; i++) { if (existsSync(join(data.dir, "ready"))) return id; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -267,7 +269,7 @@ export class PiRpcAdapter implements AgentAdapter {
 
 /** Derive artifact scope from durable assignments, never model-supplied paths. */
 function flowArtifactAccess(dbPath: string, agent: string, run: string, flow: string, step: string) {
-  const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+  const db = new Database(installationPath(dbPath), { readonly: true, fileMustExist: true });
   try {
     const assignment = db.prepare("select s.input_json from flow_step_instances s join flow_instances f on f.flow_instance_id=s.flow_instance_id where s.step_instance_id=? and s.flow_instance_id=? and s.agent_id=? and f.run_id=?").get(step, flow, agent, run) as { input_json: string } | undefined;
     if (!assignment) throw unsupported("Pi flow execution does not own this durable step assignment.");

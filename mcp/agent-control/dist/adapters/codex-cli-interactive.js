@@ -8,11 +8,15 @@ import { attachApprovalBroker } from "./codex-approval-broker.js";
 import { AgentAccessStore, accessTurnOverrides } from "../core/agent-access.js";
 import { readInteractiveProfile, interactiveProfileOverrides } from "./codex-interactive-profile.js";
 import { resolve } from "node:path";
+import { installationPath } from "../core/machiya-identity.js";
 import { loadAgentDefinitionInventory, refreshCompiledAgentConfiguration } from "../core/agent-definition-inventory.js";
 import { configuredCapabilityContext, readConfiguredAgentExecutionSnapshot, verifyConfiguredAgentThread } from "../core/configured-agent-runtime.js";
 const record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 /** The detached CLI supervisor owns this RPC connection for the whole turn. */
 export async function runInteractiveCliTurn(job, control) {
+    // Keep the queued job immutable; the runtime opens its physical database
+    // and supplies the physical flow grant to the resumed app-server turn.
+    const dbPath = installationPath(job.db_path);
     const hasSnapshot = Boolean(job.snapshot_path || job.snapshot_hash);
     if (hasSnapshot && (!job.snapshot_path || !job.snapshot_hash)) {
         throw new Error("Configured-agent snapshot binding is incomplete.");
@@ -42,8 +46,8 @@ export async function runInteractiveCliTurn(job, control) {
         ],
         cwd: job.cwd, env: cliEnvironment(job.codex_account?.home),
         detached: true
-    }, job.db_path);
-    const db = new Database(job.db_path);
+    }, dbPath);
+    const db = new Database(dbPath);
     db.pragma("busy_timeout = 5000");
     const access = new AgentAccessStore(db);
     let threadId = control.session, turnId;
@@ -158,7 +162,7 @@ export async function runInteractiveCliTurn(job, control) {
             approval_policy: job.sandbox === "read_only" ? "never" : job.approval_policy ?? "never" };
         const policy = job.flow_instance_id ? phasePolicy
             : requested.requested ?? { sandbox: job.sandbox, approval_policy: job.approval_policy ?? "never" };
-        expectedPolicy = accessTurnOverrides(policy, job.cwd, job.flow_instance_id ? job.flow_writable_root : undefined);
+        expectedPolicy = accessTurnOverrides(policy, job.cwd, job.flow_instance_id && job.flow_writable_root ? installationPath(job.flow_writable_root) : undefined);
         if (job.flow_instance_id && requested.requested)
             requestedPolicy = accessTurnOverrides(requested.requested, job.cwd);
         const params = { ...(control.session ? { threadId: control.session } : {}), cwd: job.cwd, config,
@@ -209,7 +213,7 @@ export async function runInteractiveCliTurn(job, control) {
         const beforeTurn = control.stop();
         if (beforeTurn)
             return { thread_id: actualId, status: beforeTurn === "interrupt" ? "waiting_for_input" : "failed" };
-        attachApprovalBroker(client, { agent_id: job.agent_id, thread_id: actualId, db_path: job.db_path, closeOnTurnCompleted: false });
+        attachApprovalBroker(client, { agent_id: job.agent_id, thread_id: actualId, db_path: dbPath, closeOnTurnCompleted: false });
         const started = record(await startup(control.dispatch(() => client.requestConnected("turn/start", { threadId: actualId,
             input: [
                 { type: "text", text: job.prompt },

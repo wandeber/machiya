@@ -14,7 +14,8 @@ import { desktopCodexBinary, findExecutable, requireCodexExecutable } from "../c
 import WebSocket from "ws";
 import { ControllerError } from "../core/errors.js";
 import { codexThreadActivity } from "../core/agent-activity.js";
-import { defaultStatePath } from "../core/paths.js";
+import { defaultControlHome, defaultStatePath } from "../core/paths.js";
+import { installationPath } from "../core/machiya-identity.js";
 import { CODEX_REALTIME_CONTENT_NOTIFICATIONS, CODEX_VOICE_PING, CodexVoicePresence } from "./codex-voice-presence.js";
 import type {
   AgentAdapter,
@@ -230,7 +231,7 @@ export class CodexThreadAdapter implements AgentAdapter {
     const permissionDb = data.approval_db_path ?? data.access_db_path;
     const permissionAgent = data.approval_agent_id ?? data.access_agent_id;
     if (permissionDb && permissionAgent) {
-      const db = new Database(permissionDb);
+      const db = new Database(installationPath(permissionDb));
       try {
         const permissions = new PermissionRequests(db).list([permissionAgent]).filter(request => request.turn_id === latestTurn?.id && request.thread_id === data.thread_id);
         if (["running", "waiting_for_input"].includes(status)) permissionId = permissions.find(request => request.state === "pending")?.request_id;
@@ -475,7 +476,7 @@ async function startTurnOnLoadedThread(
   model?: string | null,
   cwd?: string | null
 ): Promise<{ turn?: { id: string } }> {
-  const accessDb = data.access_db_path && data.access_agent_id ? new Database(data.access_db_path) : null;
+  const accessDb = data.access_db_path && data.access_agent_id ? new Database(installationPath(data.access_db_path)) : null;
   const accessStore = accessDb ? new AgentAccessStore(accessDb) : null;
   const access = accessStore?.getAgentAccess(data.access_agent_id!);
   const expectedAccess = access?.requested ? accessTurnOverrides(access.requested, cwd ?? data.cwd, data.flow_writable_root) : null;
@@ -914,7 +915,7 @@ export class CodexAppServerClient {
       const detached = process.platform !== "win32" && typeof command === "object" && command.detached;
       const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached,
         cwd: typeof command === "object" ? command.cwd : undefined,
-        env: typeof command === "object" && command.env ? { ...process.env, ...command.env } : undefined });
+        env: { ...process.env, AGENT_CONTROL_HOME: defaultControlHome(), ...(typeof command === "object" ? command.env : undefined) } });
       const exit = new Promise<void>(done => { child.once("close", () => { this.ownedProcesses.delete(child); done(); }); });
       this.ownedProcesses.set(child, exit);
       const timeout = setTimeout(() => {

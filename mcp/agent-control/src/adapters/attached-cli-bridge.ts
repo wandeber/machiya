@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "smol-toml";
 import { defaultControlHome } from "../core/paths.js";
+import { installationPath } from "../core/machiya-identity.js";
 import { ControllerError } from "../core/errors.js";
 import { readCodexSession, isCliSession } from "./codex-session.js";
 import { hasRolloutWriter, discoverCliWriter, type CliWriter } from "./cli-writer.js";
@@ -115,7 +116,7 @@ export function ensureCliBridge(threadId: string) {
   starting.add(key);
   const bundled = fileURLToPath(new URL("./attached-cli-bridge.js", import.meta.url));
   const entry = existsSync(bundled) ? bundled : fileURLToPath(new URL("../../dist/adapters/attached-cli-bridge.js", import.meta.url));
-  const env = { ...process.env }; delete env.AGENT_CONTROL_ADMIN_KEY; delete env.AGENT_CONTROL_TOKEN;
+  const env: NodeJS.ProcessEnv = { ...process.env, AGENT_CONTROL_HOME: defaultControlHome() }; delete env.AGENT_CONTROL_ADMIN_KEY; delete env.AGENT_CONTROL_TOKEN;
   const logFile = join(key, "supervisor.log");
   void spawnDetachedSupervisor(entry, ["--attached-bridge", threadId], { cwd: key, env, logFile })
     .catch(error => {
@@ -130,8 +131,9 @@ const birth = (pid: number) => { try { return execFileSync("ps", ["-p", String(p
 function withDispatchFence<T>(entry: QueuedMessage, action: () => T): T | undefined {
   const fence = entry.dispatch_fence;
   const policy = entry.continuity.quota_policy;
-  const database = fence?.database ?? policy?.database;
-  if (!database) return action();
+  const recordedDatabase = fence?.database ?? policy?.database;
+  if (!recordedDatabase) return action();
+  const database = installationPath(recordedDatabase);
   // Hold the controller's write reservation through spawn. A cancellation
   // committed before dispatch wins even if the sending MCP process has died.
   if (!existsSync(database)) return undefined;

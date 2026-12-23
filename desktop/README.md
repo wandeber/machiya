@@ -112,7 +112,8 @@ Builds with the same bundle identifier verify both designated requirements.
 The upgrade to `com.wandeber.machiya` verifies the existing signing team and
 may require OS permission grants. Starting with 0.1.13, the desktop prepares
 the old profile and data and advances the installed plugin and service
-migration on first launch. See [identity migration](../docs/machiya-migration.md).
+migration on first launch. Version 0.1.14 relocates the physical state when
+all related clients and launch agents are stopped. See [identity migration](../docs/machiya-migration.md).
 Set `MACHIYA_MACOS_INSTALLED_APP` if you installed it somewhere else.
 The build fails if it cannot recover a compatible signing identity.
 Without an installed certificate-signed app or a configured signer, the

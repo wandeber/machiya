@@ -59,6 +59,7 @@ test.skipIf(process.platform === "win32")("updates stable CLI and skills links w
   writeFileSync(join(packageDir, "service.mjs"), "");
   const installer = join(canonical, "scripts", "install-machiya-link.sh");
   copyFileSync(new URL("../../../scripts/install-machiya-link.sh", import.meta.url), installer);
+  writeFileSync(join(canonical, "scripts", "migrate-agent-catalog.mjs"), "");
   const project = join(home, "projects", "machiya"), oldProject = join(home, "projects", "agent-control");
   const codexHome = join(home, ".codex");
   mkdirSync(join(project, "skills", "agent-office"), { recursive: true });

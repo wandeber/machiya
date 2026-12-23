@@ -1,6 +1,6 @@
 ---
 name: converse-with-task
-description: Find an existing project task and exchange the user's message with it, for requests such as converse with a task, ask the task working on a project, or report a bug to the recent relevant task. Show the exchange in Agent Control when available; use native Codex communication otherwise. Not a development workflow or a request to create a replacement task.
+description: Find an existing project task and exchange the user's message with it, for requests such as converse with a task, ask the task working on a project, or report a bug to the recent relevant task. Show the exchange in Machiya when available; use native Codex communication otherwise. Not a development workflow or a request to create a replacement task.
 ---
 
 # Converse With A Task
@@ -42,7 +42,7 @@ destination answer for the user or treat its suggested/default choice as consent
 
 ## Select The Communication Route
 
-When Agent Control is available, incorporate the existing destination through
+When Machiya is available, incorporate the existing destination through
 `worker_attach` and preserve the returned run and participant identities. Reuse
 the run for subsequent messages. The operation attaches/subscribes the original
 requester; a separate executing coordinator retains its own observation. The
@@ -63,14 +63,14 @@ for every message or claim placement without checking it. Presentation errors
 do not imply that a delivered message failed; retain the delivery identity and
 repair the panel without sending again.
 
-If Agent Control is unavailable (including a connection or attachment failure
+If Machiya is unavailable (including a connection or attachment failure
 before any message was delivered) and the user has not made it a hard requirement,
 use native Codex directly: `send_message_to_thread` for the resolved task,
 followed by `wait_threads` with its host. Reuse an observation cursor when one
 is available; the first wait may omit it. Do not block this
-route on installing Agent Control. For an already-owned native subagent, use
+route on installing Machiya. For an already-owned native subagent, use
 its native messaging/completion tools instead. If the user explicitly requires
-Agent Control, report the missing connection or setup rather than silently
+Machiya, report the missing connection or setup rather than silently
 substituting a route. If neither route can reach the external destination,
 explain the specific missing connection; do not fabricate delivery.
 
@@ -94,7 +94,7 @@ before answering the new message: correlate the response with this exchange,
 not merely the first completion event. If delivery is ambiguous, reconcile that
 same destination before retrying or switching routes; do not send twice.
 
-Wait on the selected route after delivery. Agent Control uses its returned
+Wait on the selected route after delivery. Machiya uses its returned
 `run_wait`/`run_ack` contract; native tasks use `wait_threads` and native agents
 use their completion wait. The verified current-host limit for `wait_threads` is
 120000 ms; renew silently on timeout. `wait_agent` supports up to 3600000 ms.

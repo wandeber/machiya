@@ -1,7 +1,7 @@
 import Database from "../storage/database.js";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { ControllerError } from "./errors.js";
@@ -118,6 +118,67 @@ export class AgentDefinitionCatalog {
             }), ...document.agents.map(normalizeDefinition)];
         validateCatalogSemantics(agents, false);
         return { schema_version: 1, agents, revision: bundled.length ? digest(Buffer.concat([bytes, Buffer.from(JSON.stringify(bundled))])) : digest(bytes) };
+    }
+    /** Migrate future execution selections while leaving frozen execution snapshots intact. */
+    migrateMachiyaSelections(packageRoot) {
+        const manifest = JSON.parse(readFileSync(join(packageRoot, ".codex-plugin", "plugin.json"), "utf8"));
+        if (manifest.name !== "machiya")
+            throw new ControllerError("Expected the installed Machiya plugin package.", "validation");
+        const remapSkill = (skill) => {
+            const match = /\/plugins\/cache\/(?:agent-control\/agent-control|machiya\/machiya)\/[^/]+\/(skills\/[A-Za-z0-9._-]+\/SKILL\.md)$/.exec(skill.path.replaceAll("\\", "/"));
+            if (!match)
+                return skill;
+            const path = resolve(packageRoot, match[1]);
+            if (!existsSync(path))
+                throw new ControllerError(`The relocated skill is unavailable: ${match[1]}`, "validation");
+            return { ...skill, path };
+        };
+        function migrate(value) {
+            const plugins = value.plugins;
+            let updated = plugins;
+            if (plugins?.some(plugin => isMachiyaPlugin(plugin.id))) {
+                const existing = plugins.find(plugin => plugin.id === MACHIYA_PLUGIN_ID);
+                const legacy = plugins.find(plugin => plugin.id === REQUIRED_AGENT_CONTROL_PLUGIN);
+                const selected = existing?.enabled ? existing : legacy ?? existing;
+                if (existing?.enabled && legacy?.enabled) {
+                    const normalize = (plugin) => ({ ...plugin, id: MACHIYA_PLUGIN_ID, ...(plugin.skills ? { skills: plugin.skills.map(remapSkill) } : {}) });
+                    if (JSON.stringify(normalize(existing)) !== JSON.stringify(normalize(legacy)))
+                        throw new ControllerError("Both enabled Machiya identities have different saved selections.", "conflict");
+                }
+                const canonical = { ...selected, id: MACHIYA_PLUGIN_ID, ...(selected.skills ? { skills: selected.skills.map(remapSkill) } : {}) };
+                updated = plugins.flatMap(plugin => plugin === selected ? [canonical] : isMachiyaPlugin(plugin.id) ? [] : [plugin]);
+            }
+            return { ...value, ...(updated ? { plugins: updated } : {}), ...(value.skills ? { skills: value.skills.map(remapSkill) } : {}) };
+        }
+        return this.withWriteLock(() => {
+            const { bytes, document } = this.readDocument();
+            let migrated = 0;
+            const apply = (value) => {
+                const next = migrate(value);
+                if (JSON.stringify(value) !== JSON.stringify(next))
+                    migrated++;
+                return next;
+            };
+            const bundled = new Map(this.readBundled().map(definition => [definition.definition_id, definition]));
+            const overrides = Object.fromEntries(Object.entries(document.bundled_overrides ?? {}).flatMap(([id, entry]) => {
+                const patch = migrate(entry.patch);
+                const base = bundled.get(id);
+                if (base?.capabilities_mode === "inherit" && (patch.capabilities_mode ?? "inherit") === "inherit" && JSON.stringify(patch.plugins) === JSON.stringify(base.plugins))
+                    delete patch.plugins;
+                if (JSON.stringify(patch) !== JSON.stringify(entry.patch))
+                    migrated++;
+                return Object.keys(patch).length ? [[id, { ...entry, patch }]] : [];
+            }));
+            const next = { ...document, agents: document.agents.map(apply),
+                ...(document.bundled_overrides ? { bundled_overrides: overrides } : {}) };
+            if (migrated) {
+                const backup = join(dirname(dirname(this.path)), "identity-migration");
+                mkdirSync(backup, { recursive: true, mode: 0o700 });
+                writeFileSync(join(backup, `catalog-before-${randomUUID()}.json`), bytes, { flag: "wx", mode: 0o600 });
+                this.writeDocument(next);
+            }
+            return { migrated, revision: this.list().revision };
+        });
     }
     /** Flows use stable bundled keys or definition IDs; display names remain editable. */
     resolve(reference) {
@@ -367,7 +428,7 @@ function bundledDifference(base, customized) {
 }
 function normalizeDefinition(definition) {
     const control = definition.plugins.find(plugin => isMachiyaPlugin(plugin.id) && plugin.enabled)?.id ??
-        definition.plugins.find(plugin => isMachiyaPlugin(plugin.id))?.id ?? REQUIRED_AGENT_CONTROL_PLUGIN;
+        definition.plugins.find(plugin => isMachiyaPlugin(plugin.id))?.id ?? MACHIYA_PLUGIN_ID;
     return parseOrValidation(agentDefinitionSchema, {
         ...definition,
         harness: definition.harness ?? DEFAULT_HARNESS,

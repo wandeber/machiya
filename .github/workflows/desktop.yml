@@ -93,6 +93,7 @@ jobs:
             tests/desktop-updates.test.ts tests/state-backup.test.ts tests/state-directory-upgrade.test.ts \
             tests/launch-agent-migration.test.ts --maxWorkers=1 --minWorkers=1
           pnpm --dir desktop test:voice
+          sh desktop/scripts/test-telegram-keychain.sh
       - run: pnpm --dir web test
       - run: pnpm --dir desktop build
       - run: cargo test --release --locked --features tauri/custom-protocol

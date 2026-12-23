@@ -1,6 +1,6 @@
 ---
 name: configured-agents
-description: Discover, configure, or invoke reusable Agent Control agents by name. Use when the user asks which saved agents are available, requests an agent such as the analyst or video editor, or wants to create, copy, edit, or delete an agent and configure its model, instructions, or ordered plugins, skills, and MCP settings.
+description: Discover, configure, or invoke reusable Machiya agents by name. Use when the user asks which saved agents are available, requests an agent such as the analyst or video editor, or wants to create, copy, edit, or delete an agent and configure its model, instructions, or ordered plugins, skills, and MCP settings.
 ---
 
 # Configured Agents
@@ -12,10 +12,10 @@ configured company and department IDs for room launches, including linked
 worktrees. Never substitute the control server's working directory.
 
 
-Resolve saved agent identities through Agent Control. A saved definition contains
+Resolve saved agent identities through Machiya. A saved definition contains
 instructions, an independent execution harness, model/provider/reasoning selection, and ordered capability
 settings. An execution is a separate worker created from that definition.
-The catalog combines agents bundled with Agent Control and personal agents;
+The catalog combines agents bundled with Machiya and personal agents;
 never assume a fresh installation has an empty catalog. Bundled development
 agents are available without copying flow prompts or changing HDT.
 
@@ -50,7 +50,7 @@ installation. Ordinary toggles and edits do not need another inventory read.
 
 Prefer the plugin control for capabilities that belong to a plugin. Bundled
 skills and MCP servers are managed with that plugin; standalone controls cover
-only independent capabilities. Agent Control itself is required infrastructure.
+only independent capabilities. Machiya itself is required infrastructure.
 Bundled agents use `capabilities_mode: "inherit"`: new workers take the enabled
 plugins, skills, MCP servers, and apps from the general Codex CLI configuration.
 Personal agents may instead use a custom selection. Model, provider, and
@@ -148,7 +148,7 @@ thread or put it in the task prompt. An execution result is not saved settings.
 
 If `$delegated-runner` is available, retain this managed worker through its
 ordinary opaque execution lifecycle. Otherwise continue the returned worker
-directly with Agent Control's `agent_send_message` and supervision tools.
+directly with Machiya's `agent_send_message` and supervision tools.
 Follow-ups target that exact execution. Editing or deleting a definition changes
 future launches, not an existing worker; do not relaunch from the catalog to
 continue a conversation.
@@ -195,19 +195,19 @@ Use `$flow-author` for flow authoring and the ordinary flow runner for execution
 
 ## CLI And Missing Capabilities
 
-The same operations are available under `agentctl agent-definition`:
+The same operations are available under `machiya agent-definition`:
 
 ```bash
-agentctl agent-definition list
-agentctl agent-definition get --name "Analyst"
-agentctl agent-definition inventory --repo-dir "$PROJECT_DIR"
-agentctl agent-definition launch --definition-id "$DEFINITION_ID" \
+machiya agent-definition list
+machiya agent-definition get --name "Analyst"
+machiya agent-definition inventory --repo-dir "$PROJECT_DIR"
+machiya agent-definition launch --definition-id "$DEFINITION_ID" \
   --repo-dir "$PROJECT_DIR" --prompt-file "$TASK_PROMPT_FILE"
 ```
 
 `configure --input-json` takes the same configure DTO; `delete` accepts
 `--definition-id` and `--expected-revision`. Use structured MCP arguments when
 available. If a tool or CLI operation is missing, report the missing capability
-and use the Agent Control installation/update workflow only when authorized.
+and use the Machiya installation/update workflow only when authorized.
 Do not silently replace an explicitly requested tool or saved-agent execution
 with another procedure.

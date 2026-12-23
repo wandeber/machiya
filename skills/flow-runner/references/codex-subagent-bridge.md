@@ -1,6 +1,6 @@
 # Native Codex Subagent v2 Bridge
 
-When an active role uses the `codex-subagent` backend, Agent Control persists
+When an active role uses the `codex-subagent` backend, Machiya persists
 the flow state and emits a logical orchestrator action, while the visible root
 coordinator performs the corresponding Codex collaboration call. Do not ask an
 MCP server, shell command, nested worker, or browser to impersonate these native
@@ -19,18 +19,18 @@ Map each claimed logical operation to the same exact native tool:
 
 The preferred CLI bridge keeps both credential stages out of stdout:
 
-1. `agentctl flow launch` persists the scoped bridge credential in Agent
+1. `machiya flow launch` persists the scoped bridge credential in Agent
    Control's private local credential store and returns only
    `bridge_grant.bridge_grant_id` plus the safe `orchestrator_action` reference.
 2. Claim that action with
-   `agentctl action claim --action <action-id> --bridge-grant <grant-id>`.
+   `machiya action claim --action <action-id> --bridge-grant <grant-id>`.
    The command persists the one-time action token privately and returns only
    `action_claim` metadata plus the native request envelope.
 3. Execute the one exact native tool named by that envelope. A successful
    `spawn_agent` ACK must persist the native identity with this safe CLI form:
 
    ```bash
-   agentctl action ack \
+   machiya action ack \
      --action <action-id> \
      --status succeeded \
      --result-json '{"native_agent_id":"<returned-agent-id>","native_task_name":"<request-task-name>","native_task_path":"<request-task-path>"}'
@@ -52,7 +52,7 @@ The preferred CLI bridge keeps both credential stages out of stdout:
 
 Pass `--bridge-grant <grant-id>` to later CLI `flow continue`,
 `flow dispatch-active`, `action claim`, and `agent external-sync` operations.
-If the public reference is unavailable on a wakeup, let Agent Control perform
+If the public reference is unavailable on a wakeup, let Machiya perform
 its deterministic flow/action/agent plus `CODEX_THREAD_ID` lookup. A missing,
 revoked, expired, unsafe, or ambiguous credential is a blocker: report it and
 wait for intervention. Never fall back to a new login, broader admin/agent
@@ -105,7 +105,7 @@ For spawn recovery, call
 task/path match and synchronize it on the CLI path with:
 
 ```bash
-agentctl agent external-sync \
+machiya agent external-sync \
   --agent <agent-id> \
   --bridge-grant <grant-id> \
   ...
@@ -126,7 +126,7 @@ controller state; do not create duplicate workers as recovery.
 
 `wait_agent` is forbidden during normal flow execution. It may be used only
 for an explicit foreground smoke test, with a single wide timeout rather than
-short polling. Coordinators consume Agent Control events with `run_wait`.
+short polling. Coordinators consume Machiya events with `run_wait`.
 Notification delivery does not reliably reactivate an ended Codex turn. Native
 `wait_agent` is not the run event stream and does not replace this route.
 

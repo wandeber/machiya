@@ -36,3 +36,17 @@ it("repairs a corrupt cached addon and retains other ABI variants", async () => 
   expect(await Promise.all([node([helper], env), node([helper], env)])).toEqual([binding, binding]);
   expect(readFileSync(binding)).toEqual(before); expect(readFileSync(other, "utf8")).toBe("retain");
 }, 15000);
+
+
+it("uses a verified legacy addon to populate the canonical native cache", async () => {
+  const home = temp(), legacy = join(home, ".cache", "agent-control", "native");
+  const setup = { ...process.env, HOME: home, USERPROFILE: home, AGENT_CONTROL_NATIVE_CACHE: legacy };
+  delete setup.MACHIYA_NATIVE_CACHE;
+  const before = (await node([helper], setup)).trim();
+  const bytes = readFileSync(before);
+  delete setup.AGENT_CONTROL_NATIVE_CACHE;
+  const binding = (await node([helper], setup)).trim();
+  expect(binding).toContain(join(home, ".cache", "machiya", "native"));
+  expect(readFileSync(binding)).toEqual(bytes);
+  expect(readFileSync(before)).toEqual(bytes);
+}, 15000);

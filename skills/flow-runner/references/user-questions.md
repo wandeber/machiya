@@ -1,7 +1,7 @@
 # User Questions
 
 The conversation receiving the user's request owns clarification and actual
-user decisions. A worker can ask directly through Agent Control's `question_ask`
+user decisions. A worker can ask directly through Machiya's `question_ask`
 when available: its questions appear in the shared Full Console inbox and the
 owning chat, with badges on the agent and room. Use your own registered
 `agent_id`, a stable `request_key`, a short `title`, and one to three `questions`

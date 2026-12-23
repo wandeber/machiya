@@ -17,7 +17,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ControllerError } from "../core/errors.js";
-import { agentRuntimeDir } from "../core/paths.js";
+import { agentRuntimeDir, defaultControlHome } from "../core/paths.js";
+import { credentialIdentityPath, installationPath } from "../core/machiya-identity.js";
 import type { AgentUsageObservation, AgentAdapter, AgentHandle, AgentMessage, AgentMessageInput, AgentStatusSnapshot, StartAgentInput, ReadLatestOptions, StopOptions, StopResult } from "../core/types.js";
 import { enqueueCliJob, requestCliStop, type CliJob, type CliState } from "./codex-cli-runner.js";
 import {
@@ -53,6 +54,12 @@ function configuredAgent(value: unknown): CompiledAgentConfiguration | undefined
 }
 function agentRuntimeDirFromData(data: Data): string {
   return dirname(data.dir);
+}
+
+/** Preserve historical job bytes for deduplication, including runtime paths
+ * in a flow or quota fence. New workers record the current physical paths. */
+function workerJobPath(data: Data, path: string): string {
+  return installationPath(data.dir) !== data.dir ? credentialIdentityPath(path) : installationPath(path);
 }
 export class CodexCliAdapter implements AgentAdapter {
   readonly kind = "codex-cli";
@@ -100,7 +107,7 @@ export class CodexCliAdapter implements AgentAdapter {
     if (flow) {
       data.flow_instance_id = flowId as string;
       data.step_instance_id = stepId as string;
-      if (data.sandbox === "workspace-write" && typeof writableRoot === "string") data.flow_writable_root = resolve(writableRoot);
+      if (data.sandbox === "workspace-write" && typeof writableRoot === "string") data.flow_writable_root = installationPath(resolve(writableRoot));
     }
     mkdirSync(data.dir, { recursive: true, mode: 0o700 });
     if (existsSync(join(data.dir, "state.json"))) throw unsupported("This CLI worker already has an execution; continue its existing session instead.");
@@ -115,7 +122,7 @@ export class CodexCliAdapter implements AgentAdapter {
     data.logFile = join(data.dir, "stderr.log");
     data.executable = configured?.executable ?? (process.platform === "win32" ? requireCodexExecutable() : process.env.AGENT_CONTROL_CODEX_CLI_BIN ?? "codex");
     if (typeof input.metadata?.permission_db_path === "string" && input.metadata.permission_db_path !== ":memory:") {
-      data.access_agent_id = input.agent.agent_id; data.access_db_path = input.metadata.permission_db_path;
+      data.access_agent_id = input.agent.agent_id; data.access_db_path = installationPath(input.metadata.permission_db_path);
     }
     if (input.metadata?.approval_policy === "on-request") data.approval_policy = "on-request";
     if ((data.approval_policy || configured) && !data.access_db_path) throw unsupported("Interactive CLI requires a persistent Agent Control database.");
@@ -134,7 +141,8 @@ export class CodexCliAdapter implements AgentAdapter {
   }
   private async continueFlow(input: StartAgentInput, flowId: string, stepId: string): Promise<AgentHandle> {
     const previous = input.agent.backend_handle as unknown as Data;
-    if (previous.dir !== join(agentRuntimeDir(input.agent.run_id, input.agent.agent_id), "codex-cli") ||
+    const ownerDir = join(agentRuntimeDir(input.agent.run_id, input.agent.agent_id), "codex-cli");
+    if ((previous.dir !== ownerDir && (typeof previous.dir !== "string" || resolve(previous.dir) !== previous.dir || installationPath(previous.dir) !== ownerDir)) ||
         resolve(previous.cwd) !== resolve(input.agent.repo_dir ?? process.cwd()) || previous.flow_instance_id !== flowId) {
       throw unsupported("CLI flow continuation does not match the existing execution owner.");
     }
@@ -152,7 +160,7 @@ export class CodexCliAdapter implements AgentAdapter {
     const data: Data = { ...previous, step_instance_id: stepId,
       sandbox: input.metadata?.sandbox === "read_only" ? "read-only" : "workspace-write",
       flow_writable_root: input.metadata?.sandbox === "workspace" && typeof input.metadata.flow_writable_root === "string"
-        ? resolve(input.metadata.flow_writable_root) : undefined };
+        ? workerJobPath(previous, resolve(input.metadata.flow_writable_root)) : undefined };
     await this.launch(data, input.prompt ?? "", false, input.agentToken, input.attachments ?? [], true);
     return { backend: this.kind, id: input.agent.agent_id, data: { ...data } };
   }
@@ -187,7 +195,7 @@ export class CodexCliAdapter implements AgentAdapter {
       : undefined;
     let interactiveRequested = Boolean(data.approval_policy || snapshotPath);
     if (data.access_db_path && data.access_agent_id) {
-      const db = new Database(data.access_db_path);
+      const db = new Database(installationPath(data.access_db_path));
       try { interactiveRequested ||= Boolean(new AgentAccessStore(db).getAgentAccess(data.access_agent_id).requested); }
       finally { db.close(); }
     }
@@ -195,7 +203,7 @@ export class CodexCliAdapter implements AgentAdapter {
     if (agentToken) writeFileSync(join(data.dir, "credential"), agentToken, { mode: 0o600 });
     if (!initial && data.codex_account) await verifyCodexAccount(data.codex_account.id, data.codex_account);
     const job: CliJob = { codex_account: data.codex_account, executable: data.executable ?? process.env.AGENT_CONTROL_CODEX_CLI_BIN ?? "codex", args, cwd: data.cwd, prompt,
-      ...(recovery ? { quota_turn: recovery.turn, quota_fence: recovery.fence,
+      ...(recovery ? { quota_turn: recovery.turn, quota_fence: { ...recovery.fence, database: workerJobPath(data, recovery.fence.database) },
         idempotency_key: JSON.stringify(["quota", recovery.turn, recovery.fence.generation]) } : {}),
       ...(flowStart ? { idempotency_key: JSON.stringify([data.flow_instance_id, data.step_instance_id]) } : {}),
       ...(profilePath ? { profile_path: profilePath, profile_hash: data.profile_hash } : {}),
@@ -209,7 +217,7 @@ export class CodexCliAdapter implements AgentAdapter {
     // separate short lock, so a finishing supervisor cannot lose a new message.
     const bundledRunner = fileURLToPath(new URL("./codex-cli-runner.js", import.meta.url));
     const runner = existsSync(bundledRunner) ? bundledRunner : fileURLToPath(new URL("../../dist/adapters/codex-cli-runner.js", import.meta.url));
-    const env = { ...process.env };
+    const env: NodeJS.ProcessEnv = { ...process.env, AGENT_CONTROL_HOME: defaultControlHome() };
     delete env.AGENT_CONTROL_TOKEN; delete env.AGENT_CONTROL_ADMIN_KEY;
     if (existsSync(join(data.dir, "credential"))) env.AGENT_CONTROL_TOKEN = readFileSync(join(data.dir, "credential"), "utf8");
     await spawnDetachedSupervisor(runner, ["--supervise", data.dir], { cwd: data.dir, env, logFile: join(data.dir, "supervisor.log") });
@@ -242,7 +250,7 @@ export class CodexCliAdapter implements AgentAdapter {
     const data = handle.data as unknown as Data, state = this.state(data);
     let permissionId: string | undefined;
     if (state.status === "running" && data.access_db_path && data.access_agent_id) {
-      const db = new Database(data.access_db_path);
+      const db = new Database(installationPath(data.access_db_path));
       try { permissionId = new PermissionRequests(db).list([data.access_agent_id]).find(request => request.state === "pending" && request.thread_id === state.thread_id)?.request_id; }
       finally { db.close(); }
     }

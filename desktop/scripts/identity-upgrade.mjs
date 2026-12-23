@@ -9,16 +9,27 @@ import { fileURLToPath } from "node:url";
 const run = promisify(execFile);
 const deferred = reason => ({ status: "deferred", reason });
 
+function needsVersionUpgrade(plugin, expected) {
+  if (!plugin.canonicalInstalled || !plugin.canonicalEnabled || !expected) return false;
+  const parse = version => {
+    if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) throw new Error("An installed stable Machiya plugin version could not be verified.");
+    return version.split(".").map(Number);
+  };
+  const installed = parse(plugin.canonicalVersion), required = parse(expected);
+  const difference = installed.map((value, index) => value - required[index]).find(value => value !== 0);
+  return difference < 0;
+}
+
 /** Advance only the installed integrations affected by the old identity.
  * A busy MCP listener or OpenCode process is left in place for the next attempt. */
-export async function advanceIdentityUpgrade({ codexPlan, prepareCodex, activateCodex, serviceStatus, installLinks, installService, openCodePlan, openCodeRunning, activateOpenCode }) {
+export async function advanceIdentityUpgrade({ codexPlan, prepareCodex, activateCodex, expectedVersion, upgradeCodex, serviceStatus, installLinks, installService, openCodePlan, openCodeRunning, activateOpenCode }) {
   let plugin = await codexPlan();
   const service = await serviceStatus();
   if (!plugin.legacyInstalled && !plugin.canonicalInstalled) {
     return service?.label === "dev.agent-control.mcp" ? deferred("legacy-service-without-plugin") : { status: "complete" };
   }
   const needsCodex = plugin.legacyInstalled && (!plugin.canonicalInstalled || plugin.legacyEnabled);
-  if (service && (needsCodex || service.label === "dev.agent-control.mcp") && service.sessions !== 0) {
+  if (service && (needsCodex || needsVersionUpgrade(plugin, expectedVersion) || service.label === "dev.agent-control.mcp") && service.sessions !== 0) {
     return deferred("active-mcp-sessions");
   }
   if (needsCodex) {
@@ -27,6 +38,11 @@ export async function advanceIdentityUpgrade({ codexPlan, prepareCodex, activate
     else await prepareCodex();
     plugin = await codexPlan();
     if (!plugin.canonicalInstalled || plugin.legacyEnabled || plugin.canonicalEnabled !== wasEnabled) throw new Error("Codex plugin migration did not verify.");
+  }
+  if (needsVersionUpgrade(plugin, expectedVersion)) {
+    await upgradeCodex();
+    plugin = await codexPlan();
+    if (!plugin.canonicalEnabled || needsVersionUpgrade(plugin, expectedVersion)) throw new Error("The required Machiya plugin version was not installed.");
   }
   // A pre-existing disabled plugin remains disabled; it does not justify
   // creating a new background service where there was none.
@@ -112,6 +128,11 @@ async function upgradeInstalledIdentities(root) {
         codexPlan: async () => JSON.parse(await invoke(process.execPath, [codexScript, "plan"])),
         prepareCodex: () => invoke(process.execPath, [codexScript, "prepare"]),
         activateCodex: () => invoke(process.execPath, [codexScript, "activate"]),
+        expectedVersion: JSON.parse(readFileSync(join(root, "mcp/agent-control/package.json"), "utf8")).version,
+        upgradeCodex: async () => {
+          await invoke(codex, ["plugin", "marketplace", "upgrade", "machiya"]);
+          await invoke(codex, ["plugin", "add", "machiya@machiya"]);
+        },
         serviceStatus: readService,
         installLinks: version => invoke("/bin/sh", [join(packageRoot(version), "scripts/install-machiya-link.sh"), "--links-only"]),
         installService: async version => JSON.parse(await invoke(node, [join(packageRoot(version), "mcp/agent-control/service.mjs"), "install"])),

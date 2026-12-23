@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Database from "../storage/database.js";
+import { installationPath } from "../core/machiya-identity.js";
 const LEASE_MS = 15_000;
 const PROBE_MS = 5_000;
 export const CODEX_VOICE_PING = Buffer.from("agent-control-voice-presence");
@@ -65,7 +66,7 @@ export class CodexVoicePresence {
         if (this.dbPath === ":memory:" || !this.dbPath)
             return;
         try {
-            this.db ??= new Database(this.dbPath, { fileMustExist: true, timeout: 0 });
+            this.db ??= new Database(installationPath(this.dbPath), { fileMustExist: true, timeout: 0 });
             this.connectionId ??= randomUUID();
             const now = Date.now();
             const db = this.db;
