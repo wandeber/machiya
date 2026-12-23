@@ -1,23 +1,30 @@
-# Agent Control for macOS and Windows
+# Machiya for macOS and Windows
 
 The desktop app combines native Tauri 2 windows and menus with the office scene,
 conversations, run inspector and settings from the local console.
 
 Download the [latest desktop release](https://github.com/wandeber/machiya/releases/latest).
-On Apple Silicon with macOS 14 or later, open the DMG and drag Agent Control
+On Apple Silicon with macOS 14 or later, open the DMG and drag Machiya
 to Applications. The app is ad hoc signed and has not been notarized by Apple.
 On Windows x64, use the per-user installer. It is unsigned. Your operating
 system may warn or block installation.
 
+### Check for updates
+
+Choose **Go → Check for Updates…** or use the tray. The adjacent item shows
+the newer version when available and opens the latest GitHub release.
+The desktop checks weekly in the background. Set `MACHIYA_DISABLE_UPDATE_CHECK=1`
+to disable automatic requests. Manual checks remain available.
+
 ## Windows x64 preview
 
 Run the per-user `*-setup.exe` installer. The default destination is
-`%LOCALAPPDATA%\Agent Control`. The app uses Microsoft Edge WebView2. The
+`%LOCALAPPDATA%\Machiya`. The app uses Microsoft Edge WebView2. The
 installer can download its bootstrapper if needed. Local builds are unsigned.
 Node, SQLite and the console are bundled. No development tools are required
 to open the installed app. Closing the main window hides it. Click the tray
-icon or launch Agent Control again to bring it back. Right-click the tray
-icon for navigation and **Quit Agent Control**.
+icon or launch Machiya again to bring it back. Right-click the tray
+icon for navigation and **Quit Machiya**.
 
 The desktop shell, service and Windows runtime are built from the same
 sources as macOS. The Windows target is x64. Native WebView2, tray, IPC,
@@ -83,7 +90,7 @@ pnpm --dir desktop build
 ```
 
 The output is under `desktop/src-tauri/target/release/bundle/`. On macOS,
-open `macos/Agent Control.app`. On Windows, run the installer
+open `macos/Machiya.app`. On Windows, run the installer
 under `nsis/`. For a debug build use `pnpm --dir desktop build:debug` and
 look under `target/debug/bundle/` instead. Neither build publishes or
 installs the app. Each compiles the service and web export, stages the
@@ -92,7 +99,7 @@ the plugin's `web-runtime` export alone. A Next.js server is unnecessary.
 
 ### Keep macOS Keychain authorization across updates
 
-For the first certificate-signed build, set `AGENT_CONTROL_MACOS_SIGNING_IDENTITY`
+For the first certificate-signed build, set `MACHIYA_MACOS_SIGNING_IDENTITY`
 to an authorized signing identity from `security find-identity -v -p codesigning`.
 Use an Apple Developer ID Application certificate for local installations that
 will be updated. Quit the old app and replace it with the signed build. If the
@@ -200,16 +207,16 @@ A local transcription endpoint is optional.
 
 ## Windows connections
 
-- The default state directory is `%USERPROFILE%\.agent-control`. Point
+- The default state directory is `%USERPROFILE%\.machiya`. Point
   clients at the same profile to share state. Windows and WSL have distinct
   profiles, paths and local transports.
 - Use native `codex.exe` and `opencode.exe` executables on PATH or set
-  `AGENT_CONTROL_CODEX_CLI_BIN` and `AGENT_CONTROL_OPENCODE_BIN` to their
+  `MACHIYA_CODEX_CLI_BIN` and `MACHIYA_OPENCODE_BIN` to their
   absolute paths. Batch launchers are not executed. Access to an existing
   Codex control socket requires a Codex build with the app-server proxy.
   External CLI threads remain read-only when the writer cannot be verified.
 - OpenChamber uses its existing loopback server and the configured
-  `AGENT_CONTROL_OPENCHAMBER_PORT`. Agent Control does not install these clients.
+  `MACHIYA_OPENCHAMBER_PORT`. Machiya does not install these clients.
 - Pi session discovery is read-only. Running Pi needs the macOS sandbox.
   Features requiring POSIX-only credential storage, including native bridges
   and action claims, remain unavailable on Windows.
@@ -223,11 +230,11 @@ A local transcription endpoint is optional.
 
 The app starts its own loopback UI and API on `localhost:3776` and
 `localhost:3777`. To override them, launch the executable with distinct
-`AGENT_CONTROL_DESKTOP_PORT` and `AGENT_CONTROL_DESKTOP_API_PORT` values.
+`MACHIYA_DESKTOP_PORT` and `MACHIYA_DESKTOP_API_PORT` values.
 If a port is busy the app waits. It restarts its own service on failure and
 keeps open pages mounted during reconnection.
 
-Use the same Agent Control home and database for all clients that should share
+Use the same Machiya home and database for all clients that should share
 state. The desktop controller handles explicit actions and streams snapshots.
 It leaves startup recovery, background wakeups and periodic agent polling to
 the primary runtime. Keep that runtime running for unattended work.
@@ -259,15 +266,15 @@ Use the [Teams room setup](../docs/teams-room.md) to connect existing read-only 
 
 The office billboard and Usage show account limits from Codex Desktop, Codex CLI,
 and the supported connections listed by OpenChamber. Desktop uses its current local
-App Server. Agent Control queries each CLI profile with a short-lived App Server.
+App Server. Machiya queries each CLI profile with a short-lived App Server.
 Only account metadata and usage windows are requested. Authentication stays with Codex.
 
 The desktop app reads the Codex Desktop index and control socket in `~/.codex`.
-Set `AGENT_CONTROL_DESKTOP_CODEX_HOME` when Codex Desktop itself uses a different
+Set `MACHIYA_DESKTOP_CODEX_HOME` when Codex Desktop itself uses a different
 directory. An inherited `CODEX_HOME` is discovered as a CLI profile. To include
 another already signed-in profile, add its absolute
-directory to `codex-cli-profiles.json` in the Agent Control home directory (normally
-`~/.agent-control`). A custom label is optional for Desktop and each profile. The
+directory to `codex-cli-profiles.json` in the Machiya home directory (normally
+`~/.machiya`). A custom label is optional for Desktop and each profile. The
 billboard otherwise uses the reported workspace name, a masked email, or the plan
 when available. Profile aliases pointing to the same directory are queried once.
 
@@ -298,7 +305,7 @@ its App Server or the CLI bridge.
 The desktop service and the shared MCP service coordinate a check about once
 a minute. From first activation onward, a standalone local Codex task can
 continue after the latest turn records a usage-limit failure in both the
-native history and the session log. Agent Control checks the original user,
+native history and the session log. Machiya checks the original user,
 workspace and available quota before sending a continuation to the same UUID
 with its model and context. A reset time alone never triggers a turn.
 

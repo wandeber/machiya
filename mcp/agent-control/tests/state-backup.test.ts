@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, truncateSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -26,5 +26,18 @@ test("backs up committed WAL data while the legacy database stays open and never
     try { expect(previous.prepare("SELECT value FROM records").all()).toEqual([{ value: "existing worker" }]); }
     finally { previous.close(); }
     expect(db.prepare("SELECT COUNT(*) AS count FROM records").get()).toEqual({ count: 2 });
+  } finally { db.close(); }
+});
+
+test("refuses to reuse or overwrite a truncated previous recovery copy", async () => {
+  home = mkdtempSync(join(tmpdir(), "machiya-state-backup-"));
+  const db = new Database(join(home, "state.sqlite"));
+  try {
+    db.exec("CREATE TABLE records(value TEXT)");
+    await backupLegacyState(home);
+    const saved = join(home, "identity-migration", "state.sqlite");
+    truncateSync(saved, 0);
+    await expect(backupLegacyState(home)).rejects.toThrow("Invalid state backup size");
+    expect(statSync(saved).size).toBe(0);
   } finally { db.close(); }
 });

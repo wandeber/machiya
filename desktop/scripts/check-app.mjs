@@ -35,6 +35,7 @@ const inherited = ["PATH", "SystemRoot", "SystemDrive", "windir", "ComSpec", "PA
   "PSModulePath", "HOMEDRIVE", "HOMEPATH", "NUMBER_OF_PROCESSORS", "OS"];
 const env = {
   ...Object.fromEntries(inherited.filter(key => process.env[key]).map(key => [key, process.env[key]])),
+  MACHIYA_DISABLE_UPDATE_CHECK: "1",
   AGENT_CONTROL_DESKTOP_PORT: String(web), AGENT_CONTROL_DESKTOP_API_PORT: String(api), AGENT_CONTROL_DESKTOP_TRACE: "1",
   APPDATA: join(home, "Roaming"),
   HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, "Local"), XDG_DATA_HOME: join(home, "data"),

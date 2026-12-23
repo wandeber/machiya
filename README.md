@@ -66,24 +66,24 @@ Standalone workers do not require a flow or a predefined flow agent. Use
 `worker_launch` with `backend: "codex-cli"` and an explicit model, or a configured
 Codex `profile` such as `softec-yoda`. A profile selects `codex-cli` when backend
 is omitted, and its model is preserved unless the caller explicitly overrides it.
-The CLI equivalent is `agentctl worker launch --profile softec-yoda --sandbox
+The CLI equivalent is `machiya worker launch --profile softec-yoda --sandbox
 read_only --title "Review" --phase review --prompt "Review the requested change"`.
 
 To choose a signed-in Codex account, list the local IDs with `codex_accounts`
-or `agentctl worker accounts`. Pass the ID as `codex_account` to `worker_launch`
-or as `--codex-account` to `agentctl worker launch`. This selects the Codex home
+or `machiya worker accounts`. Pass the ID as `codex_account` to `worker_launch`
+or as `--codex-account` to `machiya worker launch`. This selects the Codex home
 for one CLI worker. An optional `profile` selects a TOML configuration inside
 that home. Account-bound workers verify the signed-in user and workspace
 before launch and continuation. See [Codex account setup](desktop/README.md#codex-account-limits).
 
 On macOS, open **Settings → Quota recovery** or select **Manage** in
 **Usage → Account limits**. Enable recovery for each account individually.
-The CLI equivalent is `agentctl usage quota-recovery enable <account>` on macOS and Linux.
+The CLI equivalent is `machiya usage quota-recovery enable <account>` on macOS and Linux.
 Launch a managed worker with that account selected. A confirmed account limit
 keeps the run pending, and `run_wait`
 delivers a quota notice with the estimated reset when Codex supplies one.
 Keep Machiya running to check for restored capacity, or use **Check now**
-(`agentctl usage quota-recovery check`).
+(`machiya usage quota-recovery check`).
 The same thread resumes when a fresh reading confirms capacity. The account
 can separately opt in to spending existing credits. Machiya never buys
 or redeems them. Disabling recovery pauses existing waits. Hitting a
@@ -113,7 +113,7 @@ actual request and the model's generated self-description. See
 [provider routing verification](docs/provider-routing.md) for evidence boundaries
 and the opt-in local HTTP regression test.
 
-The plugin also ships Agent Control skills:
+The plugin also ships Machiya skills:
 
 - `development-flow` for clarifying and running the bundled development workflow
 - `flow-author` for designing declarative flow packages
@@ -122,7 +122,7 @@ The plugin also ships Agent Control skills:
 - `configured-agents` for discovering, configuring, and invoking reusable agents with saved models and capabilities
 - [agent-office](skills/agent-office/SKILL.md) for assigning work, reading results and communicating with project teams from a Codex thread
 - [agent-sprite](skills/agent-sprite/SKILL.md) for generating and applying animated characters to saved definitions
-- `converse-with-task` for finding an existing project task, exchanging a requested message, and following its response through Agent Control or native Codex
+- `converse-with-task` for finding an existing project task, exchanging a requested message, and following its response through Machiya or native Codex
 
 The controller does not plan, review, or decide semantic quality. It registers
 agents, starts work, sends messages, reads compact status, stops agents,
@@ -155,7 +155,7 @@ their model and reasoning beside the name. Agent rows have no reorder controls.
 The editor supports create, copy, delete, search, task launch, and ordering each
 agent's plugins, skills, and MCP servers.
 Toggles update immediately and save through a serialized queue; changing a switch
-does not reload Codex's inventory. Required Agent Control infrastructure stays
+does not reload Codex's inventory. Required Machiya infrastructure stays
 enabled. New personal definitions start with optional capabilities disabled;
 bundled agents inherit the effective Codex CLI configuration until customized. Plugin-owned
 skills and MCPs are grouped under their plugin rather than shown as independent
@@ -168,7 +168,7 @@ defaults are aligned with HDT; HDT remains a separate workflow. The bundle
 contains no personal plugin, skill, MCP, or provider-profile settings.
 
 Personal definitions and per-field bundled overrides live in
-`~/.machiya/agents/catalog.json`, under the configured Agent Control home.
+`~/.machiya/agents/catalog.json`, under the configured Machiya home.
 Editing a bundled agent never changes the installed package. Unchanged bundled
 fields continue receiving source updates. Bundled agents can be customized or
 copied; only personal definitions can be deleted. Each capability array's order is preserved
@@ -187,7 +187,7 @@ local HTTP API, and the embedded console:
 | `agent_definition_delete` | Delete a definition using the current revision. |
 | `agent_definition_launch` | Launch a worker using the saved configuration. |
 
-The CLI mirrors these operations under `agentctl agent-definition`; local HTTP
+The CLI mirrors these operations under `machiya agent-definition`; local HTTP
 uses `/api/control/agent-definitions`. Mutations use compare-and-swap revisions
 and atomic persistence. A supplied capability array replaces the complete saved
 array; omitted patch fields remain unchanged. Catalog writes require local
@@ -271,18 +271,24 @@ visits leave saved manual navigation unchanged and respect reduced motion.
 
 ## Runtime Startup and Updates
 
+The desktop app checks GitHub for a stable release once a week. Use **Go → Check
+for Updates…** or the tray menu to check immediately. The release item opens
+GitHub in the system browser. Downloads, installation and restarts stay under
+your control. See [upgrade safety and recovery](docs/machiya-migration.md).
+
 The CLI and MCP launchers prepare SQLite outside the active dependency tree and
-load a validated addon from `~/.cache/agent-control/native`, keyed by dependency
+load a validated addon from `~/.cache/machiya/native` or the existing
+`~/.cache/agent-control/native` cache, keyed by dependency
 version, platform, architecture, and Node ABI. Node 22 and Node 24 can run in
 parallel without rebuilding each other's addon. Missing or damaged binaries are
 repaired on startup; failed preparation reports its command diagnostics on stderr.
 A source build requires Python and a C/C++ build toolchain when no prebuilt addon
 exists. The MCP startup budget allows up to 180 seconds for cold preparation;
-warm starts reuse the validated cache. `AGENT_CONTROL_NATIVE_CACHE` can select an isolated cache for validation.
+warm starts reuse the validated cache. `MACHIYA_NATIVE_CACHE` can select an isolated cache for validation.
 
 After updating the marketplace and plugin, reopen Codex or start a fresh task to
 load the new MCP process and schemas. An already loaded older server can reject
-new catalog fields even while the updated `agentctl` reads them successfully.
+new catalog fields even while the updated `machiya` reads them successfully.
 Do not remove saved agent overrides to work around an older server.
 
 Desktop sessions require their owning app-server or native Codex messaging.
@@ -415,7 +421,7 @@ with an unsupported approval claim.
 eligible prior reviews, projects approved plan sections, executes affected
 checks, and verifies closure. The packaged HDT provider is pinned by version and
 hash; verify it with `node scripts/sync-hdt-evidence.mjs --check`. Agent Settings
-owns its canonical review contracts. Agent Control owns run storage, authenticated
+owns its canonical review contracts. Machiya owns run storage, authenticated
 roles, command execution, and transition enforcement. Do not wrap this flow in
 a second HDT review cycle.
 
@@ -443,21 +449,21 @@ agent cards.
 
 ## Identity
 
-Root orchestrators authenticate with the local Agent Control admin key and
+Root orchestrators authenticate with the local Machiya admin key and
 receive an agent identity token. Worker agents receive their own generated
 tokens when they are registered or started. Tokens are local, persistent, and
 stored only as hashes in SQLite; plaintext is returned only at creation/login
 time.
 
 The admin key is resolved from `AGENT_CONTROL_ADMIN_KEY`. If that variable is
-unset, Agent Control generates a local random key under
+unset, Machiya generates a local random key under
 `~/.machiya` with `0600` permissions so local controller processes
 can share it. Startup wrappers should set `AGENT_CONTROL_ADMIN_KEY` explicitly
 when they need unattended root login.
 
 CLI calls read `--token` first, then `AGENT_CONTROL_TOKEN`. MCP tools accept
 `agent_token` because the MCP process may be shared across agents. OpenCode
-workers launched by Agent Control receive their token through
+workers launched by Machiya receive their token through
 `AGENT_CONTROL_TOKEN`; the token is not placed in the worker prompt.
 
 Normal `worker_launch` / `flow_launch` MCP calls and CLI launches resolve local
@@ -465,7 +471,7 @@ authorization and coordinator identity automatically. For advanced manual
 identity management, create or attach a visible Codex-thread coordinator with:
 
 ```bash
-agentctl --admin-key "$AGENT_CONTROL_ADMIN_KEY" auth login \
+machiya --admin-key "$AGENT_CONTROL_ADMIN_KEY" auth login \
   --run-title "Development Flow" \
   --title "Workflow Orchestrator" \
   --repo-dir "$REPO_DIR" \
@@ -475,7 +481,7 @@ agentctl --admin-key "$AGENT_CONTROL_ADMIN_KEY" auth login \
 
 The response includes `run`, `agent`, and `agent_token`. Export that token as
 `AGENT_CONTROL_TOKEN` for later CLI calls from the same coordinator. When a
-caller registers a same-run worker with its token, Agent Control automatically
+caller registers a same-run worker with its token, Machiya automatically
 creates the `parent_child` relationship. When a caller creates a run with its
 token, the new run records `parent_run_id` and `created_by_agent_id` so the web
 console can show the run tree.
@@ -602,7 +608,7 @@ headless/web tests in this repository cannot prove host-side task repainting.
 Open **Activity** in the browser or use the **Activity** shortcut in the
 integrated panel to launch the global view. It shows local Codex, Codex CLI,
 Pi and OpenChamber sessions across projects, including work started outside
-Agent Control. Native session IDs and registered worker IDs tie a session to
+Machiya. Native session IDs and registered worker IDs tie a session to
 one row. Expand a row to follow its children. The tree uses recorded parent
 links, so work without a known parent appears on its own.
 
@@ -623,7 +629,7 @@ The browser polls the local read-only activity endpoint every 2.5 seconds
 It reads the service's Codex thread and turn indexes, CLI histories from
 [additional configured Codex homes](desktop/README.md#codex-account-limits),
 Pi session files under `PI_CODING_AGENT_SESSION_DIR` or the Pi session
-directory, and Agent Control's own records. An unfinished turn inferred from local events
+directory, and Machiya's own records. An unfinished turn inferred from local events
 loses its working indicator after five minutes without a fresh signal.
 **No signal** means that the monitor cannot establish the current state.
 
@@ -642,7 +648,7 @@ only to the configured localhost browser origin.
 Choose **New chat** in Activity or Offices, or click a room's door. Select
 **Codex CLI**, **Pi** or **OpenChamber**, then choose the project and a model
 from that harness. **Other folder…** accepts an absolute local path. An agent
-name is optional. When left blank, Agent Control picks a name from its roster.
+name is optional. When left blank, Machiya picks a name from its roster.
 Codex CLI and Pi start with read-only project access unless
 you choose **Workspace write**. OpenChamber uses its own permissions.
 
@@ -663,7 +669,7 @@ in memory per conversation. A rejected send leaves the text editable.
   writer availability and permissions can be verified. Codex Desktop can
   accept a turn only when the owning local app server reports that the exact
   thread is idle and accepts direct input. Other threads show a reason for
-  read-only access. Agent Control never edits the history to simulate a turn.
+  read-only access. Machiya never edits the history to simulate a turn.
 - For a standalone Pi session on macOS, close interactive Pi first. Replies
   reopen its exact session in a text-only sandbox. Start a managed Pi chat
   for tool use.
@@ -694,7 +700,7 @@ rejected.
 
 Open **Offices** (`#/office`) to see **Company → All projects** immediately.
 Its shared room, **General**, shows standalone Codex, Codex CLI, Pi,
-OpenChamber and Agent Control sessions, including their subagents. A worker
+OpenChamber and Machiya sessions, including their subagents. A worker
 assigned to a project company and its descendants stay in that company.
 Separate invocations of the same agent definition can still appear in General.
 
@@ -721,7 +727,7 @@ channels. Both projects refer to the same saved definitions and artwork.
 Select the company icon to switch projects, manage the team, add a department
 or see the assignment history. Hover over the icon for the company name.
 Use the magnifying glass to switch between the building and offices, or the
-pencil to start a chat. The menu at the top left opens the other Agent Control screens.
+pencil to start a chat. The menu at the top left opens the other Machiya screens.
 
 Select **Building** or press **−** to see a window for each department.
 Warm light means that at least one member or subagent is working. A gold **?**
@@ -739,7 +745,7 @@ checklist in the recent local session log. OpenCode 1 uses its saved task
 list. OpenChamber and OpenCode 2 use the latest completed native `todowrite`
 in recent session history when the installed harness enables that tool.
 
-The office follows structured Agent Control questions across harnesses,
+The office follows structured Machiya questions across harnesses,
 including Pi workers. It also recognizes pending OpenChamber forms, questions
 from active workers on their registered local OpenCode 1 server and Codex
 input requests. Async Codex questions require the local thread history
@@ -754,7 +760,7 @@ structured tool arguments in the current session log. If only a pending
 signal is available, the card shows a notice. Answer in the original Codex
 client. The card clears on resolution, turn end or an explicit local answer
 recorded by the operator. Native cards are separate
-from Agent Control questions and file reviews, which remain answerable here.
+from Machiya questions and file reviews, which remain answerable here.
 
 Use **Assign work** for one or more departments. Select a department sign
 for **Assign goal**, its team channel, members, history and editing.
@@ -817,10 +823,10 @@ returns after the exchange. Office remembers the delivery ID across refreshes
 in the same tab. The visual effects use identities and timestamps only and
 leave each agent's execution state intact.
 
-Agent Control can confirm Codex Desktop native thread sends from a successful
+Machiya can confirm Codex Desktop native thread sends from a successful
 tool receipt paired with the recipient's projected delivery item. OpenCode 2
 subagent results are attributed to the child and its verified parent. For
-Agent Control sends from a verified Codex thread to managed Pi, the observed
+Machiya sends from a verified Codex thread to managed Pi, the observed
 start acknowledgement supplies delivery. Codex, OpenCode and standalone Pi
 can also provide a recipient-only notice from a persisted user input. An
 OpenCode dispatch acceptance alone does not establish who delivered a
@@ -870,17 +876,17 @@ for use from a local operator thread whose native tool list is older.
 ### Start the browser console
 
 ```bash
-agentctl web start --port 3766 --api-port 3767
+machiya web start --port 3766 --api-port 3767
 ```
 
-From a built checkout, run `./mcp/agent-control/bin/agentctl web start --mode static`
+From a built checkout, run `./mcp/agent-control/bin/machiya web start --mode static`
 and open `http://localhost:3766/`.
 
 Rebuild the packaged static runtime before starting when developing or
 refreshing a marketplace install:
 
 ```bash
-agentctl web start --rebuild --port 3766 --api-port 3767
+machiya web start --rebuild --port 3766 --api-port 3767
 ```
 
 The web UI opens at `http://localhost:3766`. The private API/WebSocket surface
@@ -921,13 +927,13 @@ snapshots, events, and selected agent log updates.
 Start it with:
 
 ```bash
-agentctl server start --port 3766
+machiya server start --port 3766
 ```
 
 The default host is `localhost`. Both the console and the API server are
 local-only in v0.
 
-Agent Control uses one local Streamable HTTP service for all chats at
+Machiya uses one local Streamable HTTP service for all chats at
 `http://localhost:17662/mcp`. Opening another chat creates only a protocol
 session in that process: it does not launch another Node server or stdio bridge.
 The controller, SQLite connection, session watchers and inlined console HTML
@@ -969,8 +975,8 @@ Blocking waits are available but must be explicitly acknowledged. They are
 useful for command-line debugging and short opt-in foreground waits:
 
 ```bash
-agentctl agent wait --agent <agent-id> --allow-blocking-wait --interval-ms 5000
-agentctl sub wait --subscription <subscription-id> --allow-blocking-wait --interval-ms 5000
+machiya agent wait --agent <agent-id> --allow-blocking-wait --interval-ms 5000
+machiya sub wait --subscription <subscription-id> --allow-blocking-wait --interval-ms 5000
 ```
 
 `sub wait` waits for the matching event even when the subscriber backend cannot
@@ -978,13 +984,13 @@ receive an inbound message. The returned JSON includes whether the event was
 actually delivered to the subscriber.
 
 For an in-turn Codex coordinator, use the MCP `subscription_wait` tool with
-`allow_blocking_wait: true` (or keep `agentctl sub wait` in a foreground
-process). Agent Control returns the durable matching event directly to the
+`allow_blocking_wait: true` (or keep `machiya sub wait` in a foreground
+process). Machiya returns the durable matching event directly to the
 waiting coordinator; `delivered: false` means the physical subscriber message
 could not be injected, but the coordinator has still been woken with the event.
 
 While a blocking wait is open, the model is not polling or reading worker
-transcripts; Agent Control refreshes status in normal code and returns compact
+transcripts; Machiya refreshes status in normal code and returns compact
 terminal state. For non-Codex or external orchestrators, prefer detached
 watchers so the orchestrator process can end. For normal Codex Desktop
 orchestration, keep detached supervision and consume the automatic conversation
@@ -1000,7 +1006,7 @@ subscribers with an actionable objective, for example "When this event arrives,
 run final review using these artifact paths...". This avoids sending a separate
 setup turn just to explain what the subscriber should do when it wakes, while
 keeping Codex threads readable instead of filling them with raw JSON payloads.
-When the subscriber backend is `codex-thread`, Agent Control adds a short
+When the subscriber backend is `codex-thread`, Machiya adds a short
 Codex Desktop visibility note with the target thread id. It explains that
 app-server delivery is durable controller plumbing, but may not live-refresh an
 already-open Codex Desktop view. The receiving thread must continue normally
@@ -1022,8 +1028,8 @@ replayed through another connection.
 
 Opt in at worker creation with MCP `worker_launch`'s
 `approval_policy: "on-request"`. Managed CLI workers also support
-`agentctl worker launch --backend codex-cli --approval-policy on-request`.
-The short-lived `agentctl` launch command cannot own a Codex-thread approval
+`machiya worker launch --backend codex-cli --approval-policy on-request`.
+The short-lived `machiya` launch command cannot own a Codex-thread approval
 channel; use MCP launch for that backend. Existing launch defaults stay intact.
 A denial under `never` is not an approval request that can be granted afterward.
 
@@ -1048,7 +1054,7 @@ a decision, and continue the same execution after resolution.
 
 ## Goals
 
-Agent Control goals are controller-owned. Register a goal against the
+Machiya goals are controller-owned. Register a goal against the
 orchestrator agent for a run, then use controller operations to decide when the
 owner should be asked whether the goal is complete, should continue, or is
 blocked.
@@ -1065,8 +1071,8 @@ the goal owner is active. Use deterministic waiting instead of model-side
 polling:
 
 ```bash
-agentctl goal register --agent <orchestrator-agent-id> --objective "..."
-agentctl goal wait-confirm --goal <goal-id> --allow-blocking-wait --timeout 8h --interval-ms 30000
+machiya goal register --agent <orchestrator-agent-id> --objective "..."
+machiya goal wait-confirm --goal <goal-id> --allow-blocking-wait --timeout 8h --interval-ms 30000
 ```
 
 External model orchestrators should run goal confirmation from a detached
@@ -1076,27 +1082,27 @@ blocking MCP wait so Desktop continuity stays native.
 
 Goal elapsed time is measured from the goal record's `created_at` until a
 terminal goal status update (`complete`, `blocked`, or `cancelled`). Worker and
-phase elapsed times come from Agent Control agent timestamps and lifecycle
+phase elapsed times come from Machiya agent timestamps and lifecycle
 events.
 
-Office avatars show a targeting reticle when an Agent Control goal is active or
+Office avatars show a targeting reticle when an Machiya goal is active or
 set to continue, or when their own session reports an active native Goal.
 Session observation supports Codex Desktop and CLI, OpenChamber session Goals,
 and OpenCode 2's native `/goal` where their local stores expose the state.
 Standalone Pi and older OpenCode sessions without native Goal metadata use the
-standard face unless an Agent Control goal is registered for the agent.
+standard face unless an Machiya goal is registered for the agent.
 
 Office shows a headset and microphone while an existing Codex app-server
 connection observes a live audio conversation. Realtime v1 and v3 starts
 identify audio conversations. The v2 start event does not reliably distinguish
 a call from other realtime modes. A close, error, unload or lost connection
-clears the indicator. Agent Control shares only the thread ID and a
+clears the indicator. Machiya shares only the thread ID and a
 short-lived presence record between its local processes. The observer opts out
 of realtime audio, transcript and content notifications.
 
 The headset needs an observed start from the server that owns the thread.
 An already-running call without that signal, such as a private Codex Desktop
-connection that Agent Control cannot observe, leaves the headset off. Dictation
+connection that Machiya cannot observe, leaves the headset off. Dictation
 does not activate it. A headset and the Goal reticle can appear together.
 
 Codex Desktop `0.178.0-alpha.5` exposes no supported read-only call snapshot
@@ -1113,7 +1119,7 @@ and [timeline projection](https://github.com/openai/codex/blob/9776d3c2ab8e0f822
 
 ## Declarative Flows
 
-Agent Control can validate and track declarative flow instances. A flow config
+Machiya can validate and track declarative flow instances. A flow config
 defines steps, named artifacts, required inputs and outputs, structured step
 reports, and generic transitions over reported result fields. Config files may
 be YAML or JSON. The controller does not interpret domain values such as task
@@ -1130,27 +1136,27 @@ Flow config files support shell-style environment placeholders in string values:
 
 Use `${VAR:-default}` for backend and connection settings. Model and reasoning
 fields are literal defaults; project overrides belong in `.agents/models.toml`.
-Agent Control does not source `.env` files.
+Machiya does not source `.env` files.
 When validation receives `--config-file`, prompt file references are checked
 relative to the flow config file.
 
-Roles use a persistent Agent Control identity by default. An independent
+Roles use a persistent Machiya identity by default. An independent
 reviewer that may request corrections should keep `agent_lifecycle: reuse`: its
 backend worker starts with clean context on the first review and the same worker
 handles every later review iteration. Reserve `fresh_per_step` for workflows
 that intentionally require a different worker for every step instance.
 
-Agent Control also exposes flow catalogs for discovery. The bundled catalog,
+Machiya also exposes flow catalogs for discovery. The bundled catalog,
 `repo-flows`, points at this repository's top-level `flows/` directory or the
 installed marketplace root. User-added flows belong outside the repository in
 `user-flows`, which defaults to `$HOME/.machiya/flows`.
-Use `flow_catalog_list` / `agentctl flow catalog list` to discover available
-flow ids, and `flow_catalog_get` / `agentctl flow catalog get --flow <flow-id>`
+Use `flow_catalog_list` / `machiya flow catalog list` to discover available
+flow ids, and `flow_catalog_get` / `machiya flow catalog get --flow <flow-id>`
 to resolve a flow id or directory name to its config path and loaded config.
 Set `AGENT_CONTROL_FLOW_CATALOG_DIR` only when a local runtime needs to override
 the bundled catalog root. Set `AGENT_CONTROL_USER_FLOW_CATALOG_DIR` to override
 the user flow catalog directly, or set `AGENT_CONTROL_HOME` /
-`AGENT_CONTROL_USER_DIR` to move the whole user Agent Control home.
+`AGENT_CONTROL_USER_DIR` to move the whole user Machiya home.
 
 Flow artifacts are named resources. Steps consume artifact paths through
 `inputs` and produce artifact paths through `outputs`; agents do not wait on
@@ -1160,7 +1166,7 @@ blocked and a compact flow event is emitted.
 Flow prompts are named resources too. A config may define top-level `prompts`
 and then reference them from `roles` or `steps` with `prompt_ref`, or it may use
 `prompt_path` directly on a role/step. Prompt paths must point to Markdown
-files (`.md`). Agent Control validates and records the references, but it does
+files (`.md`). Machiya validates and records the references, but it does
 not read prompt files into controller state; the runner resolves prompt paths
 and composes the worker message. When a step is activated, its `input_json` and
 `flow.step_started` event include ordered `prompt_sources`: role prompt first,
@@ -1178,7 +1184,7 @@ values, report artifact payload, and examples for that active step.
 
 Runners should pass `runtime_contract.markdown` and
 `reporting_contract.markdown` to workers instead of relying on workers to know
-Agent Control skills, hardcoded paths, or hardcoded report labels. The flow
+Machiya skills, hardcoded paths, or hardcoded report labels. The flow
 config remains the source of truth; generated contracts are only step-specific
 renderings of that config and the resolved runtime values.
 
@@ -1186,7 +1192,7 @@ The runner/coordinator must stay out of step execution. It should not write
 step artifacts, infer semantic conclusions from artifacts, or submit
 `flow report` on behalf of a worker unless the worker explicitly returned the
 report payload or compact report text. If a worker reaches a terminal status
-without reporting, Agent Control marks the step blocked for orchestration. This
+without reporting, Machiya marks the step blocked for orchestration. This
 keeps flow runs honest in the console and avoids spending coordinator tokens
 doing worker work.
 
@@ -1223,12 +1229,12 @@ first uses `list_agents` and then `agent_external_sync`; an exact existing task
 is reused instead of duplicated. Workers only implement and report their own
 step—they never orchestrate siblings.
 
-The CLI writes bridge and action-claim credentials to Agent Control's private
+The CLI writes bridge and action-claim credentials to Machiya's private
 local credential store with restrictive directory/file permissions.
-`agentctl flow launch` returns only `bridge_grant.bridge_grant_id`;
-`agentctl action claim` accepts that public reference, stores its one-time
+`machiya flow launch` returns only `bridge_grant.bridge_grant_id`;
+`machiya action claim` accepts that public reference, stores its one-time
 action token, and returns only claim metadata plus the native request.
-`agentctl action ack` resolves the token locally. Later continue, dispatch,
+`machiya action ack` resolves the token locally. Later continue, dispatch,
 claim, and external-sync commands accept `--bridge-grant <id>`. Raw token flags
 are advanced-only and no normal CLI output prints them. Neither tokens nor
 their public control references belong in chat, events, logs, UI, artifacts,
@@ -1244,25 +1250,25 @@ For authoring semantics, transition patterns, subscriptions, and visual
 relationship guidance, see [`docs/flow-patterns.md`](docs/flow-patterns.md).
 
 ```bash
-agentctl flow schema
-agentctl flow validate --config-file ./flow.yaml
-agentctl --admin-key "$AGENT_CONTROL_ADMIN_KEY" flow launch \
+machiya flow schema
+machiya flow validate --config-file ./flow.yaml
+machiya --admin-key "$AGENT_CONTROL_ADMIN_KEY" flow launch \
   --config-file ./flow.yaml \
   --title "Classify and route task" \
   --repo-dir "$PWD"
-agentctl --admin-key "$AGENT_CONTROL_ADMIN_KEY" flow start \
+machiya --admin-key "$AGENT_CONTROL_ADMIN_KEY" flow start \
   --config-file ./flow.yaml \
   --run-title "Classify and route task"
-agentctl flow continue --flow <flow-instance-id>
-agentctl flow report \
+machiya flow continue --flow <flow-instance-id>
+machiya flow report \
   --step <step-instance-id> \
   --status completed \
   --result-json '{"size":"s"}' \
   --artifact analysis=/tmp/agent-control/analysis.md
-agentctl flow get --flow <flow-instance-id>
+machiya flow get --flow <flow-instance-id>
 ```
 
-`agentctl flow launch` returns a compact control result for visible
+`machiya flow launch` returns a compact control result for visible
 coordinators. The stable fields are `next`, `run_id`, `flow_instance_id`,
 `active_step`, `worker_agent_id`, `expected_artifacts`, `blocked_reason`, and
 `ui_url`. A `next` value of
@@ -1293,10 +1299,10 @@ required artifact, or terminates without reporting, the flow instance moves to
 ## Interfaces
 
 - MCP server: `agent_control`
-- CLI: `agentctl`
-- Web console: `agentctl web start --port 3766 --api-port 3767`
-- Static web build: `agentctl web build`
-- API/WebSocket server: `agentctl server start --port 3766`
+- CLI: `machiya`
+- Web console: `machiya web start --port 3766 --api-port 3767`
+- Static web build: `machiya web build`
+- API/WebSocket server: `machiya server start --port 3766`
 - State: `$HOME/.machiya/state.sqlite`
 - Runtime files: `$HOME/.machiya/runs/<run-id>/`
 
@@ -1339,9 +1345,9 @@ directory if a launch was interrupted before the backend handle reached SQLite.
 Examples:
 
 ```bash
-agentctl agent purge --agent <agent-id> --dry-run
-agentctl run purge --run <run-id> --stop-first --force
-agentctl maintenance purge-old --older-than 7d --dry-run
+machiya agent purge --agent <agent-id> --dry-run
+machiya run purge --run <run-id> --stop-first --force
+machiya maintenance purge-old --older-than 7d --dry-run
 ```
 
 ## Backends
@@ -1349,9 +1355,9 @@ agentctl maintenance purge-old --older-than 7d --dry-run
 The first backend adapters are:
 
 - `opencode-server`: starts detached OpenCode CLI workers attached to an
-  OpenCode server. For local `localhost` servers, Agent Control verifies the
+  OpenCode server. For local `localhost` servers, Machiya verifies the
   server before each worker start and starts it as a detached local process if
-  it is down. Agent Control does not install a persistent LaunchAgent for this
+  it is down. Machiya does not install a persistent LaunchAgent for this
   server; if the server is stopped later, the next local worker start can bring
   it back up. To launch a worker in the running OpenChamber application, use
   `worker_launch` with `backend: "opencode-server"`,
@@ -1361,7 +1367,7 @@ The first backend adapters are:
   `agent_status`, `agent_read_latest`, `agent_send_message` and `agent_stop`.
 - `codex-thread`: creates, attaches, messages, reads, and interrupts Codex
   threads through Codex app-server. The default transport is the documented
-  Unix socket transport so Agent Control can use a persistent local app-server
+  Unix socket transport so Machiya can use a persistent local app-server
   without opening a TCP port:
 
   ```bash
@@ -1377,7 +1383,7 @@ The first backend adapters are:
   ```
 
   If the persistent Unix app-server is older than the Codex Desktop build that
-  created a target thread, Agent Control retries rollout reads and wakeups
+  created a target thread, Machiya retries rollout reads and wakeups
   through a compatible stdio app-server. On macOS it automatically detects the
   Codex binary bundled inside `ChatGPT.app`; another compatible command can be
   supplied with `CODEX_APP_SERVER_COMPAT_COMMAND`.
@@ -1386,7 +1392,7 @@ The first backend adapters are:
   `thread/inject_items` operation for notifications first. That appends a
   model-visible user item to an already active Codex turn without opening a
   competing writer; if the target server cannot inject into the loaded thread,
-  Agent Control falls back to the normal turn/resume path.
+  Machiya falls back to the normal turn/resume path.
 
   The current Codex thread id is usually available to runner shells as
   `CODEX_THREAD_ID`.
@@ -1400,14 +1406,14 @@ The first backend adapters are:
 	  tools; that native tool surface is only available to an already-active Codex
 	  Desktop session. If a workflow needs guaranteed live Desktop continuity from
 	  a Codex coordinator, report that current app-server delivery cannot guarantee
-	  it. External Agent Control app-server delivery should be treated as durable
+	  it. External Machiya app-server delivery should be treated as durable
 	  wakeup plumbing, not as a UI-refresh guarantee.
 - `codex-subagent`: persists native Codex subagent v2 actions for execution by
-  the visible root coordinator. Agent Control never calls collaboration tools
+  the visible root coordinator. Machiya never calls collaboration tools
   from the MCP process. The root claims an action, maps it to exactly one native
   call, acknowledges success/failure, and synchronizes observed native state.
   This keeps Desktop-visible orchestration native while retaining durable flow,
-  artifact, and transition state in Agent Control.
+  artifact, and transition state in Machiya.
 
 For `codex-thread`, the default `unix://` connection starts the local Codex
 app-server daemon automatically if its socket is missing or refused. Explicit
@@ -1438,7 +1444,7 @@ file for OAuth refresh are not supported by this initial read-only snapshot.
 {"backend":"pi-rpc","model":"softec-ai-lab/yoda","sandbox":"read_only","title":"Review with Yoda","prompt":"Review the current source without editing files.","repo_dir":"/path/to/repo"}
 ```
 
-The equivalent CLI launch uses `agentctl worker launch --backend pi-rpc
+The equivalent CLI launch uses `machiya worker launch --backend pi-rpc
 --model softec-ai-lab/yoda --sandbox read_only --title "Review with Yoda"
 --phase analysis --repo /path/to/repo --prompt "Review the current source."`.
 An explicit Pi model must be an exact `provider/model`; no fuzzy model choice
@@ -1446,12 +1452,12 @@ or provider fallback is accepted. With no model, a valid configured Pi default
 or the sole available model is used; ambiguous/missing defaults fail clearly. `reasoning_effort` selects a Pi thinking level, and the
 worker rejects a level Pi cannot retain instead of silently clamping it.
 
-Pi does not supply a native sandbox. Agent Control wraps the whole Pi process
+Pi does not supply a native sandbox. Machiya wraps the whole Pi process
 and its descendants in the macOS process sandbox. `read_only` allows writes only
 to that worker's Pi sessions, temporary files and credential/settings read locks;
 `workspace` additionally permits writes inside the canonical repository folder.
 The supervisor's queue, state, credentials and provider snapshot remain outside
-those writable paths. The process cannot read operator Agent Control credentials
+those writable paths. The process cannot read operator Machiya credentials
 or other executions. Only its own Pi resources and exact assigned flow artifacts
 are readable exceptions. Unsupported platforms fail before prompt dispatch.
 The child receives OS runtime variables and only the selected provider's explicit
@@ -1564,7 +1570,7 @@ using recoverable interruption; do not replace its session or edit runtime recor
 
 Public rollout events (including completions between reads) and remote
 app-server status support `run_wait`/`run_ack`; observation is restored after
-restart. Native work retains native waits unless Agent Control was selected.
+restart. Native work retains native waits unless Machiya was selected.
 Do not use desktop `wait_threads` as proof that an independent CLI writer has
 finished.
 
@@ -1580,7 +1586,7 @@ The equivalent CLI supports `--prompt` for inline task text or `--prompt-file`
 for an existing canonical prompt. Workflow callers can still require a report:
 
 ```bash
-agentctl worker launch \
+machiya worker launch \
   --backend codex-thread \
   --repo /path/to/repo \
   --model gpt-6-luna \
@@ -1609,25 +1615,25 @@ phases, pass one JSON array with `--input-handoffs-json`:
 The option may appear only once. It accepts at most 16 uniquely labelled
 handoffs; labels and kinds use lowercase stable tokens, each payload is a JSON
 object limited to 16 KiB, and the full collection is limited to 64 KiB. Payload
-content is opaque caller-owned data: Agent Control validates only the envelope,
+content is opaque caller-owned data: Machiya validates only the envelope,
 cardinality, size, and lossless JSON rendering. Accepted handoffs are rendered
-once in the worker's in-memory dispatch prompt; Agent Control does not create a
+once in the worker's in-memory dispatch prompt; Machiya does not create a
 prompt file or expose them as artifacts. Use `--input-artifact` for larger
 persisted input.
 
-`agentctl worker launch` starts the worker and arms a detached
+`machiya worker launch` starts the worker and arms a detached
 deterministic watcher by default. `--watch` remains accepted for compatibility;
-use `--no-watch` only when an existing supervisor already owns status refresh. Use `agentctl watch start` only for
+use `--no-watch` only when an existing supervisor already owns status refresh. Use `machiya watch start` only for
 already-existing agents, subscriptions, or goals:
 
 ```bash
-agentctl watch start --agent <agent-id> --timeout 30m --interval-ms 5000
+machiya watch start --agent <agent-id> --timeout 30m --interval-ms 5000
 ```
 
 For a controlled local smoke check of the worker-launch path, use:
 
 ```bash
-agentctl smoke worker-launch --repo /path/to/repo
+machiya smoke worker-launch --repo /path/to/repo
 ```
 
 The smoke uses the `manual` backend, starts no external agent process, verifies
@@ -1646,7 +1652,7 @@ pnpm --dir web typecheck
 pnpm --dir web build:runtime
 ```
 
-`agentctl web build` is the packaged equivalent of `pnpm --dir
+`machiya web build` is the packaged equivalent of `pnpm --dir
 web build:runtime`. Both run a static Next.js export and
 copy only the minimal runtime files into `web-runtime`,
 which is the directory that should be tracked and packaged. Do not commit
@@ -1656,7 +1662,7 @@ intermediate build directories.
 For local UI development, run the console source explicitly in dev mode:
 
 ```bash
-agentctl web start --mode dev --port 3766 --api-port 3767
+machiya web start --mode dev --port 3766 --api-port 3767
 ```
 
 Run the MCP server locally:
@@ -1669,12 +1675,12 @@ Use the CLI after building:
 
 ```bash
 pnpm --dir mcp/agent-control build
-mcp/agent-control/bin/agentctl --admin-key "$AGENT_CONTROL_ADMIN_KEY" run create --title "pull refresh"
+mcp/agent-control/bin/machiya --admin-key "$AGENT_CONTROL_ADMIN_KEY" run create --title "pull refresh"
 ```
 
 ## License
 
-Agent Control is available under the [MIT License](LICENSE).
+Machiya is available under the [MIT License](LICENSE).
 
 ## Conversational run observation
 
@@ -1722,7 +1728,7 @@ resolved or the user explicitly pauses or cancels supervision.
 
 Launch returns `observer.wait_contract`; each open `run_wait` response refreshes
 that contract with the next cursor and executable wait arguments. Launch itself
-returns immediately so the conversation can speak before waiting. `agentctl run observe` attaches to an existing run; `agentctl run
+returns immediately so the conversation can speak before waiting. `machiya run observe` attaches to an existing run; `machiya run
 wait` consumes its subscribed events with a durable cursor, indefinitely or
 with `--timeout 1h`. The conversational observer stays available when the run
 stops and does not acquire worker or native bridge ownership. See
@@ -1762,10 +1768,10 @@ Managed Codex workers launched with `approval_policy: "on-request"` expose actua
 Both APIs authorize the original requester pinned by an administrator-authorized launch or reattachment, using host-supplied MCP identity. Worker tokens and self-registered observers do not confer operator rights. Older runs can be reattached through an authorized `run_observe` to establish the binding. The CLI requires an explicit administrator credential (`AGENT_CONTROL_ADMIN_KEY`); it never silently loads the stored key for these operations. Keep that credential out of prompts and artifacts.
 
 ```sh
-agentctl permission list --run RUN_ID
-agentctl permission decide --agent AGENT_ID --request REQUEST_ID --decision approve
-agentctl canvas positions get --run RUN_ID
-agentctl canvas positions set --run RUN_ID --revision 0 --file positions.json
+machiya permission list --run RUN_ID
+machiya permission decide --agent AGENT_ID --request REQUEST_ID --decision approve
+machiya canvas positions get --run RUN_ID
+machiya canvas positions set --run RUN_ID --revision 0 --file positions.json
 ```
 
 ### Personal inbox in the office
@@ -1780,7 +1786,7 @@ agentctl canvas positions set --run RUN_ID --revision 0 --file positions.json
 
 - For a public native Codex question with a verified identity, `inbox_native_record` stores the user's explicit option or text in the local database and retires only that alert. `inbox_native_deliveries` recovers pending answers and exact targets, or retrieves any saved receipt by `native_id`. Delivery still requires the original Codex form. `inbox_native_confirm` checks for the same answer in the original turn's structured reply or blocking tool output. An unavailable projection, missing turn boundary, ambiguous response or ordinary chat message leaves delivery pending. A confirmed receipt does not prove that the model used the answer.
 
-The [Office skill](skills/agent-office/SKILL.md) includes sample requests and a local MCP helper for existing threads with an older tool list. For Agent Control requests, an answer is available to the original `question_wait` or `question_get`. It never starts another turn.
+The [Office skill](skills/agent-office/SKILL.md) includes sample requests and a local MCP helper for existing threads with an older tool list. For Machiya requests, an answer is available to the original `question_wait` or `question_get`. It never starts another turn.
 
 ### Questions from agents
 
@@ -1822,7 +1828,7 @@ GIF, WebP, MP4, MOV, WebM, M4A, MP3, WAV, Ogg and Opus. Playback depends on
 the webview's codecs. Copies stay in the local database with the question.
 Retrying a request with the same key and paths keeps the original bytes.
 Use a fresh key for a new revision. Imported transcripts do not grant file
-access. Questions raised by a harness outside Agent Control remain native to
+access. Questions raised by a harness outside Machiya remain native to
 that harness. An indicator alone does not grant permission to answer them.
 
 Flow diagrams show declared user decisions as question diamonds with labeled
@@ -1850,7 +1856,7 @@ Use `wait=false` for independent work and then `question_wait`; recover an
 interrupted call with `question_get` or `question_list`. The original requester
 or an explicit operator can relay an actual user answer with `question_answer`.
 Answers never start a replacement worker turn, approve native permissions, or
-replace flow approval gates. CLI equivalents are under `agentctl question`.
+replace flow approval gates. CLI equivalents are under `machiya question`.
 
 Timeline places each agent on the same clock, with separate working intervals
 and blank waiting/resumption gaps. Local Codex history uses native turn times

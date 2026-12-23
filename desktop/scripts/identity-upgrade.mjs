@@ -18,14 +18,15 @@ export async function advanceIdentityUpgrade({ codexPlan, prepareCodex, activate
     return service?.label === "dev.agent-control.mcp" ? deferred("legacy-service-without-plugin") : { status: "complete" };
   }
   const needsCodex = plugin.legacyInstalled && (!plugin.canonicalInstalled || plugin.legacyEnabled);
-  if ((needsCodex || service?.label === "dev.agent-control.mcp") && service?.sessions !== undefined && service.sessions !== 0) {
+  if (service && (needsCodex || service.label === "dev.agent-control.mcp") && service.sessions !== 0) {
     return deferred("active-mcp-sessions");
   }
   if (needsCodex) {
-    if (plugin.canonicalInstalled) await activateCodex();
+    const wasEnabled = plugin.legacyEnabled;
+    if (plugin.canonicalInstalled && !plugin.legacyNeedsFreeze) await activateCodex();
     else await prepareCodex();
     plugin = await codexPlan();
-    if (!plugin.canonicalInstalled || plugin.legacyEnabled) throw new Error("Codex plugin migration did not verify.");
+    if (!plugin.canonicalInstalled || plugin.legacyEnabled || plugin.canonicalEnabled !== wasEnabled) throw new Error("Codex plugin migration did not verify.");
   }
   // A pre-existing disabled plugin remains disabled; it does not justify
   // creating a new background service where there was none.
@@ -93,14 +94,16 @@ async function upgradeInstalledIdentities(root) {
       };
       const readService = async () => {
         if (!label) return undefined;
-        const job = spawnSync("/bin/launchctl", ["print", `gui/${process.getuid()}/${label}`], { stdio: "ignore" });
+        const job = spawnSync("/bin/launchctl", ["print", `gui/${process.getuid()}/${label}`], { encoding: "utf8" });
         if (job.status === 113) return { label, sessions: 0 }; // launchd: no such service
         if (job.status !== 0) throw new Error("MCP launch agent state unavailable.");
         const config = JSON.parse(readFileSync(join(home, "mcp-service.json"), "utf8"));
         if (config.port !== 17662 || !/^[a-f0-9]{64}$/.test(config.token)) throw new Error("Invalid service configuration.");
-        const response = await fetch("http://localhost:17662/health", { headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(2000) });
+        const response = await fetch("http://localhost:17662/health", { headers: { Authorization: `Bearer ${config.token}` }, redirect: "error", signal: AbortSignal.timeout(2000) });
         if (!response.ok) throw new Error("MCP health request failed.");
         const health = await response.json();
+        const pid = Number(/^\s*pid = (\d+)$/m.exec(job.stdout)?.[1]);
+        if (!pid || health.pid !== pid) throw new Error("MCP listener ownership could not be verified.");
         if (!Number.isSafeInteger(health.sessions) || health.sessions < 0) throw new Error("MCP session state unavailable.");
         return { label, sessions: health.sessions };
       };

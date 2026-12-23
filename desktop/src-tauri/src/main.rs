@@ -5,6 +5,7 @@ mod calendar;
 #[cfg(target_os = "macos")]
 mod identity_upgrade;
 mod service;
+mod updates;
 #[cfg(target_os = "macos")]
 mod telegram_keychain;
 #[cfg(target_os = "macos")]
@@ -70,6 +71,8 @@ fn action(app: &AppHandle, id: &str) {
             present(app);
         }
         "quit" => app.exit(0),
+        "check-updates" => app.state::<updates::Updates>().request(),
+        "open-release" => updates::open_release(),
         "reload" => {
             if app.state::<Online>().0.load(Ordering::Acquire) {
                 if let Some(window) = app
@@ -120,6 +123,7 @@ fn install_menus(app: &AppHandle) -> tauri::Result<()> {
     bar.insert(&go, if cfg!(windows) { 2 } else { 4 })?;
     #[cfg(target_os = "macos")]
     voice::install(app, &bar, &tray)?;
+    updates::install(app, &go, &tray)?;
     app.set_menu(bar)?;
     tray.append(&PredefinedMenuItem::separator(app)?)?;
     tray.append(&MenuItem::with_id(
@@ -296,14 +300,19 @@ fn main() {
         voice::helper_main();
     }
     let context = tauri::generate_context!();
+    // Only the packaged app that completed preflight can migrate integrations.
+    // A development binary must never adopt an inherited bundle identity.
+    std::env::remove_var("MACHIYA_DESKTOP_BUNDLE_ID");
+    std::env::remove_var("AGENT_CONTROL_DESKTOP_BUNDLE_ID");
     #[cfg(target_os = "macos")]
-    if let Err(error) = identity_upgrade::prepare(&context.config().identifier) {
-        identity_upgrade::show_error(&error);
-        std::process::exit(1);
+    match identity_upgrade::prepare(&context.config().identifier) {
+        Ok(true) => std::env::set_var("MACHIYA_DESKTOP_BUNDLE_ID", &context.config().identifier),
+        Ok(false) => {}
+        Err(error) => {
+            identity_upgrade::show_error(&error);
+            std::process::exit(1);
+        }
     }
-    // The packaged service uses the actual app identity rather than an
-    // inherited value to decide whether this installation upgrades legacy data.
-    std::env::set_var("MACHIYA_DESKTOP_BUNDLE_ID", &context.config().identifier);
     service::trace("initializing Tauri");
     let builder = tauri::Builder::default();
     #[cfg(windows)]

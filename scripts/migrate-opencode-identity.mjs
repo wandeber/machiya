@@ -14,7 +14,9 @@ const legacyLauncher = /[/\\]mcp[/\\]agent-control[/\\]run-agent-control-mcp\.sh
 export function migrateOpenCodeConfig(text, launcher, cwd, previous) {
   const parsed = JSON.parse(text), current = parsed.mcp?.agent_control;
   if (!current || current.type !== "local" || !Array.isArray(current.command)) throw new Error("OpenCode does not have the expected local control MCP entry.");
-  if (!current.command.some(value => typeof value === "string" && (legacyLauncher.test(value) || value === launcher))) {
+  const [shell, script] = current.command;
+  if (current.command.length !== 2 || !["sh", "/bin/sh"].includes(shell) || typeof script !== "string" ||
+      !(legacyLauncher.test(script) || script === launcher)) {
     throw new Error("OpenCode uses a custom control MCP command; review it before migrating.");
   }
   const replacement = previous ? { ...current, command: previous.command, ...(previous.cwd === undefined ? {} : { cwd: previous.cwd }) }
@@ -77,20 +79,25 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     const previous = action === "rollback" ? JSON.parse(readFileSync(process.argv[3], "utf8")) : undefined;
     if (previous && (previous.path !== path || previous.launcher !== launcher)) throw new Error("The rollback record belongs to another OpenCode installation.");
     if (!previous && (!existsSync(launcher) || !existsSync(stableSkills))) throw new Error("Install the stable Machiya launcher and skills link before moving OpenCode.");
-    const updated = migrateOpenCodeConfig(original, launcher, configHome, previous?.control);
+    // A skills-only installation has no MCP object to replace or restore.
+    const control = JSON.parse(original).mcp?.agent_control;
+    const editConfig = previous ? !!previous.control : !!control;
+    const updated = editConfig ? migrateOpenCodeConfig(original, launcher, configHome, previous?.control) : original;
     const links = previous ? previous.links.map(link => ({ path: link.path, previous: link.target, target: link.previous })) : linkPlan(configHome, stableSkills);
     const backup = `${path}.machiya-${randomUUID()}.backup`;
     const record = backup + ".json";
     writeFileSync(backup, original, { flag: "wx", mode: 0o600 });
-    writeFileSync(record, JSON.stringify({ path, launcher, control: { command: JSON.parse(original).mcp.agent_control.command, cwd: JSON.parse(original).mcp.agent_control.cwd }, links }), { flag: "wx", mode: 0o600 });
+    writeFileSync(record, JSON.stringify({ path, launcher, control: editConfig ? { command: control.command, cwd: control.cwd } : undefined, links }), { flag: "wx", mode: 0o600 });
     const staged = `${path}.machiya-${randomUUID()}.tmp`;
     const mode = statSync(path).mode & 0o777;
-    writeFileSync(staged, updated, { flag: "wx", mode }); chmodSync(staged, mode);
+    if (updated !== original) {
+      writeFileSync(staged, updated, { flag: "wx", mode }); chmodSync(staged, mode);
+    }
     const changed = [];
     try {
       for (const link of links) { replaceLink(link.path, link.previous, link.target); changed.push(link); }
       if (fingerprint(readFileSync(path, "utf8")) !== fingerprint(original)) throw new Error("OpenCode configuration changed during migration.");
-      renameSync(staged, path);
+      if (updated !== original) renameSync(staged, path);
     } catch (error) {
       for (const link of changed.reverse()) replaceLink(link.path, link.target, link.previous);
       throw error;

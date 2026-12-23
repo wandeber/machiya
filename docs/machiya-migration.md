@@ -12,7 +12,18 @@ The native startup check prepares and verifies the old WebKit profile before
 creating a window. It then creates the canonical state alias and a private,
 consistent SQLite backup at `~/.machiya/identity-migration/state.sqlite`.
 The backup includes committed WAL writes and is retained for recovery.
-The previous physical authority and credentials stay in place.
+The previous physical authority and credentials stay in place. The backup
+directory must be private. An invalid or truncated recovery file stops the
+upgrade and remains available for inspection.
+
+The old WebKit profile is retained. A previous package test may have created a
+second profile with only temporary localhost ports. For a default workspace on
+port 3776, the helper can archive that profile as
+`~/Library/WebKit/com.wandeber.machiya.before-migration-<id>` before publishing
+the verified copy. This exception requires recognized WebKit metadata, local
+storage and paired localhost origins on ports 49152–65535. A different profile
+using the workspace port, a custom port setting or an unknown format requires
+review. The migration never merges independent profiles.
 
 After the workspace opens, the installation helper migrates the existing Codex
 plugin and its approval policy, establishes the stable CLI and skill links,
@@ -24,6 +35,17 @@ status file is `~/.machiya/identity-upgrade.json`. A failed or postponed
 integration can continue to use its previously installed identity. The
 legacy service does not expose an atomic drain operation, so a client that
 connects during the final service switch may have to reconnect.
+
+Codex can hide the old listing when an existing checkout already publishes
+Machiya. Recovery requires the configured plugin and a single matching cached
+version. A private source record beside the frozen marketplace preserves the
+original location and Git ref for retries after a network failure. Custom
+OpenCode launchers stay untouched.
+
+Stop AirPods Mute before quitting so the helper can restore the previous
+hardware mute setting. After launch, reselect the intended input and start
+AirPods Mute explicitly. Verify the stem gesture and reconnection on that
+same device. A new launch never starts recording automatically.
 
 The macOS bundle identifier changes its designated signing requirement.
 Use a build signed by the previous Developer ID team, keep the prior signed
@@ -93,8 +115,24 @@ checkout with the compiled MCP distribution available.
    authenticated read-only MCP request, and verify that an existing pinned
    worker can be resumed against its original controller and resources.
 
-Windows retains the existing installer identity and DPAPI bindings until a
-platform-specific upgrade has been verified.
+Windows retains its installer identifier, WebView2 profile and DPAPI bindings.
+For default installations the bundled service prepares a directory junction
+and SQLite backup before opening the old database. Custom homes and database
+overrides keep their existing paths. Codex marketplace, launchd and OpenCode
+automation in the desktop installer is specific to macOS.
+
+## Desktop release checks
+
+The desktop service queries GitHub Releases for `wandeber/machiya` on launch
+when due and checks the weekly deadline hourly while running. Only published
+stable tags matching `version-X.Y.Z` qualify. The request has a ten-second
+timeout and uses no account token. The local `desktop-updates.json` cache
+stores the last attempt and the last confirmed version. An offline check
+leaves any previous update visible. Choose **Go → Check for Updates…** or
+the tray menu to retry immediately. Set `MACHIYA_DISABLE_UPDATE_CHECK=1`
+to disable automatic checks. The adjacent menu item opens the fixed
+[GitHub release page](https://github.com/wandeber/machiya/releases/latest).
+The app never installs a download or restarts during a check.
 
 ## Compatibility and rollback
 

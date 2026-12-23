@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { withLock } from "./bootstrap.mjs";
@@ -10,21 +10,30 @@ const require = createRequire(new URL("../package.json", import.meta.url));
  * Publish only a verified private backup and reuse it after interruptions. */
 export async function backupLegacyState(home, nativeBinding) {
   const source = join(home, "state.sqlite");
-  if (!existsSync(source)) return "absent";
-  if (!lstatSync(source).isFile()) throw new Error("The existing state database is not a regular file.");
+  const sourceStat = lstatSync(source, { throwIfNoEntry: false });
+  if (!sourceStat) return "absent";
+  if (!sourceStat.isFile()) throw new Error("The existing state database is not a regular file.");
   const directory = join(home, "identity-migration");
   const destination = join(directory, "state.sqlite");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const stat = lstatSync(directory);
   if (!stat.isDirectory() || (process.platform !== "win32" && (stat.mode & 0o077) !== 0)) throw new Error("The state backup directory is not private.");
   return withLock(join(directory, ".backup.lock"), async () => {
-    if (existsSync(destination)) {
-      const stat = lstatSync(destination);
-      if (!stat.isFile() || (process.platform !== "win32" && (stat.mode & 0o077) !== 0)) throw new Error("The saved migration backup is not private.");
-      return "existing";
-    }
     const Database = require("better-sqlite3");
     const options = { readonly: true, fileMustExist: true, ...(nativeBinding ? { nativeBinding } : {}) };
+    const saved = lstatSync(destination, { throwIfNoEntry: false });
+    if (saved) {
+      if (!saved.isFile() || saved.nlink !== 1 || (process.platform !== "win32" && (saved.mode & 0o077) !== 0)) throw new Error("The saved migration backup is not private.");
+      // Detect truncated or unrelated files without scanning a large database
+      // in full on every launch. Never replace an existing recovery copy.
+      const copy = new Database(destination, options);
+      try {
+        const bytes = copy.pragma("page_size", { simple: true }) * copy.pragma("page_count", { simple: true });
+        if (bytes === 0 || bytes !== saved.size) throw new Error("Invalid state backup size.");
+        copy.prepare("SELECT name FROM sqlite_master LIMIT 1").get();
+      } finally { copy.close(); }
+      return "existing";
+    }
     const stage = join(directory, `.state-${randomUUID()}.sqlite`);
     const db = new Database(source, options);
     try {
@@ -35,6 +44,9 @@ export async function backupLegacyState(home, nativeBinding) {
       finally { copy.close(); }
       renameSync(stage, destination);
       return "created";
-    } finally { db.close(); rmSync(stage, { force: true }); }
+    } finally {
+      db.close();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(stage + suffix, { force: true });
+    }
   });
 }

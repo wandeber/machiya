@@ -124,6 +124,7 @@ fn command(resources: PathBuf, ports: Ports) -> io::Result<Command> {
     command
         .current_dir(&root)
         .env("PATH", env::join_paths(paths).map_err(io::Error::other)?)
+        .env("MACHIYA_DESKTOP_VERSION", env!("CARGO_PKG_VERSION"))
         .arg("service.mjs")
         .arg(ports.web.to_string())
         .arg(ports.api.to_string())
@@ -188,6 +189,8 @@ pub fn supervise(window: WebviewWindow, ports: Ports) -> tauri::Result<()> {
             let spawned = command(resources.clone(), ports).and_then(|mut c| c.spawn());
             if let Ok(mut child) = spawned {
                 trace("spawned local service");
+                let updates = window.state::<crate::updates::Updates>();
+                *updates.input.lock().unwrap() = child.stdin.take();
                 let reader = BufReader::new(child.stdout.take().unwrap());
                 for line in reader.lines().map_while(Result::ok) {
                     if line == "ready" {
@@ -196,16 +199,18 @@ pub fn supervise(window: WebviewWindow, ports: Ports) -> tauri::Result<()> {
                         if !opened {
                             opened = window.navigate(ports.url()).is_ok();
                         }
+                    } else if let Some(message) = line.strip_prefix("updates:") {
+                        updates.render(message);
                     } else if let Some(request) = line.strip_prefix("calendar:") {
                         #[cfg(target_os = "macos")]
-                        if let Some(stdin) = child.stdin.as_mut() {
+                        if let Some(stdin) = updates.input.lock().unwrap().as_mut() {
                             crate::calendar::respond(request, stdin);
                         }
                         #[cfg(not(target_os = "macos"))]
                         let _ = request;
                     } else if let Some(request) = line.strip_prefix("telegram-registration:") {
                         #[cfg(target_os = "macos")]
-                        if let Some(stdin) = child.stdin.as_mut() {
+                        if let Some(stdin) = updates.input.lock().unwrap().as_mut() {
                             crate::telegram_keychain::respond(request, stdin);
                         }
                         #[cfg(not(target_os = "macos"))]
@@ -215,6 +220,7 @@ pub fn supervise(window: WebviewWindow, ports: Ports) -> tauri::Result<()> {
                         trace("local port in use");
                     }
                 }
+                updates.disconnected();
                 if let Ok(status) = child.wait() {
                     trace(&format!("local service exited ({status})"));
                 }

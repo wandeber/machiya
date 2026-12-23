@@ -5,17 +5,20 @@ const CANONICAL_BUNDLE: &str = "com.wandeber.machiya";
 /// Run before Tauri creates its webview, so WebKit cannot initialize an empty
 /// canonical profile ahead of the migration. Development binaries are not
 /// installed app bundles and do not migrate the user's live profile.
-pub fn prepare(identifier: &str) -> Result<(), String> {
+pub fn prepare(identifier: &str) -> Result<bool, String> {
     if identifier != CANONICAL_BUNDLE {
-        return Ok(());
+        return Ok(false);
     }
     let executable =
         env::current_exe().map_err(|error| format!("Cannot locate Machiya: {error}"))?;
     let Some(contents) = bundle_contents(&executable) else {
-        return Ok(());
+        return Ok(false);
     };
     let resources = contents.join("Resources/control");
-    for (script, arguments) in [("migrate-macos-profile.mjs", &["first-launch"][..]), ("prepare-data-upgrade.mjs", &[][..])] {
+    for (script, arguments) in [
+        ("migrate-macos-profile.mjs", &["first-launch"][..]),
+        ("prepare-data-upgrade.mjs", &[][..]),
+    ] {
         let output = Command::new(contents.join("MacOS/node"))
             .current_dir(&resources)
             .arg(resources.join(script))
@@ -33,7 +36,7 @@ pub fn prepare(identifier: &str) -> Result<(), String> {
             });
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 fn bundle_contents(executable: &Path) -> Option<&Path> {

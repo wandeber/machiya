@@ -25,7 +25,11 @@ const command = process.argv[2] ?? "status";
 if (process.platform !== "darwin") throw new Error("The local service installer currently supports macOS.");
 
 function job(label) {
-  try { return launchctl(["print", `${domain}/${label}`]).toString(); } catch { return undefined; }
+  try { return launchctl(["print", `${domain}/${label}`]).toString(); }
+  catch (error) {
+    if (error.status === 113) return undefined; // launchd: no such service
+    throw new Error("The launch agent state could not be verified.");
+  }
 }
 function registered(label) { return job(label) !== undefined; }
 function selectedLabel() {
@@ -64,7 +68,7 @@ async function stop(label) {
 }
 function start(plist) { launchctl(["bootstrap", domain, plist]); }
 async function health(config, timeout = 1000) {
-  const response = await fetch(`http://localhost:${config.port}/health`, { headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(timeout) });
+  const response = await fetch(`http://localhost:${config.port}/health`, { headers: { Authorization: `Bearer ${config.token}` }, redirect: "error", signal: AbortSignal.timeout(timeout) });
   if (!response.ok) throw new Error(`Service health failed (${response.status}).`);
   return response.json();
 }
@@ -147,7 +151,7 @@ async function migrate(forward, idleOnly) {
   }
   if (!forward && !existsSync(legacyBackup)) throw new Error("No legacy launch agent backup is available.");
   const config = readConfig();
-  const previous = registered(from) ? await health(config) : undefined;
+  const previous = registered(from) ? await waitHealthy(from, config, null) : undefined;
   if (idleOnly && previous && previous.sessions !== 0) throw new ActiveMcpSessions(previous);
   if (forward && existsSync(join(home, "state.sqlite"))) await backupLegacyState(home, await ensureRuntime());
   if (forward && existsSync(legacyBackup) && readFileSync(legacyBackup, "utf8") !== readFileSync(legacyPlist, "utf8")) {
@@ -158,7 +162,9 @@ async function migrate(forward, idleOnly) {
   await switchLaunchAgent({ from, to, fromPlist: plistFor(from), toPlist: plistFor(to),
     backup: forward ? (existsSync(legacyBackup) ? `${legacyBackup}-${Date.now()}` : legacyBackup) : `${canonicalPlist}.rollback-${Date.now()}`,
     contents: forward ? servicePlist(to) : readFileSync(legacyBackup, "utf8"), registered, stop, start,
-    beforeStop: idleOnly && previous ? () => assertIdle(from, config) : undefined,
+    beforeStop: idleOnly ? async () => {
+      if (registered(from)) await assertIdle(from, config);
+    } : undefined,
     verify: label => waitHealthy(label, config, label === from ? previous?.version ?? null : forward ? version : null) });
   printHealth(to, await waitHealthy(to, config, null));
 }

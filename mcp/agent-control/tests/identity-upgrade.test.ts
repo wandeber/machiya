@@ -46,3 +46,34 @@ test("reports a service without its plugin instead of claiming that all identiti
     .toEqual({ status: "deferred", reason: "legacy-service-without-plugin" });
   expect(dependencies.installService).not.toHaveBeenCalled();
 });
+
+test("migrates a disabled legacy plugin without activating it or starting a new service", async () => {
+  const { dependencies } = installedLegacy();
+  let installed = false;
+  expect(await advanceIdentityUpgrade({ ...dependencies,
+    codexPlan: async () => ({ legacyInstalled: true, legacyEnabled: false, canonicalInstalled: installed, canonicalEnabled: false }),
+    prepareCodex: async () => { installed = true; },
+    serviceStatus: async () => undefined
+  })).toEqual({ status: "complete" });
+  expect(installed).toBe(true);
+  expect(dependencies.installService).not.toHaveBeenCalled();
+});
+
+test("defers a legacy listener with an unknown session count", async () => {
+  const { dependencies } = installedLegacy();
+  expect(await advanceIdentityUpgrade({ ...dependencies, serviceStatus: async () => ({ label: "dev.agent-control.mcp" }) }))
+    .toEqual({ status: "deferred", reason: "active-mcp-sessions" });
+  expect(dependencies.prepareCodex).not.toHaveBeenCalled();
+  expect(dependencies.installService).not.toHaveBeenCalled();
+});
+
+test("verifies activation before moving links or restarting a service", async () => {
+  const fixture = installedLegacy();
+  fixture.closeMcp();
+  const { dependencies } = fixture;
+  await expect(advanceIdentityUpgrade({ ...dependencies, prepareCodex: async () => {
+    await dependencies.prepareCodex();
+    fixture.currentPlugin().canonicalEnabled = false;
+  } })).rejects.toThrow("did not verify");
+  expect(dependencies.installLinks).not.toHaveBeenCalled();
+});

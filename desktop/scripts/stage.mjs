@@ -41,6 +41,7 @@ copy("relay/worker.mjs");
 copy("relay/wrangler.jsonc");
 copy("web/out", "web-runtime");
 copy("desktop/scripts/service.mjs", "service.mjs");
+copy("desktop/scripts/updates.mjs", "updates.mjs");
 copy("desktop/scripts/identity-upgrade.mjs", "identity-upgrade.mjs");
 copy("desktop/scripts/prepare-data-upgrade.mjs", "prepare-data-upgrade.mjs");
 copy("desktop/scripts/migrate-macos-profile.mjs", "migrate-macos-profile.mjs");

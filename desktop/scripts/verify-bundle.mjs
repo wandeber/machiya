@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createReadStream, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
+import { macBundleIdentifier, selectDesktopIdentity } from "./desktop-identity.mjs";
 import { signMacApp } from "./sign-macos.mjs";
 
 const profile = process.argv[2];
@@ -32,6 +33,12 @@ if (windows) {
   const installers = readdirSync(join(output, "bundle/nsis")).filter(file => file.endsWith("-setup.exe"));
   if (installers.length !== 1) throw new Error("Expected one NSIS installer.");
 } else {
+  const expected = selectDesktopIdentity({ platform: process.platform, requested: process.env.MACHIYA_BUNDLE_ID });
+  if (macBundleIdentifier(app) !== expected) throw new Error("The packaged app has the wrong Machiya bundle identity.");
   signMacApp(app);
+}
+for (const file of ["updates.mjs", "identity-upgrade.mjs", "prepare-data-upgrade.mjs", "migrate-macos-profile.mjs",
+  "scripts/migrate-codex-identity.mjs", "scripts/migrate-opencode-identity.mjs"]) {
+  run(node, ["--check", join(resources, file)]);
 }
 run(node, ["-e", 'new (require("better-sqlite3"))(":memory:").prepare("SELECT 1").get()']);

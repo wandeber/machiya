@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -52,4 +52,27 @@ test("adopts an identical manual copy and refuses to overwrite an independent pr
   writeFileSync(join(destination, "storage"), "legacy preference");
   expect(copyWebKitProfile(source, destination, () => undefined)).toBe("prepared");
   expect(copyWebKitProfile(source, destination, () => undefined)).toBe("already-prepared");
+});
+
+test("archives a smoke-test profile only for verified temporary origins and a real legacy workspace", () => {
+  root = mkdtempSync(join(tmpdir(), "machiya-webkit-"));
+  const source = join(root, LEGACY_BUNDLE_ID), destination = join(root, MACHIYA_BUNDLE_ID);
+  const origin = "WebsiteData/Default/saltHash/saltHash/origin";
+  function profile(path: string, port: number) {
+    mkdirSync(join(path, "WebsiteData/Default/saltHash/saltHash"), { recursive: true });
+    const bytes = Buffer.from("04000000016874747009000000016c6f63616c686f7374010000", "hex");
+    bytes.writeUInt16LE(port, 24);
+    writeFileSync(join(path, origin), Buffer.concat([bytes, bytes]));
+  }
+  profile(source, 3776);
+  profile(destination, 3876);
+  expect(() => copyWebKitProfile(source, destination, () => {})).toThrow("different contents");
+  profile(destination, 51631);
+  expect(() => copyWebKitProfile(source, destination, () => {}, 51631)).toThrow("different contents");
+  const before = readFileSync(join(destination, origin));
+  expect(copyWebKitProfile(source, destination, () => {})).toBe("prepared");
+  const saved = readdirSync(root).find(name => name.startsWith(MACHIYA_BUNDLE_ID + ".before-migration-"));
+  expect(readFileSync(join(root, saved!, origin))).toEqual(before);
+  expect(readFileSync(join(destination, origin))).toEqual(readFileSync(join(source, origin)));
+  expect(copyWebKitProfile(source, destination, () => {})).toBe("already-prepared");
 });

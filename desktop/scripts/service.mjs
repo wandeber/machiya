@@ -1,10 +1,11 @@
+import { createUpdateChecker } from "./updates.mjs";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { startStaticWebServer } from "./mcp/agent-control/dist/cli/web.js";
 import { startControlServer } from "./mcp/agent-control/dist/control-server.js";
-import { credentialsRoot } from "./mcp/agent-control/dist/core/paths.js";
+import { defaultControlHome, credentialsRoot } from "./mcp/agent-control/dist/core/paths.js";
 import { TelegramKeychainAccessError } from "./mcp/agent-control/dist/rooms/telegram-room.js";
 import { createWindowsTelegramStorage } from "./mcp/agent-control/dist/rooms/telegram-windows.js";
 import { ensureMachiyaHomeAlias, normalizeMachiyaEnvironment } from "./mcp/agent-control/dist/core/machiya-identity.js";
@@ -13,6 +14,12 @@ normalizeMachiyaEnvironment();
 const automaticUpgrade = process.platform === "darwin" && process.env.AGENT_CONTROL_DESKTOP_BUNDLE_ID === "com.wandeber.machiya" &&
   !process.env.AGENT_CONTROL_HOME && !process.env.AGENT_CONTROL_USER_DIR && !process.env.AGENT_CONTROL_DB;
 if (automaticUpgrade) ensureMachiyaHomeAlias();
+// Windows retains its installer ID and DPAPI scope. Prepare the state junction
+// and WAL-consistent backup before opening the controller on that platform.
+if (process.platform === "win32") {
+  await import("./prepare-data-upgrade.mjs");
+  if (process.exitCode) process.exit(process.exitCode);
+}
 // Rust owns this child and its stdin. Losing the parent must not orphan a console.
 const [port, apiPort] = process.argv.slice(2).map(Number);
 const host = "localhost";
@@ -20,7 +27,7 @@ const telegramKeychain = process.platform === "darwin" && process.env.AGENT_CONT
 delete process.env.AGENT_CONTROL_TELEGRAM_KEYCHAIN;
 delete process.env.AGENT_CONTROL_TELEGRAM_API_ID;
 delete process.env.AGENT_CONTROL_TELEGRAM_API_HASH;
-let web, api, stopping = false;
+let web, api, checkUpdates, stopping = false;
 
 // Retry an upgrade postponed by active clients without blocking the workspace.
 // The helper owns its migration lock and can finish an atomic step even if the
@@ -39,6 +46,7 @@ const nativeRequests = new Map();
 let requestId = 0;
 const input = createInterface({ input: process.stdin });
 input.on("line", line => {
+  if (line === "check-updates") return void checkUpdates?.(true);
   const end = line.indexOf(":");
   const pending = nativeRequests.get(line.slice(0, end));
   if (pending) pending(line.slice(end + 1));
@@ -111,6 +119,15 @@ try {
   process.stdin.once("end", stop).resume();
   process.stdout.write("ready\n");
   advanceInstallation();
+  checkUpdates = createUpdateChecker({
+    current: process.env.AGENT_CONTROL_DESKTOP_VERSION,
+    cache: join(defaultControlHome(), "desktop-updates.json"),
+    report: (phase, version) => process.stdout.write("updates:" + phase + ":" + version + "\n")
+  });
+  if (process.env.AGENT_CONTROL_DISABLE_UPDATE_CHECK !== "1") {
+    void checkUpdates();
+    setInterval(checkUpdates, 60 * 60 * 1000).unref();
+  }
 } catch (error) {
   if (process.env.AGENT_CONTROL_DESKTOP_TRACE) console.error("Service startup failed", error.code ?? error.name);
   process.stdout.write(error.code === "EADDRINUSE" ? "busy\n" : "failed\n");

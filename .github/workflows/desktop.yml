@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/desktop.yml
       - desktop/**
+      - scripts/migrate-*-identity.mjs
+      - scripts/install-machiya-link.sh
       - web/**
       - mcp/agent-control/**
       - relay/**
@@ -82,6 +84,15 @@ jobs:
           pnpm --dir relay check
           pnpm --dir mcp/agent-control test tests/personal-relay.test.ts --maxWorkers=1 --minWorkers=1
       - run: pnpm --dir mcp/agent-control test tests/windows-runtime.test.ts tests/office-console-broker.test.ts --maxWorkers=1 --minWorkers=1
+      - name: Check identity upgrades, release detection and AirPods mute
+        if: runner.os == 'macOS'
+        run: |
+          pnpm --dir mcp/agent-control test \
+            tests/identity-upgrade.test.ts tests/desktop-identity.test.ts tests/machiya-identity.test.ts \
+            tests/codex-identity-migration.test.ts tests/opencode-identity-migration.test.ts \
+            tests/desktop-updates.test.ts tests/state-backup.test.ts tests/state-directory-upgrade.test.ts \
+            tests/launch-agent-migration.test.ts --maxWorkers=1 --minWorkers=1
+          pnpm --dir desktop test:voice
       - run: pnpm --dir web test
       - run: pnpm --dir desktop build
       - run: cargo test --release --locked --features tauri/custom-protocol
