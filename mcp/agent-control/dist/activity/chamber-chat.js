@@ -4,6 +4,7 @@ import { isAbsolute, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { label, record } from "./local.js";
 import { sameNativePath } from "../core/paths.js";
+import { observeOpenChamberNetworkFailure, openChamberFailure } from "../core/openchamber-diagnostics.js";
 const SESSION_ID = /^ses[a-zA-Z0-9_-]+$/;
 const DEFAULT_VARIANT = "default";
 const sending = new Set();
@@ -14,10 +15,20 @@ function defaultServer() {
     return `http://localhost:${port}/api`;
 }
 export async function chamberRequest(path, options) {
-    const url = new URL(path, `${(options.server ?? defaultServer()).replace(/\/+$/, "")}/`);
+    let url;
+    try {
+        url = new URL(path, `${(options.server ?? defaultServer()).replace(/\/+$/, "")}/`);
+    }
+    catch {
+        if (options.operation) {
+            throw openChamberFailure(options.failure, options.operation, "invalid_response");
+        }
+        throw new Error(options.failure);
+    }
     if (options.directory)
         url.searchParams.set("directory", options.directory);
     const body = options.body && JSON.stringify(options.body);
+    let failure;
     for (let attempt = 0; attempt < (options.retryOnDisconnect ? 2 : 1); attempt++) {
         try {
             const response = await new Promise((resolveResponse, reject) => {
@@ -33,6 +44,7 @@ export async function chamberRequest(path, options) {
             });
             const status = response.statusCode ?? 0;
             if (status < 200 || status >= 300) {
+                failure = { cause: "http_error", http_status: status };
                 response.destroy();
                 break;
             }
@@ -40,18 +52,29 @@ export async function chamberRequest(path, options) {
                 response.resume();
                 return;
             }
-            const envelope = record(await json(response));
+            let value;
+            try {
+                value = await json(response);
+            }
+            catch {
+                failure = { cause: "invalid_response" };
+                break;
+            }
+            const envelope = record(value);
             if (options.rawResponse && envelope)
                 return envelope;
             if (envelope && Object.hasOwn(envelope, "data"))
                 return envelope.data;
+            failure = { cause: "invalid_response" };
             break;
         }
         catch (error) {
             // Only transport errors can retry a request with an idempotency ID.
-            if (error instanceof SyntaxError)
-                break;
+            failure = observeOpenChamberNetworkFailure(error);
         }
+    }
+    if (options.operation) {
+        throw openChamberFailure(options.failure, options.operation, failure?.cause ?? "network_failure", failure);
     }
     throw new Error(options.failure);
 }
@@ -60,11 +83,14 @@ function modelKey(providerID, id) {
         return;
     return `${providerID}/${id}`;
 }
-export async function chamberModels(directory, server) {
+export async function chamberModels(directory, server, operation) {
     const failure = "OpenChamber could not load its model catalog.";
-    const rows = await chamberRequest("model", { directory, server, failure });
-    if (!Array.isArray(rows))
-        throw new Error(failure);
+    const rows = await chamberRequest("model", { directory, server, failure, operation });
+    if (!Array.isArray(rows)) {
+        throw operation
+            ? openChamberFailure(failure, operation, "invalid_response")
+            : new Error(failure);
+    }
     const models = new Map();
     for (const row of rows) {
         const model = record(row);
@@ -107,11 +133,14 @@ export async function readChamberSession(sessionId, server) {
     const session = await chamberRequest(`session/${sessionId}`, { server, failure: "OpenChamber could not load this conversation." });
     return { ...sessionInfo(session, sessionId), outcome: record(session)?.outcome, time: record(record(session)?.time) };
 }
-export async function chamberActive(server) {
+export async function chamberActive(server, operation) {
     const failure = "OpenChamber could not check whether the conversation is busy.";
-    const active = record(await chamberRequest("session/active", { server, failure }));
-    if (!active)
-        throw new Error(failure);
+    const active = record(await chamberRequest("session/active", { server, failure, operation }));
+    if (!active) {
+        throw operation
+            ? openChamberFailure(failure, operation, "invalid_response")
+            : new Error(failure);
+    }
     return active;
 }
 async function isActive(sessionId, server) {
@@ -149,18 +178,24 @@ export async function sendChamberChat(input) {
                 directory,
                 body: { id: sessionId, title: input.title, model, location: { directory }, metadata: input.metadata },
                 retryOnDisconnect: true,
-                failure: "OpenChamber could not confirm that it created the conversation."
+                failure: "OpenChamber could not confirm that it created the conversation.",
+                operation: "create_session"
             });
-            session = sessionInfo(created, sessionId);
+            try {
+                session = sessionInfo(created, sessionId);
+            }
+            catch {
+                throw openChamberFailure("OpenChamber could not confirm that it created the conversation.", "create_session", "invalid_response");
+            }
             if (session.model !== input.model || session.variant !== (input.effort ?? DEFAULT_VARIANT)) {
-                throw new Error("OpenChamber could not confirm the new conversation model.");
+                throw openChamberFailure("OpenChamber could not confirm the new conversation model.", "create_session", "invalid_response");
             }
         }
         else {
             session = await readChamberSession(sessionId, input.server);
         }
         if (!session.directory || !sameNativePath(resolve(session.directory), directory)) {
-            throw new Error("OpenChamber returned a conversation in a different project.");
+            throw openChamberFailure("OpenChamber returned a conversation in a different project.", input.sessionId === undefined ? "create_session" : "send_prompt", "invalid_response");
         }
         if (input.sessionId !== undefined) {
             const active = await isActive(sessionId, input.server);
@@ -186,10 +221,12 @@ export async function sendChamberChat(input) {
             directory,
             body: { id, text: input.text, delivery: "queue", files: input.files },
             retryOnDisconnect: true,
-            failure
+            failure,
+            operation: "send_prompt"
         }));
-        if (receipt?.id !== id || receipt.sessionID !== sessionId || receipt.type !== "user")
-            throw new Error(failure);
+        if (receipt?.id !== id || receipt.sessionID !== sessionId || receipt.type !== "user") {
+            throw openChamberFailure(failure, "send_prompt", "invalid_response");
+        }
         return { sessionId };
     }
     finally {

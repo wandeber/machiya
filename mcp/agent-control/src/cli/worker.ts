@@ -8,7 +8,8 @@ import type { Command } from "commander";
 import { parseDurationMs } from "../core/duration.js";
 import { defaultControlHome } from "../core/paths.js";
 import { defaultWorkerBackend } from "../core/harnesses.js";
-import type { AgentLinkType, AgentRecord, AgentStartResult, EventType } from "../core/types.js";
+import { ControllerError } from "../core/errors.js";
+import type { AgentLinkType, AgentRecord, AgentStartResult, EventType, FailureReason } from "../core/types.js";
 import type { CompiledAgentConfiguration } from "../core/agent-definition-inventory.js";
 import {
   collect,
@@ -223,6 +224,33 @@ export function registerWatchCommands(program: Command, deps: CliDeps): void {
     .action(async (options: WatchRunOptions) => deps.output(await runDetachedWatch(options, deps)));
 }
 
+function workerNotRunningFailure(started: AgentStartResult): ControllerError {
+  // Use the failure of this exact start, never a stale or unrelated event.
+  const failure = started.start_failure;
+  if (failure) {
+    return new ControllerError(failure.message, failure.reason, { ...failure.details, agent_id: started.agent_id });
+  }
+
+  const backendFailed = started.status === "failed";
+  const reason: FailureReason = backendFailed && started.failure_reason && started.failure_reason !== "unknown"
+    ? started.failure_reason
+    : "tool_error";
+  const message = backendFailed
+    ? `Worker ${started.agent_id} failed during backend startup.`
+    : `Worker ${started.agent_id} did not enter the running state. Current status: ${started.status}.`;
+  return new ControllerError(message, reason, {
+    agent_id: started.agent_id,
+    diagnostic: {
+      stage: backendFailed ? "backend_start" : "readiness",
+      cause: backendFailed ? "worker_start_failed" : "worker_not_running",
+      status: started.status,
+      advice: backendFailed
+        ? "Inspect the worker backend diagnostics and logs, correct the failure, and then retry."
+        : "Inspect the worker state before retrying. Launch did not replace the reported status."
+    }
+  });
+}
+
 export async function launchWorker(options: WorkerLaunchOptions, deps: CliDeps): Promise<Record<string, unknown>> {
   options.backend ??= defaultWorkerBackend(options.codexAccount ?? options.profile);
   if (options.approvalPolicy && (options.approvalPolicy !== "on-request" || !["codex-thread", "codex-cli"].includes(options.backend))) throw new Error("Interactive approvals require a managed Codex backend and on-request.");
@@ -261,7 +289,6 @@ export async function launchWorker(options: WorkerLaunchOptions, deps: CliDeps):
   const caller = owner.agent;
   const runId = owner.runId;
   let workerAgent: AgentRecord;
-  let createdAgent = false;
 
   if (agentId) {
     workerAgent = deps.controller.getAgent(agentId);
@@ -290,7 +317,6 @@ export async function launchWorker(options: WorkerLaunchOptions, deps: CliDeps):
       adminKey: auth.adminKey,
       agentToken
     });
-    createdAgent = true;
   }
 
   if (options.orchestratorAgentId && options.orchestratorAgentId !== workerAgent.agent_id) {
@@ -385,41 +411,39 @@ export async function launchWorker(options: WorkerLaunchOptions, deps: CliDeps):
     canonicalPrompt: promptFile ? readFileSync(promptFile, "utf8") : options.prompt!
   });
 
-  let started: AgentStartResult;
-  try {
-    started = await withTimeout(
-      deps.controller.startAgent({
-        agentId: workerAgent.agent_id,
-        prompt,
-        server: options.server ?? (options.backend === "opencode-server" ? DEFAULT_OPENCODE_SERVER : undefined),
-        model,
-        metadata: {
-          ...(options.approvalPolicy ? { approval_policy: options.approvalPolicy } : {}),
-          ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-          ...(options.codexAccount ? { codex_account: options.codexAccount } : {}),
-          ...(options.profile ? { profile: options.profile } : {}),
-          ...(options.sandbox ? { sandbox: options.sandbox } : {}),
-          ...(options.configuredAgent ? { configured_agent: options.configuredAgent } : {})
-        },
-        expectedArtifacts,
-        attachments,
-        agentToken
-      }),
-      options.startTimeoutMs,
-      `Timed out while starting worker ${workerAgent.agent_id}.`
-    );
-  } catch (error) {
-    if (createdAgent) {
-      await deps.controller.agentPurge(workerAgent.agent_id, { stopFirst: true, force: true }).catch(() => undefined);
-    }
-    throw error;
-  }
+  const startTimeoutMessage = `Timed out while starting worker ${workerAgent.agent_id}.`;
+  const started = await withTimeout(
+    deps.controller.startAgent({
+      agentId: workerAgent.agent_id,
+      prompt,
+      server: options.server ?? (options.backend === "opencode-server" ? DEFAULT_OPENCODE_SERVER : undefined),
+      model,
+      metadata: {
+        ...(options.approvalPolicy ? { approval_policy: options.approvalPolicy } : {}),
+        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+        ...(options.codexAccount ? { codex_account: options.codexAccount } : {}),
+        ...(options.profile ? { profile: options.profile } : {}),
+        ...(options.sandbox ? { sandbox: options.sandbox } : {}),
+        ...(options.configuredAgent ? { configured_agent: options.configuredAgent } : {})
+      },
+      expectedArtifacts,
+      attachments,
+      agentToken
+    }),
+    options.startTimeoutMs,
+    startTimeoutMessage,
+    new ControllerError(startTimeoutMessage, "timeout", {
+      agent_id: workerAgent.agent_id,
+      diagnostic: {
+        stage: "start_timeout",
+        cause: "start_timeout",
+        advice: "Inspect the worker state before retrying. A timed-out backend start may still complete."
+      }
+    })
+  );
 
   if (started.status !== "running") {
-    if (createdAgent) {
-      await deps.controller.agentPurge(workerAgent.agent_id, { stopFirst: true, force: true }).catch(() => undefined);
-    }
-    throw new Error(`Worker ${workerAgent.agent_id} did not enter running state. Current status: ${started.status}.`);
+    throw workerNotRunningFailure(started);
   }
 
   const watchResult = options.watch !== false

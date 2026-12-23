@@ -1520,6 +1520,16 @@ cursor. A report file is optional for ad hoc work. Declared flows have the
 corresponding `flow_launch` tool, accepting `title`, `repo_dir`, and either
 `flow_id` or `config`.
 
+If a worker fails during startup, `worker_launch` retains the registered worker.
+Use `details.agent_id` with `agent_get` to check its state and failure reason.
+For OpenChamber and OpenCode, `details.diagnostic` and the `agent.failed` event
+in `event_list` identify the failed operation (`prepare_launch`, `check_server`,
+`create_session` or `send_prompt`). The diagnostic includes recovery advice and
+can include an HTTP status or recognized network code. Response bodies, server
+addresses and credentials stay out of these diagnostics. Check the current
+state before retrying a timed-out launch. The backend may still finish starting
+and a concurrent stop retains priority.
+
 Use `worker_attach` with an actual `thread_id` to incorporate an existing Codex
 session, including external-provider CLI sessions. Optional `run_id` groups
 sessions and `server` selects the owning local or remote app-server endpoint;

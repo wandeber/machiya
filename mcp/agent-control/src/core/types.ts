@@ -433,7 +433,11 @@ export type AgentStartResult = (
   | AgentWithToken
   | AgentWithOrchestratorAction
   | (AgentRecord & { agent_token?: never; orchestrator_action?: never })
-) & { start_state?: AgentStartState; observer?: RunObserverResult | null };
+) & {
+  start_state?: AgentStartState;
+  observer?: RunObserverResult | null;
+  start_failure?: { message: string; reason: FailureReason; details: Record<string, unknown> };
+};
 
 export type AgentSendResult =
   | { agent: AgentRecord; delivered: true }

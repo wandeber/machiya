@@ -73,13 +73,13 @@ export function agentctlInvocation(args) {
     const wrapper = ["bin/machiya", "bin/agentctl"].map(path => resolve(packageDir, path)).find(existsSync);
     return [wrapper ?? "machiya", args];
 }
-export async function withTimeout(promise, timeoutMs, message) {
+export async function withTimeout(promise, timeoutMs, message, timeoutError) {
     let timer = null;
     try {
         return await Promise.race([
             promise,
             new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+                timer = setTimeout(() => reject(timeoutError ?? new Error(message)), timeoutMs);
             })
         ]);
     }

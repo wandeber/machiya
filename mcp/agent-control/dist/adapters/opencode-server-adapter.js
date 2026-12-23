@@ -5,7 +5,8 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { agentRuntimeDir, defaultControlHome } from "../core/paths.js";
 import { findExecutable } from "../core/executables.js";
-import { ControllerError } from "../core/errors.js";
+import { ControllerError, StartupDiagnosticError } from "../core/errors.js";
+import { observeOpenChamberNetworkFailure, openChamberFailure } from "../core/openchamber-diagnostics.js";
 import { chamberActive, chamberModels, chamberRequest, readChamberSession, sendChamberChat } from "../activity/chamber-chat.js";
 import { record } from "../activity/local.js";
 const CAPABILITIES = {
@@ -27,6 +28,21 @@ export class OpenCodeServerAdapter {
         return CAPABILITIES;
     }
     async start(input) {
+        const state = { operation: "prepare_launch" };
+        try {
+            return await this.startSession(input, state);
+        }
+        catch (error) {
+            if (error instanceof StartupDiagnosticError)
+                throw error;
+            const observed = observeOpenChamberNetworkFailure(error);
+            const cause = error instanceof ControllerError
+                ? "invalid_request"
+                : observed.cause === "network_failure" ? "start_failed" : observed.cause;
+            throw openChamberFailure("OpenChamber worker startup failed.", state.operation, cause, observed);
+        }
+    }
+    async startSession(input, state) {
         let server = requiredString(input.server ?? input.metadata?.server, "server");
         const repoDir = requiredString(input.agent.repo_dir, "repo_dir");
         const model = requiredString(input.model ?? input.agent.model, "model");
@@ -45,6 +61,7 @@ export class OpenCodeServerAdapter {
         }
         mkdirSync(runtimeDir, { recursive: true });
         let openCodeModel = parseOpenCodeModel(model);
+        state.operation = "check_server";
         const serverEnsure = await ensureServerReachable(server);
         const effort = stringFieldOrUndefined(input.metadata?.reasoning_effort);
         const metadata = {
@@ -58,12 +75,13 @@ export class OpenCodeServerAdapter {
             // V2 model IDs may contain a colon (e.g. Ollama tags). Prefer an exact
             // catalog match before treating a colon as the legacy variant suffix.
             if (model.includes(":")) {
-                const exact = (await chamberModels(repoDir, server)).find(choice => choice.id === model);
+                const exact = (await chamberModels(repoDir, server, "check_server")).find(choice => choice.id === model);
                 if (exact)
                     openCodeModel = { providerID: exact.provider, modelID: model.slice(exact.provider.length + 1) };
             }
             if (effort !== undefined)
                 openCodeModel.variant = effort;
+            state.operation = "create_session";
             const session = await sendChamberChat({ server, directory: repoDir, title: input.agent.title,
                 text: prompt, model: `${openCodeModel.providerID}/${openCodeModel.modelID}`, effort: openCodeModel.variant,
                 metadata, files: attachments.map(file => ({ uri: pathToFileURL(file).href, name: basename(file) })) });
@@ -72,6 +90,7 @@ export class OpenCodeServerAdapter {
         else {
             if (effort !== undefined)
                 openCodeModel.variant = effort;
+            state.operation = "create_session";
             const session = await createOpenCodeSession(server, {
                 title: input.agent.title,
                 repoDir,
@@ -79,6 +98,7 @@ export class OpenCodeServerAdapter {
                 metadata
             });
             sessionId = session.id;
+            state.operation = "send_prompt";
             await sendOpenCodePromptAsync(server, sessionId, { model: openCodeModel, prompt, attachments });
         }
         writeFileSync(pidFile, "\n", "utf8");
@@ -348,11 +368,8 @@ function requiredString(value, field) {
 function assertOpenCodeAvailable(executable) {
     const result = spawnSync(executable, ["--version"], { encoding: "utf8", windowsHide: true });
     if (result.error || result.status !== 0) {
-        throw new ControllerError("Could not run the OpenCode executable.", "backend_unavailable", {
-            error: result.error?.message,
-            status: result.status,
-            stderr: result.stderr
-        });
+        const observed = result.error ? observeOpenChamberNetworkFailure(result.error) : undefined;
+        throw openChamberFailure("Could not run the OpenCode executable.", "check_server", observed?.cause ?? "server_start_failed", observed);
     }
 }
 function parseHandle(handle) {
@@ -361,25 +378,38 @@ function parseHandle(handle) {
 async function ensureServerReachable(server) {
     const localServer = parseLocalServer(server);
     if (isChamberServer(server)) {
-        if (await isServerReachable(server))
-            return { reachable: true, started: false, chamberServer: trimSlash(server) };
-        throw new ControllerError("OpenChamber server is unreachable.", "backend_unavailable", { server });
+        await probeServerEndpoint(server);
+        return { reachable: true, started: false, chamberServer: trimSlash(server) };
     }
-    if (await isServerReachable(server)) {
+    let initialFailure;
+    try {
+        await probeServerEndpoint(server);
         if (localServer)
             removeLegacyLaunchAgent(localServer.port);
         return { reachable: true, started: false };
     }
+    catch (error) {
+        initialFailure = error;
+    }
     // OpenChamber serves a web frontend at the root and the OpenCode 2 API
     // under /api. Its HTTP 200 HTML fallback is not the OpenCode 1 status API.
     const chamberServer = `${trimSlash(server)}/api`;
-    if (await isServerReachable(chamberServer))
+    let chamberFailure;
+    try {
+        await probeServerEndpoint(chamberServer);
         return { reachable: true, started: false, chamberServer };
-    if (!localServer) {
-        throw new ControllerError("OpenCode server is unreachable.", "backend_unavailable", { server });
     }
-    if (localServer.port === (process.env.AGENT_CONTROL_OPENCHAMBER_PORT ?? "57123")) {
-        throw new ControllerError("OpenChamber server is unreachable.", "backend_unavailable", { server });
+    catch (error) {
+        chamberFailure = error;
+    }
+    // Do not hide an authentication failure behind a fallback 404 or try
+    // starting a second server on a port that already answered.
+    if (initialFailure instanceof StartupDiagnosticError && initialFailure.reason === "auth_required") {
+        throw initialFailure;
+    }
+    if (!localServer || localServer.port === (process.env.AGENT_CONTROL_OPENCHAMBER_PORT ?? "57123") ||
+        (chamberFailure instanceof StartupDiagnosticError && chamberFailure.reason === "auth_required")) {
+        throw chamberFailure ?? initialFailure;
     }
     removeLegacyLaunchAgent(localServer.port);
     const started = await startLocalServer(server, localServer);
@@ -395,11 +425,7 @@ async function ensureServerReachable(server) {
         }
         await sleep(250);
     }
-    throw new ControllerError("OpenCode local server did not become reachable after start.", "backend_unavailable", {
-        server,
-        pid: started.pid,
-        logFile: started.logFile
-    });
+    throw openChamberFailure("OpenCode local server did not become reachable after start.", "check_server", "server_unavailable");
 }
 function parseLocalServer(server) {
     let url;
@@ -426,8 +452,9 @@ function parseLocalServer(server) {
 async function startLocalServer(server, localServer) {
     const command = process.env.AGENT_CONTROL_OPENCODE_BIN ?? "opencode";
     const executable = process.platform === "win32" ? findExecutable(command) : command;
-    if (!executable)
-        throw new ControllerError("OpenCode executable is unavailable. Set AGENT_CONTROL_OPENCODE_BIN to the installed native executable or start the server in OpenCode.", "backend_unavailable", { server });
+    if (!executable) {
+        throw openChamberFailure("OpenCode executable is unavailable. Set AGENT_CONTROL_OPENCODE_BIN to the installed native executable or start the server in OpenCode.", "check_server", "server_unavailable");
+    }
     // Only a locally started server needs a CLI. Check the same binary we will launch.
     assertOpenCodeAvailable(executable);
     const serverDir = join(defaultControlHome(), "servers");
@@ -447,7 +474,8 @@ async function startLocalServer(server, localServer) {
         });
     }
     catch (error) {
-        throw new ControllerError(`Could not start OpenCode: ${error instanceof Error ? error.message : String(error)}`, "backend_unavailable", { server });
+        const observed = observeOpenChamberNetworkFailure(error);
+        throw openChamberFailure("Could not start the local OpenCode server.", "check_server", observed.cause === "network_failure" ? "server_start_failed" : observed.cause, observed);
     }
     finally {
         closeSync(fd);
@@ -483,15 +511,49 @@ function removeLegacyLaunchAgent(port) {
 }
 async function isServerReachable(server) {
     try {
-        if (isChamberServer(server)) {
-            await chamberActive(server);
-            return true;
-        }
-        const response = await fetchWithTimeout(`${trimSlash(server)}/session/status`, {}, OPENCODE_STATUS_TIMEOUT_MS);
-        return response.ok && !!record(await response.json());
+        await probeServerEndpoint(server);
+        return true;
     }
     catch {
         return false;
+    }
+}
+async function probeServerEndpoint(server) {
+    if (isChamberServer(server)) {
+        try {
+            await chamberActive(server, "check_server");
+            return;
+        }
+        catch (error) {
+            if (error instanceof StartupDiagnosticError)
+                throw error;
+            const observed = observeOpenChamberNetworkFailure(error);
+            throw openChamberFailure("OpenChamber server is unreachable.", "check_server", observed.cause, observed);
+        }
+    }
+    let response;
+    try {
+        response = await fetchWithTimeout(`${trimSlash(server)}/session/status`, {}, OPENCODE_STATUS_TIMEOUT_MS);
+    }
+    catch (error) {
+        const observed = observeOpenChamberNetworkFailure(error);
+        throw openChamberFailure("OpenCode server is unreachable.", "check_server", observed.cause, observed);
+    }
+    if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw openChamberFailure("OpenCode server is unreachable.", "check_server", "http_error", {
+            http_status: response.status
+        });
+    }
+    let payload;
+    try {
+        payload = await response.json();
+    }
+    catch {
+        throw openChamberFailure("OpenCode server returned an invalid status response.", "check_server", "invalid_response");
+    }
+    if (!record(payload)) {
+        throw openChamberFailure("OpenCode server returned an invalid status response.", "check_server", "invalid_response");
     }
 }
 function isChamberServer(server) {
@@ -523,54 +585,79 @@ async function findSessionId(data) {
     }
 }
 async function createOpenCodeSession(server, input) {
-    const url = new URL(`${trimSlash(server)}/session`);
-    url.searchParams.set("directory", input.repoDir);
-    const response = await fetchWithTimeout(url.toString(), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-            title: input.title,
-            agent: "build",
-            model: {
-                id: input.model.modelID,
-                providerID: input.model.providerID,
-                ...(input.model.variant ? { variant: input.model.variant } : {})
-            },
-            metadata: input.metadata,
-            permission: [{ permission: "*", pattern: "*", action: "allow" }]
-        })
-    });
-    if (!response.ok) {
-        throw new ControllerError("OpenCode session creation failed.", "tool_error", {
-            status: response.status,
-            body: await safeResponseText(response)
+    let url;
+    try {
+        url = new URL(`${trimSlash(server)}/session`);
+        url.searchParams.set("directory", input.repoDir);
+    }
+    catch {
+        throw openChamberFailure("OpenCode session creation failed because the configured server address is invalid.", "create_session", "invalid_response");
+    }
+    let response;
+    try {
+        response = await fetchWithTimeout(url.toString(), {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+                title: input.title,
+                agent: "build",
+                model: {
+                    id: input.model.modelID,
+                    providerID: input.model.providerID,
+                    ...(input.model.variant ? { variant: input.model.variant } : {})
+                },
+                metadata: input.metadata,
+                permission: [{ permission: "*", pattern: "*", action: "allow" }]
+            })
         });
     }
-    const payload = (await response.json());
+    catch (error) {
+        const observed = observeOpenChamberNetworkFailure(error);
+        throw openChamberFailure("OpenCode session creation failed.", "create_session", observed.cause, observed);
+    }
+    if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw openChamberFailure("OpenCode session creation failed.", "create_session", "http_error", {
+            http_status: response.status
+        });
+    }
+    let payload;
+    try {
+        payload = (await response.json());
+    }
+    catch {
+        throw openChamberFailure("OpenCode session creation returned an invalid response.", "create_session", "invalid_response");
+    }
     if (typeof payload.id !== "string" || !payload.id.startsWith("ses")) {
-        throw new ControllerError("OpenCode session creation returned no session id.", "tool_error", { payload });
+        throw openChamberFailure("OpenCode session creation returned no session id.", "create_session", "invalid_response");
     }
     return { id: payload.id };
 }
 async function sendOpenCodePromptAsync(server, sessionId, input) {
-    const response = await fetchWithTimeout(`${trimSlash(server)}/session/${encodeURIComponent(sessionId)}/prompt_async`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-            model: {
-                providerID: input.model.providerID,
-                modelID: input.model.modelID
-            },
-            agent: "build",
-            ...(input.model.variant ? { variant: input.model.variant } : {}),
-            parts: buildPromptParts(input.prompt, input.attachments)
-        })
-    });
+    let response;
+    try {
+        response = await fetchWithTimeout(`${trimSlash(server)}/session/${encodeURIComponent(sessionId)}/prompt_async`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+                model: {
+                    providerID: input.model.providerID,
+                    modelID: input.model.modelID
+                },
+                agent: "build",
+                ...(input.model.variant ? { variant: input.model.variant } : {}),
+                parts: buildPromptParts(input.prompt, input.attachments)
+            })
+        });
+    }
+    catch (error) {
+        const observed = observeOpenChamberNetworkFailure(error);
+        throw openChamberFailure("OpenCode prompt dispatch failed.", "send_prompt", observed.cause, observed);
+    }
     if (!response.ok) {
-        throw new ControllerError("OpenCode prompt dispatch failed.", "tool_error", {
-            sessionId,
-            status: response.status,
-            body: await safeResponseText(response)
+        await response.body?.cancel().catch(() => undefined);
+        throw openChamberFailure("OpenCode prompt dispatch failed.", "send_prompt", "http_error", {
+            http_status: response.status
         });
     }
 }

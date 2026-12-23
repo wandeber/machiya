@@ -8,6 +8,9 @@ export class ControllerError extends Error {
         this.name = "ControllerError";
     }
 }
+/** Only fixed messages and allowlisted metadata are safe to return to a launcher. */
+export class StartupDiagnosticError extends ControllerError {
+}
 /** Worker logs retain actionable capability identity, never instruction/config payloads. */
 export function workerError(error) {
     const details = {};

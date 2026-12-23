@@ -36,6 +36,34 @@ describe("worker launch input handoffs", () => {
     expect(harness.startAgent).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-5.5", metadata: { reasoning_effort: "high" } }));
   });
 
+  it("reports a startup timeout without purging or replacing the worker state", async () => {
+    const harness = createCliHarness();
+    harness.startAgent.mockImplementation(() => new Promise(() => undefined));
+
+    await expect(launchWorker(createLaunchOptions({ startTimeoutMs: 5 }), harness.deps)).rejects.toMatchObject({
+      reason: "timeout",
+      details: {
+        agent_id: harness.agent.agent_id,
+        diagnostic: { stage: "start_timeout", cause: "start_timeout" }
+      }
+    });
+    expect(harness.deps.controller.agentPurge).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite a concurrent stopping state when launch reports readiness", async () => {
+    const harness = createCliHarness();
+    harness.startAgent.mockResolvedValue({ ...harness.agent, status: "stopping" });
+
+    await expect(launchWorker(createLaunchOptions(), harness.deps)).rejects.toMatchObject({
+      reason: "tool_error",
+      details: {
+        agent_id: harness.agent.agent_id,
+        diagnostic: { stage: "readiness", cause: "worker_not_running", status: "stopping" }
+      }
+    });
+    expect(harness.deps.controller.agentPurge).not.toHaveBeenCalled();
+  });
+
   it("rejects reasoning on an unsupported backend before registering work", async () => {
     const harness = createCliHarness();
     await expect(launchWorker(createLaunchOptions({ backend: "manual", reasoningEffort: "max" }), harness.deps)).rejects.toThrow(/only supported by codex-thread/);
@@ -355,6 +383,7 @@ function createLaunchOptions(overrides: Partial<WorkerLaunchOptions> = {}): Work
 
 function createCliHarness(): {
   deps: CliDeps;
+  agent: AgentRecord;
   authOptions: ReturnType<typeof vi.fn>;
   registerAgent: ReturnType<typeof vi.fn>;
   startAgent: ReturnType<typeof vi.fn>;
@@ -403,6 +432,7 @@ function createCliHarness(): {
 
   return {
     deps: { controller, authOptions, output: vi.fn() },
+    agent,
     authOptions,
     registerAgent,
     startAgent

@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseDurationMs } from "../core/duration.js";
 import { defaultControlHome } from "../core/paths.js";
 import { defaultWorkerBackend } from "../core/harnesses.js";
+import { ControllerError } from "../core/errors.js";
 import { collect, DEFAULT_HEARTBEAT_TIMEOUT_MS, DEFAULT_OPENCODE_SERVER, DEFAULT_TERMINAL_SUBSCRIPTION_EVENTS, DEFAULT_WORKER_START_TIMEOUT_MS, DEFAULT_WORKER_WATCH_INTERVAL_MS, DEFAULT_WORKER_WATCH_TIMEOUT_MS, parseIntOption, requireOption, agentctlInvocation, uniqueStrings, withTimeout } from "./shared.js";
 const WORKER_HANDOFF_TOKEN_PATTERN = /^[a-z][a-z0-9_.-]{0,63}$/;
 const MAX_WORKER_INPUT_HANDOFFS = 16;
@@ -100,6 +101,31 @@ export function registerWatchCommands(program, deps) {
         .option("--interval-ms <ms>", "Refresh interval.", parseIntOption, DEFAULT_WORKER_WATCH_INTERVAL_MS)
         .action(async (options) => deps.output(await runDetachedWatch(options, deps)));
 }
+function workerNotRunningFailure(started) {
+    // Use the failure of this exact start, never a stale or unrelated event.
+    const failure = started.start_failure;
+    if (failure) {
+        return new ControllerError(failure.message, failure.reason, { ...failure.details, agent_id: started.agent_id });
+    }
+    const backendFailed = started.status === "failed";
+    const reason = backendFailed && started.failure_reason && started.failure_reason !== "unknown"
+        ? started.failure_reason
+        : "tool_error";
+    const message = backendFailed
+        ? `Worker ${started.agent_id} failed during backend startup.`
+        : `Worker ${started.agent_id} did not enter the running state. Current status: ${started.status}.`;
+    return new ControllerError(message, reason, {
+        agent_id: started.agent_id,
+        diagnostic: {
+            stage: backendFailed ? "backend_start" : "readiness",
+            cause: backendFailed ? "worker_start_failed" : "worker_not_running",
+            status: started.status,
+            advice: backendFailed
+                ? "Inspect the worker backend diagnostics and logs, correct the failure, and then retry."
+                : "Inspect the worker state before retrying. Launch did not replace the reported status."
+        }
+    });
+}
 export async function launchWorker(options, deps) {
     options.backend ??= defaultWorkerBackend(options.codexAccount ?? options.profile);
     if (options.approvalPolicy && (options.approvalPolicy !== "on-request" || !["codex-thread", "codex-cli"].includes(options.backend)))
@@ -142,7 +168,6 @@ export async function launchWorker(options, deps) {
     const caller = owner.agent;
     const runId = owner.runId;
     let workerAgent;
-    let createdAgent = false;
     if (agentId) {
         workerAgent = deps.controller.getAgent(agentId);
         if (runId && workerAgent.run_id !== runId) {
@@ -171,7 +196,6 @@ export async function launchWorker(options, deps) {
             adminKey: auth.adminKey,
             agentToken
         });
-        createdAgent = true;
     }
     if (options.orchestratorAgentId && options.orchestratorAgentId !== workerAgent.agent_id) {
         createAgentLinkIfMissing({
@@ -245,37 +269,33 @@ export async function launchWorker(options, deps) {
         promptFile,
         canonicalPrompt: promptFile ? readFileSync(promptFile, "utf8") : options.prompt
     });
-    let started;
-    try {
-        started = await withTimeout(deps.controller.startAgent({
-            agentId: workerAgent.agent_id,
-            prompt,
-            server: options.server ?? (options.backend === "opencode-server" ? DEFAULT_OPENCODE_SERVER : undefined),
-            model,
-            metadata: {
-                ...(options.approvalPolicy ? { approval_policy: options.approvalPolicy } : {}),
-                ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-                ...(options.codexAccount ? { codex_account: options.codexAccount } : {}),
-                ...(options.profile ? { profile: options.profile } : {}),
-                ...(options.sandbox ? { sandbox: options.sandbox } : {}),
-                ...(options.configuredAgent ? { configured_agent: options.configuredAgent } : {})
-            },
-            expectedArtifacts,
-            attachments,
-            agentToken
-        }), options.startTimeoutMs, `Timed out while starting worker ${workerAgent.agent_id}.`);
-    }
-    catch (error) {
-        if (createdAgent) {
-            await deps.controller.agentPurge(workerAgent.agent_id, { stopFirst: true, force: true }).catch(() => undefined);
+    const startTimeoutMessage = `Timed out while starting worker ${workerAgent.agent_id}.`;
+    const started = await withTimeout(deps.controller.startAgent({
+        agentId: workerAgent.agent_id,
+        prompt,
+        server: options.server ?? (options.backend === "opencode-server" ? DEFAULT_OPENCODE_SERVER : undefined),
+        model,
+        metadata: {
+            ...(options.approvalPolicy ? { approval_policy: options.approvalPolicy } : {}),
+            ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+            ...(options.codexAccount ? { codex_account: options.codexAccount } : {}),
+            ...(options.profile ? { profile: options.profile } : {}),
+            ...(options.sandbox ? { sandbox: options.sandbox } : {}),
+            ...(options.configuredAgent ? { configured_agent: options.configuredAgent } : {})
+        },
+        expectedArtifacts,
+        attachments,
+        agentToken
+    }), options.startTimeoutMs, startTimeoutMessage, new ControllerError(startTimeoutMessage, "timeout", {
+        agent_id: workerAgent.agent_id,
+        diagnostic: {
+            stage: "start_timeout",
+            cause: "start_timeout",
+            advice: "Inspect the worker state before retrying. A timed-out backend start may still complete."
         }
-        throw error;
-    }
+    }));
     if (started.status !== "running") {
-        if (createdAgent) {
-            await deps.controller.agentPurge(workerAgent.agent_id, { stopFirst: true, force: true }).catch(() => undefined);
-        }
-        throw new Error(`Worker ${workerAgent.agent_id} did not enter running state. Current status: ${started.status}.`);
+        throw workerNotRunningFailure(started);
     }
     const watchResult = options.watch !== false
         ? startDetachedWatch({

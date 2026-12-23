@@ -24,7 +24,7 @@ import { EvidenceService } from "./evidence/service.js";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ControllerError, errorToPayload } from "./errors.js";
+import { ControllerError, errorToPayload, StartupDiagnosticError } from "./errors.js";
 import { currentCodexThreadId } from "./caller-context.js";
 import { RunObservation, isPassiveObserver } from "./run-observation.js";
 import { parseActivity, activityText } from "./agent-activity.js";
@@ -4758,6 +4758,9 @@ export class AgentController {
             if (runtimeToken) {
                 return {
                     ...failed,
+                    ...(error instanceof StartupDiagnosticError ? {
+                        start_failure: { message: error.message, reason: error.reason, details: error.details }
+                    } : {}),
                     agent_token: runtimeToken,
                     ...(startAttempt && invocationBegan
                         ? { start_state: startStateFromAttemptPhase(startAttempt.phase) }
