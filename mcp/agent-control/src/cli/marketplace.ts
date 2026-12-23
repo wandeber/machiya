@@ -6,7 +6,7 @@ import type { Command } from "commander";
 export function registerMarketplaceCommands(program: Command, output: (value: unknown) => void): void {
   const marketplace = program
     .command("marketplace")
-    .description("Install or update the Agent Control Codex marketplace.");
+    .description("Install or update the Machiya Codex marketplace.");
 
   marketplace
     .command("install")
@@ -35,9 +35,14 @@ export function registerMarketplaceCommands(program: Command, output: (value: un
     .command("update")
     .alias("upgrade")
     .description("Refresh an existing Git marketplace installation.")
-    .argument("[name]", "Configured marketplace name.", process.env.AGENT_CONTROL_MARKETPLACE_NAME ?? "agent-control")
+    .argument("[name]", "Configured marketplace name.", process.env.AGENT_CONTROL_MARKETPLACE_NAME)
     .option("--json", "Request JSON output from Codex.")
-    .action(async (name: string, options: { json?: boolean }) => {
+    .action(async (name: string | undefined, options: { json?: boolean }) => {
+      if (!name) {
+        const catalog = await runCodex(["plugin", "marketplace", "list", "--json"]);
+        const names = (JSON.parse(catalog.stdout).marketplaces ?? []).map((entry: { name?: string }) => entry.name);
+        name = names.includes("machiya") ? "machiya" : names.includes("agent-control") ? "agent-control" : "machiya";
+      }
       const args = ["plugin", "marketplace", "upgrade", name];
       if (options.json) {
         args.push("--json");

@@ -17,16 +17,16 @@ pub struct Ports {
 
 impl Ports {
     pub fn from_env() -> io::Result<Self> {
-        fn port(key: &str, fallback: u16) -> io::Result<u16> {
-            match env::var(key) {
+        fn port(key: &str, legacy: &str, fallback: u16) -> io::Result<u16> {
+            match env::var(key).or_else(|_| env::var(legacy)) {
                 Ok(value) => value.parse().ok().filter(|n| *n >= 1024).ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, format!("Invalid {key}"))
                 }),
                 Err(_) => Ok(fallback),
             }
         }
-        let web = port("AGENT_CONTROL_DESKTOP_PORT", 3776)?;
-        let api = port("AGENT_CONTROL_DESKTOP_API_PORT", 3777)?;
+        let web = port("MACHIYA_DESKTOP_PORT", "AGENT_CONTROL_DESKTOP_PORT", 3776)?;
+        let api = port("MACHIYA_DESKTOP_API_PORT", "AGENT_CONTROL_DESKTOP_API_PORT", 3777)?;
         if web == api {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -66,7 +66,7 @@ impl Ports {
 pub struct Online(pub AtomicBool);
 
 pub fn trace(stage: &str) {
-    if env::var_os("AGENT_CONTROL_DESKTOP_TRACE").is_some() {
+    if env::var_os("MACHIYA_DESKTOP_TRACE").or_else(|| env::var_os("AGENT_CONTROL_DESKTOP_TRACE")).is_some() {
         eprintln!("Desktop startup: {stage}");
     }
 }
@@ -129,7 +129,7 @@ fn command(resources: PathBuf, ports: Ports) -> io::Result<Command> {
         .arg(ports.api.to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(if env::var_os("AGENT_CONTROL_DESKTOP_TRACE").is_some() {
+        .stderr(if env::var_os("MACHIYA_DESKTOP_TRACE").or_else(|| env::var_os("AGENT_CONTROL_DESKTOP_TRACE")).is_some() {
             Stdio::inherit()
         } else {
             Stdio::null()
@@ -138,10 +138,11 @@ fn command(resources: PathBuf, ports: Ports) -> io::Result<Command> {
     // CODEX_HOME. Keep that account available as a CLI profile while using
     // the local Desktop home for the control socket and native thread IDs.
     command.env_remove("AGENT_CONTROL_DESKTOP_CLI_HOME");
+    command.env_remove("MACHIYA_DESKTOP_CLI_HOME");
     if let Some(home) = env::var_os("CODEX_HOME") {
         command.env("AGENT_CONTROL_DESKTOP_CLI_HOME", home);
     }
-    if let Some(home) = env::var_os("AGENT_CONTROL_DESKTOP_CODEX_HOME") {
+    if let Some(home) = env::var_os("MACHIYA_DESKTOP_CODEX_HOME").or_else(|| env::var_os("AGENT_CONTROL_DESKTOP_CODEX_HOME")) {
         command.env("CODEX_HOME", home);
     } else {
         command.env_remove("CODEX_HOME");
@@ -158,6 +159,13 @@ fn command(resources: PathBuf, ports: Ports) -> io::Result<Command> {
         "AGENT_CONTROL_TELEGRAM_API_ID",
         "AGENT_CONTROL_TELEGRAM_API_HASH",
         "AGENT_CONTROL_TELEGRAM_KEYCHAIN",
+        "MACHIYA_REQUESTER_THREAD_ID",
+        "MACHIYA_TOKEN",
+        "MACHIYA_ADMIN_KEY",
+        "MACHIYA_SQLITE_BINDING",
+        "MACHIYA_TELEGRAM_API_ID",
+        "MACHIYA_TELEGRAM_API_HASH",
+        "MACHIYA_TELEGRAM_KEYCHAIN",
     ] {
         command.env_remove(key);
     }

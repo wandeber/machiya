@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { useEffect, useMemo, useState } from "react";
 import { DELIVERY_WINDOW_MS, type ActivityDelivery } from "../../../mcp/agent-control/src/activity/types";
 import type { SceneMember } from "./office-motion";
@@ -11,12 +12,12 @@ const visitTime = 8400;
 const deskVisitTime = 6700;
 const noticeTime = 3600;
 const warningTime = 950;
-const receiptKey = "agent-control.office.delivery-receipts";
+const receiptKey = "machiya.office.delivery-receipts";
 const receipts = new Map<string, number>();
 
 function readReceipts(now: number) {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(receiptKey) ?? "[]") as Array<[string, number]>;
+    const saved = JSON.parse(getPreference(sessionStorage, receiptKey) ?? "[]") as Array<[string, number]>;
     for (const [id, seenAt] of saved) {
       if (typeof id === "string" && Number.isFinite(seenAt)) receipts.set(id, seenAt);
     }
@@ -74,7 +75,7 @@ export function useOfficeDeliveries(members: SceneMember[], deliveries: Activity
         accepted = true;
       }
       if (accepted) {
-        try { sessionStorage.setItem(receiptKey, JSON.stringify([...receipts].slice(-256))); }
+        try { setPreference(sessionStorage, receiptKey, JSON.stringify([...receipts].slice(-256))); }
         catch { /* Storage restrictions should not prevent the reaction. */ }
       }
     }

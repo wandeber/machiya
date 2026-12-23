@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { Activity, CalendarDays, Mail, Send, Building2, ChartNoAxesColumn, ChevronUp, CloudLightning, LoaderCircle, MessageCircle, MessagesSquare, PanelLeft, PanelsTopLeft, Radio, RefreshCw, Settings, Unplug, Users } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { useConsoleSelection } from "./console-selection";
@@ -44,11 +45,11 @@ const connectionStates = {
   connecting: { label: "Connecting", icon: LoaderCircle },
   offline: { label: "Offline", icon: Unplug }
 };
-const sidebarPreferenceKey = "agent-control:desktop-sidebar-collapsed";
+const sidebarPreferenceKey = "machiya:desktop-sidebar-collapsed";
 
 function readSidebarPreference() {
   try {
-    const saved = window.localStorage.getItem(sidebarPreferenceKey);
+    const saved = getPreference(window.localStorage, sidebarPreferenceKey);
     if (saved === "true" || saved === "false") return saved === "true";
   } catch { /* The sidebar can still be toggled for this session. */ }
 }
@@ -85,7 +86,7 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts, streamerMo
   const mac = window.__AGENT_CONTROL_PLATFORM__ === "macos";
   const [breakpoint] = useState(() => window.matchMedia("(max-width: 1040px)"));
   const [compact, setCompact] = useState(() => breakpoint.matches);
-  const [preference, setPreference] = useState(readSidebarPreference);
+  const [preference, setSidebarPreference] = useState(readSidebarPreference);
   const collapsed = preference ?? compact;
   useEffect(() => {
     const resize = () => setCompact(breakpoint.matches);
@@ -101,8 +102,8 @@ export function DesktopNavigation({ screen, onNavigate, unreadCounts, streamerMo
     <div className={styles.titlebar} data-collapsed={collapsed} data-tauri-drag-region={mac ? "" : undefined}>
       <button type="button" className="desktop-sidebar-toggle" aria-label={toggleLabel} title={toggleLabel} aria-expanded={!collapsed}
         aria-controls="desktop-navigation" onClick={() => {
-          setPreference(!collapsed);
-          try { window.localStorage.setItem(sidebarPreferenceKey, String(!collapsed)); }
+          setSidebarPreference(!collapsed);
+          try { setPreference(window.localStorage, sidebarPreferenceKey, String(!collapsed)); }
           catch { /* Keep the choice in memory. */ }
         }}>
         <PanelLeft size={20} aria-hidden="true" />

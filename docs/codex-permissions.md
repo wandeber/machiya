@@ -1,6 +1,6 @@
 # Codex worker permission setup
 
-Check worker tool permissions during Agent Control installation, update, and
+Check worker tool permissions during Machiya installation, update, and
 verification, even when the plugin is already installed. Package installation
 and permission to call its tools are separate. Do not launch a worker just to
 discover missing permission.
@@ -35,22 +35,26 @@ only the verification or launch that depends on the missing permission.
 
 ## Apply the authorized scope
 
+For a renamed installation, the migration script preserves the existing
+`agent-control@agent-control` policies and copies their exact scope to the
+canonical plugin. Review conflicts before changing either policy.
+
 Codex supports per-tool policy for installed plugins in its
 [MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
 After confirmation, add or update only these entries in the user's effective
 `config.toml` (normally `${CODEX_HOME:-$HOME/.codex}/config.toml`):
 
 ```toml
-[plugins."agent-control@agent-control".mcp_servers.agent_control.tools.flow_get]
+[plugins."machiya@machiya".mcp_servers.agent_control.tools.flow_get]
 approval_mode = "approve"
 
-[plugins."agent-control@agent-control".mcp_servers.agent_control.tools.flow_evidence]
+[plugins."machiya@machiya".mcp_servers.agent_control.tools.flow_evidence]
 approval_mode = "approve"
 
-[plugins."agent-control@agent-control".mcp_servers.agent_control.tools.flow_step_report]
+[plugins."machiya@machiya".mcp_servers.agent_control.tools.flow_step_report]
 approval_mode = "approve"
 
-[plugins."agent-control@agent-control".mcp_servers.agent_control.tools.flow_packages]
+[plugins."machiya@machiya".mcp_servers.agent_control.tools.flow_packages]
 approval_mode = "approve"
 ```
 
@@ -64,7 +68,7 @@ operations, caller identity, approved plans, and evidence still apply.
 
 ## Verify activation
 
-Use Agent Control 0.2.2 or newer for Codex worker identity. Codex supplies its
+Use Machiya 0.2.2 or newer for Codex worker identity. Codex supplies its
 actual thread in each MCP request's `_meta.threadId`; the controller must read
 that request identity rather than the long-lived server's environment. An
 `auth_required` result from the controller is distinct from a Codex approval

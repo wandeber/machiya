@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { REQUIRED_AGENT_CONTROL_MCP, REQUIRED_AGENT_CONTROL_PLUGIN } from "../core/agent-definitions.js";
+import { REQUIRED_AGENT_CONTROL_MCP, isMachiyaPlugin } from "../core/agent-definitions.js";
 import type { CompiledAgentConfiguration } from "../core/agent-definition-inventory.js";
 import { ControllerError } from "../core/errors.js";
 import { canonicalJson, containsPath } from "../core/portable-resources.js";
@@ -27,7 +27,7 @@ export async function resolvePiControlTransport(client: CodexAppServerClient, co
     return { configuration: root, hash: hash(canonicalJson(root)), verify: () => assertLocalService(root, readServiceConfig().port) };
   }
   const pluginId = server.pluginId;
-  if (pluginId !== REQUIRED_AGENT_CONTROL_PLUGIN ||
+  if (!isMachiyaPlugin(pluginId) ||
       !configured.plugins.some(plugin => plugin.id === pluginId && plugin.enabled) ||
       !configured.mcp_servers.some(entry => entry.name === server.name && entry.plugin_id === pluginId && entry.enabled) ||
       object(object(effective.plugins)[pluginId]).enabled !== true) throw fail("Pi could not verify the selected Agent Control plugin transport owner.");

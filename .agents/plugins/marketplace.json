@@ -1,11 +1,11 @@
 {
-  "name": "agent-control",
+  "name": "machiya",
   "interface": {
     "displayName": "Machiya"
   },
   "plugins": [
     {
-      "name": "agent-control",
+      "name": "machiya",
       "source": {
         "source": "url",
         "url": "./"

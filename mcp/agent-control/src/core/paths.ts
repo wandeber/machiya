@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { containsPath } from "./portable-resources.js";
+import { installationHome, installationPath } from "./machiya-identity.js";
 
 /** Native clients can report Windows paths with different casing or separators. */
 export function sameNativePath(left: string, right: string): boolean {
@@ -13,11 +13,12 @@ export function sameNativePath(left: string, right: string): boolean {
 }
 
 export function defaultControlHome(): string {
-  return process.env.AGENT_CONTROL_HOME || process.env.AGENT_CONTROL_USER_DIR || join(homedir(), ".agent-control");
+  return installationHome();
 }
 
 export function defaultStatePath(): string {
-  return process.env.AGENT_CONTROL_DB || defaultStateFilePath();
+  const configured = process.env.MACHIYA_DB || process.env.AGENT_CONTROL_DB;
+  return configured ? installationPath(configured) : defaultStateFilePath();
 }
 
 export function defaultStateFilePath(): string {
@@ -29,6 +30,7 @@ export function agentDefinitionCatalogPath(): string {
 }
 
 export function credentialsRoot(dbPath = defaultStatePath()): string {
+  dbPath = installationPath(dbPath);
   const controlHome = defaultControlHome();
   if (dbPath !== ":memory:" && resolve(dbPath) === resolve(defaultStateFilePath())) {
     return join(controlHome, "credentials");

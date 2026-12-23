@@ -1,5 +1,7 @@
 "use client";
 
+import { getPreference, setPreference, removePreference } from "../lib/machiya-storage";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ArrowRight, Building, Building2, ChartNoAxesColumn, Check, ChevronDown, CircleStop, CopyPlus, Crown, Folder,
   History, LayoutGrid, Menu, MessagesSquare, Network, Pencil, MessageCircle, Plus, Radio, SquarePen, SendHorizontal, Users, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -43,10 +45,10 @@ type Modal =
   | { kind:"assign";departmentId?:string }
   | { kind:"history";departmentId?:string }
   | { kind:"stop";jobId:string };
-const selectedKey = "agent-control.office.company";
+const selectedKey = "machiya.office.company";
 const directoryKey = ["office","companies"];
-const desktopProjectKey = "agent-control.desktop.project";
-const desktopDepartmentKey = "agent-control.desktop.department";
+const desktopProjectKey = "machiya.desktop.project";
+const desktopDepartmentKey = "machiya.desktop.department";
 
 function conversationModal(modal: Modal | undefined): modal is ConversationModal {
   return modal?.kind === "agentChat" || modal?.kind === "channels" || modal?.kind === "generalChats";
@@ -265,13 +267,13 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
   const [selectedProject, setProject] = useState<OfficeProject | undefined>(() => {
     if (desktop?.mode !== "main") return;
     try {
-      const saved = sessionStorage.getItem(desktopProjectKey);
+      const saved = getPreference(sessionStorage, desktopProjectKey);
       if (saved) return JSON.parse(saved) as OfficeProject;
     } catch { /* An outdated project selection should not prevent startup. */ }
   });
   const [selectedDepartment, setDepartment] = useState<string | undefined>(() =>
-    desktop?.mode === "main" ? sessionStorage.getItem(desktopDepartmentKey) ?? undefined : undefined);
-  const [selected,setSelected] = useState(() => detached ? null : localStorage.getItem(selectedKey));
+    desktop?.mode === "main" ? getPreference(sessionStorage, desktopDepartmentKey) ?? undefined : undefined);
+  const [selected,setSelected] = useState(() => detached ? null : getPreference(localStorage, selectedKey));
   const [modal, setModal] = useState<Modal>();
   const [usageSelection,setUsageSelection] = useState<OfficeUsageSelection>();
   const [connections,setConnections] = useState(false);
@@ -312,10 +314,10 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
     : shared?.projects.find(p => p.id === selectedProject?.id) ?? selectedProject;
   useEffect(() => {
     if (desktop?.mode !== "main" || desktopChat || autoNavigating.current) return;
-    if (selectedProject) sessionStorage.setItem(desktopProjectKey, JSON.stringify(selectedProject));
-    else sessionStorage.removeItem(desktopProjectKey);
-    if (selectedDepartment) sessionStorage.setItem(desktopDepartmentKey, selectedDepartment);
-    else sessionStorage.removeItem(desktopDepartmentKey);
+    if (selectedProject) setPreference(sessionStorage, desktopProjectKey, JSON.stringify(selectedProject));
+    else removePreference(sessionStorage, desktopProjectKey);
+    if (selectedDepartment) setPreference(sessionStorage, desktopDepartmentKey, selectedDepartment);
+    else removePreference(sessionStorage, desktopDepartmentKey);
   }, [desktop?.mode, desktopChat, selectedDepartment, selectedProject]);
   const scope = { companyId: id ?? commonCompanyId, projectId: project?.id };
   const show = (next: Modal | undefined) => {
@@ -448,7 +450,7 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
     setDepartment(undefined);
     if (key === commonCompanyId && common && outside) zoom(false);
     setCreatedCompany(created ? key : undefined);
-    localStorage.setItem(selectedKey,key);
+    setPreference(localStorage, selectedKey,key);
     setSelected(key); setStarted(undefined); setConnections(false); close(); open(undefined);setReplay(undefined);
   };
   const refresh = () => {void state.refetch();};

@@ -1,5 +1,5 @@
 {
-  "name": "@agent-control/personal-relay",
+  "name": "@machiya/personal-relay",
   "private": true,
   "type": "module",
   "scripts": {

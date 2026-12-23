@@ -6,7 +6,7 @@ export const notificationSources = ["telegram", "teams", "mail"] as const;
 export type NotificationSource = typeof notificationSources[number];
 export type AccountSource = Exclude<NotificationSource, "telegram">;
 export const notificationSourceLabels: Record<NotificationSource, string> = { telegram: "Telegram", teams: "Teams", mail: "Mail" };
-export const notificationSettingsKey = "agent-control:notifications-widget";
+export const notificationSettingsKey = "machiya:notifications-widget";
 
 export type NotificationSettings = {
   enabled: Record<NotificationSource, boolean>;

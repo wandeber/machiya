@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { Check, Settings } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import styles from "./inbox-widget-controls.module.css";
@@ -7,12 +8,12 @@ const maxLimit = 30;
 const limits = Array.from({ length: maxLimit }, (_, index) => index + 1);
 
 export function useInboxWidgetSettings(widget: "Teams" | "Telegram" | "Notifications") {
-  const storageKey = `agent-control:${widget.toLowerCase()}-preview-limit`;
+  const storageKey = `machiya:${widget.toLowerCase()}-preview-limit`;
   const settingsId = useId();
   const [expanded, setExpanded] = useState(false);
   const [limit, setLimit] = useState(() => {
     try {
-      const saved = Number(window.localStorage.getItem(storageKey));
+      const saved = Number(getPreference(window.localStorage, storageKey));
       if (Number.isInteger(saved) && saved >= 1 && saved <= maxLimit) return saved;
     } catch { /* Local storage can be unavailable. */ }
     return defaultLimit;
@@ -20,7 +21,7 @@ export function useInboxWidgetSettings(widget: "Teams" | "Telegram" | "Notificat
 
   function changeLimit(value: number) {
     setLimit(value);
-    try { window.localStorage.setItem(storageKey, String(value)); } catch { /* Keep the session preference. */ }
+    try { setPreference(window.localStorage, storageKey, String(value)); } catch { /* Keep the session preference. */ }
   }
 
   return { widget, settingsId, expanded, setExpanded, limit, changeLimit };

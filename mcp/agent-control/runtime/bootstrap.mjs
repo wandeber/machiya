@@ -87,7 +87,10 @@ export async function ensureRuntime() {
   });
   const sqliteRoot = dirname(require.resolve('better-sqlite3/package.json'));
   const version = JSON.parse(readFileSync(join(sqliteRoot, 'package.json'), 'utf8')).version;
-  const cache = process.env.AGENT_CONTROL_NATIVE_CACHE || join(homedir(), '.cache', 'agent-control', 'native');
+  const canonicalCache = join(homedir(), '.cache', 'machiya', 'native');
+  const legacyCache = join(homedir(), '.cache', 'agent-control', 'native');
+  const cache = process.env.MACHIYA_NATIVE_CACHE || process.env.AGENT_CONTROL_NATIVE_CACHE ||
+    (existsSync(canonicalCache) || !existsSync(legacyCache) ? canonicalCache : legacyCache);
   const target = join(cache, 'better-sqlite3', version, `${process.platform}-${process.arch}-${process.versions.modules}`);
   const binding = join(target, 'better_sqlite3.node');
   if (healthy(binding, sqliteRoot)) return binding;

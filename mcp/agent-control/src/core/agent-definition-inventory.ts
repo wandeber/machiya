@@ -10,6 +10,8 @@ import { capabilityIcon } from "./capability-icons.js";
 import {
   REQUIRED_AGENT_CONTROL_MCP,
   REQUIRED_AGENT_CONTROL_PLUGIN,
+  MACHIYA_PLUGIN_ID,
+  isMachiyaPlugin,
   type AgentDefinition
 } from "./agent-definitions.js";
 import { ControllerError } from "./errors.js";
@@ -70,6 +72,32 @@ export interface AgentDefinitionInventory {
   skills: Array<CapabilityBase & { path: string; name: string; description?: string; scope?: string }>;
   mcp_servers: Array<CapabilityBase & { name: string; display_name?: string }>;
   apps: Array<{ id: string; name: string; available: boolean; enabled_by_default: boolean; compatibility?: Record<string, HarnessCompatibility> }>;
+}
+
+function preferredMachiyaPlugin(plugins: PluginInventory[]): string {
+  const available = plugins.filter(plugin => isMachiyaPlugin(plugin.id) && plugin.available && !plugin.blocked_by_policy);
+  return available.find(plugin => plugin.required)?.id ??
+    available.find(plugin => plugin.id === MACHIYA_PLUGIN_ID && plugin.enabled_by_default)?.id ??
+    available.find(plugin => plugin.enabled_by_default)?.id ??
+    available.find(plugin => plugin.id === MACHIYA_PLUGIN_ID)?.id ?? available[0]?.id ?? REQUIRED_AGENT_CONTROL_PLUGIN;
+}
+
+function migrateControlSelection(definition: AgentDefinition, inventory: AgentDefinitionInventory, id: string): AgentDefinition["plugins"] {
+  const selection = definition.plugins.find(plugin => plugin.id === id) ?? definition.plugins.find(plugin => isMachiyaPlugin(plugin.id) && plugin.enabled);
+  const others = definition.plugins.filter(plugin => !isMachiyaPlugin(plugin.id));
+  if (!selection) return [{ id, enabled: true }, ...others];
+  const target = inventory.plugins.find(plugin => plugin.id === id);
+  // Saved definitions describe a new execution, unlike immutable snapshots.
+  // Match relocated bundled skills by their package-relative skill paths.
+  const suffix = (path: string) => {
+    const normalized = path.replaceAll("\\", "/");
+    const index = normalized.lastIndexOf("/skills/");
+    return index < 0 ? normalized : normalized.slice(index);
+  };
+  const skills = selection.id === id ? selection.skills : selection.skills?.map(skill => ({ ...skill,
+    path: target?.bundled_skills.find(candidate => suffix(candidate.path) === suffix(skill.path))?.path ?? skill.path }));
+  const control = { ...selection, id, enabled: true, ...(skills ? { skills } : {}) };
+  return definition.plugins.flatMap(plugin => plugin === selection ? [control] : isMachiyaPlugin(plugin.id) ? [] : [plugin]);
 }
 
 export interface CompiledAgentConfiguration {
@@ -211,11 +239,14 @@ export function compileAgentConfiguration(
     );
   }
 
-  const selectedPlugins = new Map((inherit ? inventory.plugins.map(entry => ({ id: entry.id, enabled: entry.enabled_by_default })) : definition.plugins).map((entry) => [entry.id, entry.enabled]));
-  selectedPlugins.set(REQUIRED_AGENT_CONTROL_PLUGIN, true);
+  const requiredPlugin = preferredMachiyaPlugin(inventory.plugins);
+  const definitionPlugins = migrateControlSelection(definition, inventory, requiredPlugin);
+  const selectedPlugins = new Map((inherit ? inventory.plugins.map(entry => ({ id: entry.id, enabled: entry.enabled_by_default })) : definitionPlugins).map((entry) => [entry.id, entry.enabled]));
+  for (const id of selectedPlugins.keys()) if (isMachiyaPlugin(id)) selectedPlugins.set(id, id === requiredPlugin);
+  selectedPlugins.set(requiredPlugin, true);
   for (const [id, enabled] of selectedPlugins) {
     if (enabled && !inventory.plugins.some((entry) => entry.id === id && !entry.blocked_by_policy &&
-      (!(entry.required || id === REQUIRED_AGENT_CONTROL_PLUGIN) || entry.available))) {
+      (!(entry.required || id === requiredPlugin) || entry.available))) {
       throw capabilityUnavailable("plugin", id);
     }
   }
@@ -234,7 +265,7 @@ export function compileAgentConfiguration(
   }
 
   const inventoryPluginById = new Map(inventory.plugins.map((entry) => [entry.id, entry]));
-  const customPlugins = new Map((inherit ? [] : definition.plugins).map(plugin => [plugin.id, plugin]));
+  const customPlugins = new Map((inherit ? [] : definitionPlugins).map(plugin => [plugin.id, plugin]));
   for (const selection of customPlugins.values()) {
     if (!selection.enabled) continue;
     const plugin = inventoryPluginById.get(selection.id);
@@ -243,15 +274,15 @@ export function compileAgentConfiguration(
     for (const app of selection.apps ?? []) if (app.enabled && !plugin?.bundled_apps.some(item => item.id === app.id)) throw capabilityUnavailable("plugin", selection.id, "Bundled app " + app.id + " is unavailable.");
   }
   const pluginIds = orderedUnique([
-    ...(inherit ? [] : definition.plugins.filter((entry) => inventoryPluginById.has(entry.id)).map((entry) => entry.id)),
+    ...(inherit ? [] : definitionPlugins.filter((entry) => inventoryPluginById.has(entry.id)).map((entry) => entry.id)),
     ...inventory.plugins.map((entry) => entry.id).sort()
   ]);
   const plugins = pluginIds.map((id) => {
-    const enabled = id === REQUIRED_AGENT_CONTROL_PLUGIN || selectedPlugins.get(id) === true;
+    const enabled = id === requiredPlugin || selectedPlugins.get(id) === true;
     return {
       id,
       enabled,
-      required: id === REQUIRED_AGENT_CONTROL_PLUGIN || inventoryPluginById.get(id)?.required === true,
+      required: id === requiredPlugin || (!isMachiyaPlugin(id) && inventoryPluginById.get(id)?.required === true),
       bundled_skills: orderedUnique([...(inherit ? [] : customPlugins.get(id)?.skills?.map(skill => skill.path) ?? []), ...(inventoryPluginById.get(id)?.bundled_skills ?? []).map(skill => skill.path)])
         .map(path => inventoryPluginById.get(id)?.bundled_skills.find(skill => skill.path === path)).filter((skill): skill is PluginInventory["bundled_skills"][number] => Boolean(skill)).map((skill) => ({
         ...skill,
@@ -271,6 +302,7 @@ export function compileAgentConfiguration(
   for (const configuredPlugin of plugins) {
     const plugin = inventoryPluginById.get(configuredPlugin.id);
     if (!plugin) continue;
+    if (isMachiyaPlugin(plugin.id) && plugin.id !== requiredPlugin) continue;
     const serverNames = orderedUnique([...(inherit ? [] : customPlugins.get(plugin.id)?.mcp_servers?.map(server => server.name) ?? []), ...plugin.bundled_mcp_servers.map(server => server.name)]);
     for (const name of serverNames) {
       const server = plugin.bundled_mcp_servers.find(server => server.name === name); if (!server) continue;
@@ -434,17 +466,18 @@ export function refreshCompiledAgentConfiguration(
     }
   }
   const previousPlugins = new Map(snapshot.plugins.map((entry) => [entry.id, entry.enabled]));
+  const requiredPlugin = snapshot.plugins.find(entry => isMachiyaPlugin(entry.id) && entry.enabled)?.id ?? preferredMachiyaPlugin(inventory.plugins);
   const inventoryPluginById = new Map(inventory.plugins.map((entry) => [entry.id, entry]));
   const plugins = orderedUnique([
     ...snapshot.plugins.filter((entry) => inventoryPluginById.has(entry.id)).map((entry) => entry.id),
     ...inventory.plugins.map((entry) => entry.id).sort()
   ]).map((id) => {
     const previous = snapshot.plugins.find((entry) => entry.id === id);
-    const enabled = id === REQUIRED_AGENT_CONTROL_PLUGIN || previousPlugins.get(id) === true;
+    const enabled = id === requiredPlugin || (!isMachiyaPlugin(id) && previousPlugins.get(id) === true);
     return {
       id,
       enabled,
-      required: id === REQUIRED_AGENT_CONTROL_PLUGIN || inventoryPluginById.get(id)?.required === true,
+      required: id === requiredPlugin || (!isMachiyaPlugin(id) && inventoryPluginById.get(id)?.required === true),
       bundled_skills: previous?.bundled_skills ?? (inventoryPluginById.get(id)?.bundled_skills ?? []).map((skill) => ({
         ...skill,
         enabled: false
@@ -493,7 +526,7 @@ export function refreshCompiledAgentConfiguration(
     }
   }
   const previousMcp = new Map(snapshot.mcp_servers.map((entry) => [entry.name, entry.enabled]));
-  const bundledMcp = inventory.plugins.flatMap((plugin) =>
+  const bundledMcp = inventory.plugins.filter(plugin => !isMachiyaPlugin(plugin.id) || plugin.id === requiredPlugin).flatMap((plugin) =>
     plugin.bundled_mcp_servers.map((server) => ({
       name: server.name,
       pluginId: plugin.id,
@@ -807,6 +840,11 @@ function buildInventory(executable: string, cwd: string, raw: RuntimeRead): Agen
   const pluginRows = array(raw.plugins.marketplaces).flatMap((entry) => array(object(entry).plugins)).map(object);
   const plugins = pluginRows.map((row) => pluginInventory(row, skills, raw.pluginDetails.get(string(row.id))))
     .filter((entry): entry is PluginInventory => Boolean(entry));
+  const requiredPlugin = preferredMachiyaPlugin(plugins);
+  for (const plugin of plugins.filter(plugin => isMachiyaPlugin(plugin.id))) {
+    plugin.required = plugin.id === requiredPlugin;
+    plugin.enabled_by_default = plugin.required;
+  }
   const bundledSkillPaths = new Set(plugins.flatMap((entry) => entry.bundled_skills.map((skill) => skill.path)));
   const bundledMcpNames = new Set(plugins.flatMap((entry) => entry.bundled_mcp_servers.map((server) => server.name)));
   const mcpConfig = object(config.mcp_servers);
@@ -860,7 +898,7 @@ function buildInventory(executable: string, cwd: string, raw: RuntimeRead): Agen
       name,
       required: name === REQUIRED_AGENT_CONTROL_MCP,
       available: name === REQUIRED_AGENT_CONTROL_MCP
-        ? plugins.some((entry) => entry.id === REQUIRED_AGENT_CONTROL_PLUGIN && entry.available)
+        ? plugins.some((entry) => entry.id === requiredPlugin && entry.available)
         : true,
       enabled_by_default: name === REQUIRED_AGENT_CONTROL_MCP || object(mcpConfig[name]).enabled !== false
     })).sort((left, right) => Number(right.required) - Number(left.required) || left.name.localeCompare(right.name)),
@@ -884,7 +922,6 @@ function pluginInventory(row: JsonObject, skills: JsonObject[], detail?: JsonObj
   const manifest = manifestInfo(row, skills, detail);
   const roots = [installedPluginRoot(row), pluginRoot(row)].filter((root): root is string => Boolean(root));
   const artwork = [object(row.interface), object(object(detail?.summary).interface), object(roots[0] ? readJson(join(roots[0], ".codex-plugin", "plugin.json")).interface : {})];
-  const required = id === REQUIRED_AGENT_CONTROL_PLUGIN;
   return {
     id,
     icon_url: capabilityIcon(artwork.flatMap(entry => [entry.composerIcon, entry.logo]), roots),
@@ -900,10 +937,10 @@ function pluginInventory(row: JsonObject, skills: JsonObject[], detail?: JsonObj
     bundled_mcp_servers: manifest.mcpServers.map((serverName) => ({ name: serverName })),
     bundled_apps: manifest.apps,
     unverified_runtime_surfaces: unverifiedPluginRuntimeSurfaces(detail, roots[0]),
-    required,
+    required: false,
     available: row.availability !== "UNAVAILABLE" && row.availability !== "DISABLED_BY_ADMIN",
     ...(row.availability === "DISABLED_BY_ADMIN" ? { blocked_by_policy: true } : {}),
-    enabled_by_default: required || row.enabled === true
+    enabled_by_default: row.enabled === true
   };
 }
 

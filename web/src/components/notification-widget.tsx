@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { ArrowUpRight, Bell, CheckCheck, Mail, MessagesSquare, Send } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MailRoomState } from "@/lib/mail-room";
@@ -46,7 +47,7 @@ export function NotificationWidget({ telegram, teams, mail, onOpen, onOpenMail, 
 }) {
   const controls = useInboxWidgetSettings("Notifications");
   const [settings, setSettings] = useState(() => {
-    try { return readNotificationSettings(localStorage.getItem(notificationSettingsKey)); }
+    try { return readNotificationSettings(getPreference(localStorage, notificationSettingsKey)); }
     catch { return readNotificationSettings(null); }
   });
   const heading = useRef<HTMLHeadingElement>(null);
@@ -57,7 +58,7 @@ export function NotificationWidget({ telegram, teams, mail, onOpen, onOpenMail, 
 
   useEffect(() => {
     if (streamerMode) return;
-    try { localStorage.setItem(notificationSettingsKey, JSON.stringify(settings)); }
+    try { setPreference(localStorage, notificationSettingsKey, JSON.stringify(settings)); }
     catch { /* The widget can use the preferences in memory. */ }
   }, [settings, streamerMode]);
 

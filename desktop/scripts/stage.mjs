@@ -41,6 +41,14 @@ copy("relay/worker.mjs");
 copy("relay/wrangler.jsonc");
 copy("web/out", "web-runtime");
 copy("desktop/scripts/service.mjs", "service.mjs");
+copy("desktop/scripts/identity-upgrade.mjs", "identity-upgrade.mjs");
+copy("desktop/scripts/prepare-data-upgrade.mjs", "prepare-data-upgrade.mjs");
+copy("desktop/scripts/migrate-macos-profile.mjs", "migrate-macos-profile.mjs");
+copy("desktop/scripts/desktop-identity.mjs", "desktop-identity.mjs");
+copy("scripts/migrate-codex-identity.mjs");
+copy("scripts/migrate-opencode-identity.mjs");
+copy(join(pkg, "runtime/bootstrap.mjs"));
+copy(join(pkg, "runtime/state-backup.mjs"));
 copy("LICENSE");
 const nodeLicense = cross ? join(cross, "LICENSE-node") : resolve(dirname(process.execPath), windows ? "LICENSE" : "../LICENSE");
 if (existsSync(nodeLicense)) copyFileSync(nodeLicense, join(service, "LICENSE-node"));
@@ -74,8 +82,10 @@ if (cross) {
 }
 
 // The development launcher bootstraps modules inside the package. The app bundle is immutable.
-const launcher = join(dest, windows ? "bin/agentctl.cmd" : "bin/agentctl");
-mkdirSync(dirname(launcher), { recursive: true });
-writeFileSync(launcher, windows
-  ? '@echo off\r\n"%~dp0..\\..\\..\\..\\node.exe" "%~dp0..\\dist\\cli.js" %*\r\n'
-  : '#!/bin/sh\nexec node "$(dirname "$0")/../dist/cli.js" "$@"\n', { mode: 0o755 });
+for (const name of ["machiya", "agentctl"]) {
+  const launcher = join(dest, `bin/${name}${windows ? ".cmd" : ""}`);
+  mkdirSync(dirname(launcher), { recursive: true });
+  writeFileSync(launcher, windows
+    ? '@echo off\r\n"%~dp0..\\..\\..\\..\\node.exe" "%~dp0..\\dist\\cli.js" %*\r\n'
+    : '#!/bin/sh\nexec node "$(dirname "$0")/../dist/cli.js" "$@"\n', { mode: 0o755 });
+}

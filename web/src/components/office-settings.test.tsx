@@ -23,7 +23,10 @@ it("keeps streamer mode opt-in and stores it independently of existing preferenc
   expect(setOfficePreference("streamerMode", true)).toBe(true);
   expect(parseOfficePreferences(getItem)).toEqual({ ...defaultPreferences, streamerMode: true, paused: true });
   setOfficePreference("streamerMode", false);
-  expect(values).toEqual(saved.set(key, "false"));
+  expect(parseOfficePreferences(getItem)).toEqual({ ...defaultPreferences, paused: true });
+  expect(values).toEqual(saved.set(key, "false")
+    .set("machiya.office.privacy.streamer", "false")
+    .set("machiya.office.tour.paused", "true"));
 });
 
 it("preserves the original pause preference and ignores invalid camera options", () => {

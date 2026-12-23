@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "./machiya-storage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { roomRequest } from "./room-request";
@@ -11,12 +12,12 @@ const refreshIntervalMs = 15 * 60 * 1000;
 
 export function useMailRoom(enabled: boolean) {
   const [preferences, setPreferences] = useState(() => {
-    try { return readMailWidgetPreferences(window.localStorage.getItem(mailWidgetStorageKey)); }
+    try { return readMailWidgetPreferences(getPreference(window.localStorage, mailWidgetStorageKey)); }
     catch { return readMailWidgetPreferences(null); }
   });
   useEffect(() => {
     if (!enabled) return;
-    try { window.localStorage.setItem(mailWidgetStorageKey, JSON.stringify(preferences)); }
+    try { setPreference(window.localStorage, mailWidgetStorageKey, JSON.stringify(preferences)); }
     catch { /* The widget can use the preferences in memory. */ }
   }, [enabled, preferences]);
 

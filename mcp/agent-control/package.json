@@ -1,10 +1,11 @@
 {
-  "name": "@agent-control/mcp",
-  "version": "0.3.0",
+  "name": "@machiya/mcp",
+  "version": "0.3.1",
   "private": true,
   "license": "MIT",
   "type": "module",
   "bin": {
+    "machiya": "./dist/cli.js",
     "agentctl": "./dist/cli.js"
   },
   "scripts": {

@@ -1,3 +1,4 @@
+import { getPreference, setPreference, removePreference } from "../lib/machiya-storage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MailConsoleIntent, OfficeConsoleTarget } from "../../../mcp/agent-control/src/office-console-protocol";
 import type { InboxOperation, InboxView } from "../../../mcp/agent-control/src/office-inbox-protocol";
@@ -22,8 +23,8 @@ export type OfficeIntent =
   | { id: string; expiresAt: number; target: OfficeConsoleTarget; resume?: never }
   | { id: string; expiresAt: number; resume: OfficeResume; target?: never };
 
-const tabKey = "agent-control.browser.tab";
-const reloadKey = "agent-control.browser.reload";
+const tabKey = "machiya.browser.tab";
+const reloadKey = "machiya.browser.reload";
 
 function readReloadMarker(raw: string | false | null): ReloadMarker | undefined {
   if (!raw) return;
@@ -74,10 +75,10 @@ export function useBrowserOfficeControl(screen: string | null, openOffice: () =>
       // Duplicated tabs can inherit sessionStorage. Reuse an identity only
       // when a browser navigation actually reloaded this document.
       const reloading = navigation?.type === "reload";
-      const tabId = (reloading && sessionStorage.getItem(tabKey)) || crypto.randomUUID();
-      const raw = reloading && sessionStorage.getItem(reloadKey);
-      sessionStorage.setItem(tabKey, tabId);
-      sessionStorage.removeItem(reloadKey);
+      const tabId = (reloading && getPreference(sessionStorage, tabKey)) || crypto.randomUUID();
+      const raw = reloading && getPreference(sessionStorage, reloadKey);
+      setPreference(sessionStorage, tabKey, tabId);
+      removePreference(sessionStorage, reloadKey);
       documentInstance.current = { tabId, pageId: crypto.randomUUID(), restored: readReloadMarker(raw) };
     }
     const { tabId, pageId, restored } = documentInstance.current;
@@ -137,7 +138,7 @@ export function useBrowserOfficeControl(screen: string | null, openOffice: () =>
             }
             acknowledge = true;
           } else if (command.action === "reload") {
-            sessionStorage.setItem(reloadKey, JSON.stringify({
+            setPreference(sessionStorage, reloadKey, JSON.stringify({
               ...command, office: currentScreen.current === "office" ? resume.current?.() : undefined
             }));
             leaving = true;

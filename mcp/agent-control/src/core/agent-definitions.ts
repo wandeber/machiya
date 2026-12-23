@@ -20,7 +20,13 @@ import { agentDefinitionCatalogPath } from "./paths.js";
 import { DEFAULT_HARNESS } from "./harnesses.js";
 
 export const REQUIRED_AGENT_CONTROL_PLUGIN = "agent-control@agent-control";
+export const MACHIYA_PLUGIN_ID = "machiya@machiya";
 export const REQUIRED_AGENT_CONTROL_MCP = "agent_control";
+
+/** Old immutable execution snapshots retain their installed plugin ID. */
+export function isMachiyaPlugin(id: unknown): id is string {
+  return id === REQUIRED_AGENT_CONTROL_PLUGIN || id === MACHIYA_PLUGIN_ID;
+}
 
 export const skillSelectionSchema = z.object({ path: z.string().min(1), enabled: z.boolean() }).strict();
 export const mcpSelectionSchema = z.object({ name: z.string().min(1), enabled: z.boolean() }).strict();
@@ -394,6 +400,8 @@ function bundledDifference(base: AgentDefinition, customized: AgentDefinition): 
 }
 
 function normalizeDefinition(definition: AgentDefinition): AgentDefinition {
+  const control = definition.plugins.find(plugin => isMachiyaPlugin(plugin.id) && plugin.enabled)?.id ??
+    definition.plugins.find(plugin => isMachiyaPlugin(plugin.id))?.id ?? REQUIRED_AGENT_CONTROL_PLUGIN;
   return parseOrValidation(agentDefinitionSchema, {
     ...definition,
     harness: definition.harness ?? DEFAULT_HARNESS,
@@ -401,8 +409,9 @@ function normalizeDefinition(definition: AgentDefinition): AgentDefinition {
     plugins: ensureRequired(definition.plugins.map(plugin => ({ ...plugin,
       ...(plugin.skills ? { skills: uniqueSelections(plugin.skills, "path") } : {}),
       ...(plugin.mcp_servers ? { mcp_servers: uniqueSelections(plugin.mcp_servers, "name") } : {}),
-      ...(plugin.apps ? { apps: uniqueSelections(plugin.apps, "id") } : {})
-    })), "id", REQUIRED_AGENT_CONTROL_PLUGIN),
+      ...(plugin.apps ? { apps: uniqueSelections(plugin.apps, "id") } : {}),
+      ...(isMachiyaPlugin(plugin.id) && plugin.id !== control ? { enabled: false } : {})
+    })), "id", control),
     skills: uniqueSelections(definition.skills, "path"),
     mcp_servers: ensureRequired(definition.mcp_servers, "name", REQUIRED_AGENT_CONTROL_MCP)
   });
@@ -438,8 +447,8 @@ function validateCatalogSemantics(agents: AgentDefinition[], uniqueNames = true)
     uniqueSelections(agent.plugins, "id");
     uniqueSelections(agent.skills, "path");
     uniqueSelections(agent.mcp_servers, "name");
-    if (!agent.plugins.some((item) => item.id === REQUIRED_AGENT_CONTROL_PLUGIN && item.enabled)) {
-      throw new ControllerError(`Required plugin ${REQUIRED_AGENT_CONTROL_PLUGIN} must be enabled.`, "validation");
+    if (agent.plugins.filter((item) => isMachiyaPlugin(item.id) && item.enabled).length !== 1) {
+      throw new ControllerError("Exactly one Machiya control plugin must be enabled.", "validation");
     }
     if (!agent.mcp_servers.some((item) => item.name === REQUIRED_AGENT_CONTROL_MCP && item.enabled)) {
       throw new ControllerError(`Required MCP ${REQUIRED_AGENT_CONTROL_MCP} must be enabled.`, "validation");

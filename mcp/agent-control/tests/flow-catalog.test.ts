@@ -105,9 +105,9 @@ describe("flow catalog", () => {
     ).toBe(explicit);
   });
 
-  it("uses a configurable user flow catalog under the Agent Control home", () => {
+  it("uses a configurable user flow catalog under the Machiya home", () => {
     expect(resolveUserFlowCatalogRoot({ env: { HOME: "/tmp/example-home" } })).toBe(
-      "/tmp/example-home/.agent-control/flows"
+      "/tmp/example-home/.machiya/flows"
     );
     expect(resolveUserFlowCatalogRoot({ env: { AGENT_CONTROL_HOME: "/tmp/agent-home" } })).toBe(
       "/tmp/agent-home/flows"

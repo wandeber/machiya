@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadFlowConfigFile } from "./flow-config-loader.js";
 import { applyProjectModels, resolveProjectRoot } from "./project-models.js";
 import { parseFlowConfig } from "./flow.js";
+import { installationHome } from "./machiya-identity.js";
 const FLOW_CONFIG_FILENAMES = ["flow.yaml", "flow.yml", "flow.json"];
 export function listFlowCatalog(options = {}) {
     const catalogs = options.catalogs ?? defaultFlowCatalogs(options.projectDir);
@@ -75,11 +76,11 @@ export function resolveDefaultFlowCatalogRoot(options = {}) {
 }
 export function resolveUserFlowCatalogRoot(options = {}) {
     const env = options.env ?? process.env;
-    const explicitUserFlowRoot = env.AGENT_CONTROL_USER_FLOW_CATALOG_DIR;
+    const explicitUserFlowRoot = env.MACHIYA_USER_FLOW_CATALOG_DIR ?? env.AGENT_CONTROL_USER_FLOW_CATALOG_DIR;
     if (explicitUserFlowRoot) {
         return resolve(explicitUserFlowRoot);
     }
-    const userHome = env.AGENT_CONTROL_USER_DIR ?? env.AGENT_CONTROL_HOME ?? join(resolveHomeDirectory(env), ".agent-control");
+    const userHome = installationHome({ ...env, AGENT_CONTROL_HOME: env.AGENT_CONTROL_USER_DIR ?? env.AGENT_CONTROL_HOME }, resolveHomeDirectory(env));
     return resolve(userHome, "flows");
 }
 function resolveHomeDirectory(env) {

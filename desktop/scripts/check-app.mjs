@@ -112,7 +112,7 @@ if (windows) {
 }
 // A test instance must not restore windows from a previous macOS app session.
 const args = windows ? [] : ["-ApplePersistenceIgnoreState", "YES"];
-const app = spawn(join(bin, windows ? "agent-control-desktop.exe" : "agent-control-desktop"), args, {
+const app = spawn(join(bin, windows ? "machiya-desktop.exe" : "machiya-desktop"), args, {
   env, cwd: home, stdio: ["ignore", "inherit", "pipe"]
 });
 app.stderr.pipe(process.stderr);

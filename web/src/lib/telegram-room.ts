@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "./machiya-storage";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { roomRequest } from "./room-request";
@@ -7,12 +8,12 @@ export type { TelegramChat, TelegramSignInStep, TelegramSnapshot, TelegramUnread
 const roomKey = ["desktop", "telegram-room"] as const;
 const historyKey = ["desktop", "telegram-history"] as const;
 const REFRESH_MS = 15 * 60 * 1000;
-const seenKey = "agent-control:telegram-seen";
+const seenKey = "machiya:telegram-seen";
 const seenLimit = 10_000;
 
 function readSeen() {
   try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(seenKey) ?? "[]");
+    const saved: unknown = JSON.parse(getPreference(window.localStorage, seenKey) ?? "[]");
     if (Array.isArray(saved)) return new Set<string>(saved.filter((id): id is string => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)).slice(-seenLimit));
   } catch { /* The widget can still keep seen state in memory. */ }
   return new Set<string>();
@@ -54,7 +55,7 @@ export function useTelegramRoom(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled) return;
-    try { window.localStorage.setItem(seenKey, JSON.stringify([...seen])); } catch { /* Session state remains valid. */ }
+    try { setPreference(window.localStorage, seenKey, JSON.stringify([...seen])); } catch { /* Session state remains valid. */ }
   }, [enabled, seen]);
 
   async function refresh() {

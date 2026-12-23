@@ -1,5 +1,7 @@
 "use client";
 
+import { getPreference, setPreference } from "../lib/machiya-storage";
+
 import {
   Background, Controls, Handle, MiniMap, Position, ReactFlow, ViewportPortal,
   applyNodeChanges, type Edge, type Node, type NodeChange, type NodeProps, type ReactFlowInstance
@@ -55,7 +57,7 @@ export function FlowPhaseGraph({ onSelectStep, selectedStepId, selectedStepInsta
   const graphKeyRef = useRef<string | null>(null);
   const fittedKeyRef = useRef<string | null>(null);
   const programmaticViewportRef = useRef(false);
-  const storageKey = `agent-control:phase-graph:v10:${columns}:${snapshot.selected_run_id ?? "none"}:${model?.instance.flow_instance_id ?? "none"}`;
+  const storageKey = `machiya:phase-graph:v10:${columns}:${snapshot.selected_run_id ?? "none"}:${model?.instance.flow_instance_id ?? "none"}`;
   const focusedPhase = focusedStepId ?? selectedStepId ?? model?.instance.current_step_id;
   const evidence = useMemo(() => model ? buildFlowEvidenceView(snapshot, {
     flowInstanceId: model.instance.flow_instance_id,
@@ -304,12 +306,12 @@ function GraphActionButton({ active, icon: Icon, label, onClick, switchControl =
 
 function readStoredPositions(key: string): Map<string, Point> {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(key) ?? "{}") as Record<string, Point>;
+    const parsed = JSON.parse(getPreference(window.localStorage, key) ?? "{}") as Record<string, Point>;
     return new Map(Object.entries(parsed).filter(([, value]) => value && Number.isFinite(value.x) && Number.isFinite(value.y)));
   } catch { return new Map(); }
 }
 
 function storePositions(key: string, nodes: PhaseFlowNode[]): void {
-  try { window.localStorage.setItem(key, JSON.stringify(Object.fromEntries(nodes.map((node) => [node.id, node.position])))); }
+  try { setPreference(window.localStorage, key, JSON.stringify(Object.fromEntries(nodes.map((node) => [node.id, node.position])))); }
   catch { /* The current layout remains in memory when the host denies storage. */ }
 }

@@ -1,13 +1,15 @@
 # Machiya
 
-Machiya is the new name of Agent Control. The desktop app, web console and
-Codex panel share the same local workspace. The plugin ID
-`agent-control@agent-control`, MCP server `agent_control`, `agentctl` CLI,
-`AGENT_CONTROL_*` environment variables and `~/.agent-control` data directory
-stay the same. Existing accounts, preferences, flows and conversations carry
-over without copying files or reconfiguring clients.
+Machiya is the successor to Agent Control. The desktop app, web console and
+Codex panel share the same local workspace. New installations use the
+`machiya@machiya` plugin, the `machiya` CLI, `MACHIYA_*` environment variables
+and the `~/.machiya` state directory. Existing installations retain their
+physical state authority and pinned execution identities. The `agent_control`
+MCP server name and `agentctl` command remain supported for compatibility.
+See [identity migration and rollback](docs/machiya-migration.md) before updating
+an installation that used Agent Control.
 
-For a folder rename, the optional local file `~/.agent-control/project-moves.json`
+For a folder rename, the optional local file `~/.machiya/project-moves.json`
 can link previous and current absolute paths. For example, use
 `[{"from":"/work/old-name","to":"/work/new-name"}]`. On startup Machiya groups
 the histories under the new folder and retains the original project ID for
@@ -166,7 +168,7 @@ defaults are aligned with HDT; HDT remains a separate workflow. The bundle
 contains no personal plugin, skill, MCP, or provider-profile settings.
 
 Personal definitions and per-field bundled overrides live in
-`~/.agent-control/agents/catalog.json`, under the configured Agent Control home.
+`~/.machiya/agents/catalog.json`, under the configured Agent Control home.
 Editing a bundled agent never changes the installed package. Unchanged bundled
 fields continue receiving source updates. Bundled agents can be customized or
 copied; only personal definitions can be deleted. Each capability array's order is preserved
@@ -291,19 +293,19 @@ their delivery ID and are not proof of delivery or an active model turn.
 ## Codex Marketplace
 
 This repository is a Codex plugin marketplace. The marketplace manifest is
-`.agents/plugins/marketplace.json`, and it exposes the root `agent-control`
+`.agents/plugins/marketplace.json`, and it exposes the root `machiya`
 plugin with its MCP server, CLI, web console runtime, bundled flows, and flow
 skills.
 
 Register this local checkout as a marketplace while developing:
 
 The local marketplace materializes the repository's Git `HEAD`. Commit the
-Agent Control files that should be installed before registering or refreshing
+Machiya files that should be installed before registering or refreshing
 the checkout; uncommitted and untracked files are intentionally excluded from
 the plugin snapshot.
 
 ```bash
-agentctl marketplace install
+machiya marketplace install
 ```
 
 That command is equivalent to:
@@ -316,16 +318,16 @@ Then install the plugin, which makes the MCP server, CLI integration, bundled
 flows, and skills available to Codex:
 
 ```bash
-codex plugin add agent-control@agent-control
+codex plugin add machiya@machiya
 ```
 
 Expose the packaged CLI through the user's local binary directory after the
 plugin installation:
 
 ```bash
-plugin_version="$(codex plugin list --json | jq -er '.installed[] | select(.pluginId == "agent-control@agent-control" and .installed == true and .enabled == true) | .version')"
-plugin_root="${CODEX_HOME:-$HOME/.codex}/plugins/cache/agent-control/agent-control/$plugin_version"
-"$plugin_root/scripts/install-agentctl-link.sh"
+plugin_version="$(codex plugin list --json | jq -er '.installed[] | select(.pluginId == "machiya@machiya" and .installed == true and .enabled == true) | .version')"
+plugin_root="${CODEX_HOME:-$HOME/.codex}/plugins/cache/machiya/machiya/$plugin_version"
+"$plugin_root/scripts/install-machiya-link.sh"
 ```
 
 The linker validates the packaged CLI before replacing a legacy Agent Control
@@ -335,7 +337,7 @@ user-managed `agentctl` executable.
 Register the Git marketplace once the repository is published:
 
 ```bash
-agentctl marketplace install wandeber/machiya
+machiya marketplace install wandeber/machiya
 ```
 
 or directly:
@@ -347,26 +349,29 @@ codex plugin marketplace add wandeber/machiya --ref main
 Then install the same plugin selector:
 
 ```bash
-codex plugin add agent-control@agent-control
+codex plugin add machiya@machiya
 ```
 
 Run the CLI linker above after a fresh install or marketplace refresh so the
-stable `agentctl` command points at the active plugin cache version.
+stable `machiya` command and compatibility alias point at the active plugin
+cache version. On macOS the desktop upgrade also migrates existing plugin and
+service identities automatically as clients close. See the
+[migration procedure](docs/machiya-migration.md).
 
 Refresh an existing Git marketplace installation after changes are pushed:
 
 ```bash
-agentctl marketplace update
+machiya marketplace update
 ```
 
 or directly:
 
 ```bash
-codex plugin marketplace upgrade agent-control
+codex plugin marketplace upgrade machiya
 ```
 
 After a Git marketplace refresh or a local plugin version/cachebuster change,
-rerun `codex plugin add agent-control@agent-control` and start a new Codex task
+rerun `codex plugin add machiya@machiya` and start a new Codex task
 so the updated MCP server and skills are loaded together.
 
 Complete the [Codex worker permission setup](docs/codex-permissions.md) during
@@ -446,7 +451,7 @@ time.
 
 The admin key is resolved from `AGENT_CONTROL_ADMIN_KEY`. If that variable is
 unset, Agent Control generates a local random key under
-`~/.agent-control` with `0600` permissions so local controller processes
+`~/.machiya` with `0600` permissions so local controller processes
 can share it. Startup wrappers should set `AGENT_CONTROL_ADMIN_KEY` explicitly
 when they need unattended root login.
 
@@ -929,12 +934,12 @@ The controller, SQLite connection, session watchers and inlined console HTML
 are shared. Tool identity, panel ownership, request IDs and cancellation remain
 separate for each client.
 
-On macOS, the packaged `scripts/install-agentctl-link.sh` installs/updates the
-user LaunchAgent `dev.agent-control.mcp`, which starts the service at login and
+On macOS, the packaged `scripts/install-machiya-link.sh` installs/updates the
+user LaunchAgent `dev.machiya.mcp` (or its existing legacy job during migration), which starts the service at login and
 restarts it after a crash. It uses the packaged runtime and a fixed Node binary,
 without installing a system-wide service. The endpoint binds only to localhost,
 rejects browser origins and requires a random bearer stored in private files
-under `~/.agent-control/`. The HTTP header helper reads that credential locally;
+under `~/.machiya/`. The HTTP header helper reads that credential locally;
 it is never included in the plugin archive or command line.
 
 Run the linker after every marketplace update so the service points at the new
@@ -1138,7 +1143,7 @@ that intentionally require a different worker for every step instance.
 Agent Control also exposes flow catalogs for discovery. The bundled catalog,
 `repo-flows`, points at this repository's top-level `flows/` directory or the
 installed marketplace root. User-added flows belong outside the repository in
-`user-flows`, which defaults to `$HOME/.agent-control/flows`.
+`user-flows`, which defaults to `$HOME/.machiya/flows`.
 Use `flow_catalog_list` / `agentctl flow catalog list` to discover available
 flow ids, and `flow_catalog_get` / `agentctl flow catalog get --flow <flow-id>`
 to resolve a flow id or directory name to its config path and loaded config.
@@ -1292,8 +1297,8 @@ required artifact, or terminates without reporting, the flow instance moves to
 - Web console: `agentctl web start --port 3766 --api-port 3767`
 - Static web build: `agentctl web build`
 - API/WebSocket server: `agentctl server start --port 3766`
-- State: `$HOME/.agent-control/state.sqlite`
-- Runtime files: `$HOME/.agent-control/runs/<run-id>/`
+- State: `$HOME/.machiya/state.sqlite`
+- Runtime files: `$HOME/.machiya/runs/<run-id>/`
 
 CLI commands print JSON on success. Runtime, controller, and validation errors
 also print structured JSON to stderr before exiting non-zero:
@@ -1324,7 +1329,7 @@ error text.
 
 Purge commands are intentionally separate because they are destructive. They
 never delete arbitrary artifact paths in target repositories; runtime deletion
-is limited to `$HOME/.agent-control/runs/...`.
+is limited to `$HOME/.machiya/runs/...`.
 
 When a run should be cancelled completely, prefer `run purge --stop-first
 --force`. The controller attempts to stop active workers before deleting rows,

@@ -1,9 +1,10 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { OfficeCamera, reducedMotion } from "@/lib/office-camera";
 
 function initialView(key: string | undefined, count: number) {
-  const saved = key && localStorage.getItem(key);
+  const saved = key && getPreference(localStorage, key);
   return { key, outside: saved ? saved === "outside" : count > 6 };
 }
 
@@ -11,7 +12,7 @@ export function useOfficeZoom(id: string | undefined, count: number, paused: boo
   onZoom: (out: boolean, target: string | undefined, automatic: boolean) => void) {
   const stage = useRef<HTMLDivElement>(null);
   const [camera] = useState(() => new OfficeCamera());
-  const key = id && "agent-control.office.zoom." + id;
+  const key = id && "machiya.office.zoom." + id;
   const [view, setView] = useState(() => initialView(key, count));
   const lastTarget = useRef<string>(undefined);
   const changing = useRef<AbortController | null>(null);
@@ -22,7 +23,7 @@ export function useOfficeZoom(id: string | undefined, count: number, paused: boo
 
   const showOutside = useCallback((out: boolean) => {
     changing.current?.abort();
-    if (key) localStorage.setItem(key, out ? "outside" : "inside");
+    if (key) setPreference(localStorage, key, out ? "outside" : "inside");
     setView(current => current.key === key && current.outside === out ? current : { key, outside: out });
   }, [key]);
 
@@ -55,7 +56,7 @@ export function useOfficeZoom(id: string | undefined, count: number, paused: boo
         state.current.onZoom(out, requested ?? (department === "general" ? undefined : department), !!signal);
         setView({ key, outside: out });
       });
-      if (!signal && key) localStorage.setItem(key, out ? "outside" : "inside");
+      if (!signal && key) setPreference(localStorage, key, out ? "outside" : "inside");
       camera.reset();
       to = targets().find(room => room.dataset.department === department);
       if (to) void camera.frame(to, 0);

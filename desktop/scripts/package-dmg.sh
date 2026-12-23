@@ -4,8 +4,8 @@ set -euo pipefail
 # Package the exact app already signed and checked by verify-bundle.mjs.
 image=${1:?Pass an output DMG path}
 app="desktop/src-tauri/target/release/bundle/macos/Machiya.app"
-[[ "$(lipo -archs "$app/Contents/MacOS/agent-control-desktop")" == arm64 ]]
-work=$(mktemp -d "${TMPDIR:-/tmp}/agent-control-dmg.XXXXXXXX")
+[[ "$(lipo -archs "$app/Contents/MacOS/machiya-desktop")" == arm64 ]]
+work=$(mktemp -d "${TMPDIR:-/tmp}/machiya-dmg.XXXXXXXX")
 cleanup() {
   if [[ -d "$work/mount/Machiya.app" ]]; then
     # WebKit and the child service may still be releasing the volume.

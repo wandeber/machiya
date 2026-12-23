@@ -4,6 +4,8 @@ import { createMcpSession } from "./mcp-server.js";
 import { startSharedMcpService } from "./mcp-service.js";
 import { readServiceConfig } from "./service-config.js";
 import { CodexQuotaRecovery } from "./usage/codex-recovery.js";
+import { normalizeMachiyaEnvironment } from "./core/machiya-identity.js";
+normalizeMachiyaEnvironment();
 const shared = process.argv.includes("--http");
 // A service must never inherit the conversation that installed it.
 if (shared)

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 export function registerMarketplaceCommands(program, output) {
     const marketplace = program
         .command("marketplace")
-        .description("Install or update the Agent Control Codex marketplace.");
+        .description("Install or update the Machiya Codex marketplace.");
     marketplace
         .command("install")
         .description("Register this repository, or another source, as a Codex plugin marketplace.")
@@ -31,9 +31,14 @@ export function registerMarketplaceCommands(program, output) {
         .command("update")
         .alias("upgrade")
         .description("Refresh an existing Git marketplace installation.")
-        .argument("[name]", "Configured marketplace name.", process.env.AGENT_CONTROL_MARKETPLACE_NAME ?? "agent-control")
+        .argument("[name]", "Configured marketplace name.", process.env.AGENT_CONTROL_MARKETPLACE_NAME)
         .option("--json", "Request JSON output from Codex.")
         .action(async (name, options) => {
+        if (!name) {
+            const catalog = await runCodex(["plugin", "marketplace", "list", "--json"]);
+            const names = (JSON.parse(catalog.stdout).marketplaces ?? []).map((entry) => entry.name);
+            name = names.includes("machiya") ? "machiya" : names.includes("agent-control") ? "agent-control" : "machiya";
+        }
         const args = ["plugin", "marketplace", "upgrade", name];
         if (options.json) {
             args.push("--json");

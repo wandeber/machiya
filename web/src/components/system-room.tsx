@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, Settings } from "lucide-react";
 import { useId, useState } from "react";
@@ -7,7 +8,7 @@ import styles from "./system-room.module.css";
 
 type Refresh = { mode: "live" | "interval"; seconds: number };
 
-const updateKey = "agent-control.widgets.system.refresh";
+const updateKey = "machiya.widgets.system.refresh";
 const defaultRefresh: Refresh = { mode: "interval", seconds: 5 };
 const gibibytes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
@@ -17,7 +18,7 @@ function validInterval(seconds: unknown): seconds is number {
 
 function readRefresh(): Refresh {
   try {
-    const saved = JSON.parse(localStorage.getItem(updateKey) ?? "null");
+    const saved = JSON.parse(getPreference(localStorage, updateKey) ?? "null");
     if (validInterval(saved?.seconds) && (saved.mode === "live" || saved.mode === "interval")) return saved;
   } catch { /* The widget can use its default without storage. */ }
   return defaultRefresh;
@@ -59,7 +60,7 @@ export function SystemRoomPreview() {
 
   function changeRefresh(next: Refresh) {
     setRefresh(next);
-    try { localStorage.setItem(updateKey, JSON.stringify(next)); }
+    try { setPreference(localStorage, updateKey, JSON.stringify(next)); }
     catch { /* Apply the selection for the current widget even without storage. */ }
   }
 

@@ -1,14 +1,15 @@
+import { getPreference, setPreference } from "./machiya-storage";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { dateKey, localDay, shift, visibleDays, type CalendarSnapshot, type CalendarView } from "./calendar";
 import { roomRequest } from "./room-request";
 
-const key = "agent-control:calendar:v1";
+const key = "machiya:calendar:v1";
 const interval = 15 * 60 * 1000;
 
 function preferences(): { ids: string[]; view: CalendarView } {
   try {
-    const value = JSON.parse(window.localStorage.getItem(key) ?? "{}");
+    const value = JSON.parse(getPreference(window.localStorage, key) ?? "{}");
     const ids = Array.isArray(value.ids) ? value.ids.filter((id: unknown) => typeof id === "string").slice(0, 128) : [];
     return { ids, view: value.view === "day" || value.view === "month" ? value.view : "week" };
   } catch { return { ids: [], view: "week" }; }
@@ -41,7 +42,7 @@ export function useCalendarRoom(enabled: boolean, open: boolean) {
   function save(nextIds: string[], nextView: CalendarView) {
     const value = { ids: nextIds, view: nextView };
     setPreferences(value);
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Preferences still work until reload. */ }
+    try { setPreference(localStorage, key, JSON.stringify(value)); } catch { /* Preferences still work until reload. */ }
   }
   function select(date: Date, nextView = view) {
     setPinned(dateKey(date) === dateKey(now) ? undefined : date);

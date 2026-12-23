@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Machiya",
-  "version": "0.1.12",
-  "identifier": "com.wandeber.agent-control",
+  "version": "0.1.13",
+  "identifier": "com.wandeber.machiya",
   "build": {
     "frontendDist": "../launch"
   },

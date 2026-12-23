@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { ControllerError } from "../core/errors.js";
 import { defaultControlHome } from "../core/paths.js";
 import { containsPath } from "../core/portable-resources.js";
+import { installationHomes } from "../core/machiya-identity.js";
 
 export type PiSandbox = "read_only" | "workspace";
 
@@ -25,7 +26,7 @@ export function piSandboxCommand(executable: string, args: string[], cwd: string
   // Pi locks credential/settings reads even when configuration is immutable.
   // The lock is mutable, while provider/settings/auth snapshots stay read-only.
   writable.push(...["auth.json.lock", "settings.json.lock"].map(name => join(realpathSync(configurationDirectory), name)));
-  const protectedRoots = [...new Set([defaultControlHome(), join(homedir(), ".agent-control"), dirname(privateDirectory)]
+  const protectedRoots = [...new Set([defaultControlHome(), ...Object.values(installationHomes()), dirname(privateDirectory)]
     .map(path => existsSync(path) ? realpathSync(path) : resolve(path)))];
   if (sandbox === "workspace") {
     const workspace = realpathSync(cwd), supervisor = realpathSync(dirname(privateDirectory));

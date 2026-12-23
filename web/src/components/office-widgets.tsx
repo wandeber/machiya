@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { GripVertical, Minus, MoveHorizontal, Plus } from "lucide-react";
@@ -28,8 +29,8 @@ const directions: Record<string, [number, number]> = {
 
 function readPreferences(key: string, widgets: WidgetSpec[]): Preferences {
   try {
-    const positions = readWidgetPositions(localStorage.getItem(key), widgets);
-    const saved: unknown = JSON.parse(localStorage.getItem(key + ".hidden") ?? "[]");
+    const positions = readWidgetPositions(getPreference(localStorage, key), widgets);
+    const saved: unknown = JSON.parse(getPreference(localStorage, key + ".hidden") ?? "[]");
     return { positions, hidden: Array.isArray(saved) ? saved.filter(id => typeof id === "string") : [] };
   } catch {
     return { positions: {}, hidden: [] };
@@ -74,7 +75,7 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
   const movePointer = useRef<MovePointer>(undefined);
   const suppressClick = useRef(false);
   const restoreFocus = useRef<{ widget: string; control: string }>(undefined);
-  const storageKey = "agent-control.office.widgets." + view;
+  const storageKey = "machiya.office.widgets." + view;
   const [{ positions: savedPositions, hidden }, setPreferences] = useState<Preferences>({ positions: {}, hidden: [] });
   const [columns, setColumns] = useState(bays * 2);
   const [heights, setHeights] = useState<Map<string, number>>(() => new Map());
@@ -172,8 +173,8 @@ export function OfficeWidgetGrid({ layout, view, rooms, bays = widgetColumns / 2
   const save = (next: Preferences) => {
     setPreferences(next);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next.positions));
-      localStorage.setItem(storageKey + ".hidden", JSON.stringify(next.hidden));
+      setPreference(localStorage, storageKey, JSON.stringify(next.positions));
+      setPreference(localStorage, storageKey + ".hidden", JSON.stringify(next.hidden));
     } catch { /* The edit still works for the open view if storage is unavailable. */ }
   };
   const preferredWidth = (widget: OfficeWidget) => positions[widget.id]?.width ?? widget.defaultWidth ?? 1;

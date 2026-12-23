@@ -1,14 +1,14 @@
 {
-  "name": "@agent-control/desktop",
-  "version": "0.1.12",
+  "name": "@machiya/desktop",
+  "version": "0.1.13",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "prepare:app": "pnpm --dir ../mcp/agent-control build && pnpm --dir ../web build && node scripts/stage.mjs",
-    "build": "pnpm prepare:app && tauri build --no-sign && node scripts/verify-bundle.mjs release",
-    "build:debug": "pnpm prepare:app && tauri build --no-sign --debug && node scripts/verify-bundle.mjs debug",
-    "dev": "pnpm prepare:app && tauri dev",
+    "build": "pnpm prepare:app && node scripts/tauri-build.mjs release && node scripts/verify-bundle.mjs release",
+    "build:debug": "pnpm prepare:app && node scripts/tauri-build.mjs debug && node scripts/verify-bundle.mjs debug",
+    "dev": "pnpm prepare:app && node scripts/tauri-build.mjs dev",
     "tauri": "tauri",
     "test:voice": "sh scripts/test-voice-gate.sh"
   },

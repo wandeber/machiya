@@ -1,5 +1,7 @@
 "use client";
 
+import { getPreference, setPreference } from "./machiya-storage";
+
 import { AgentDetailReader } from "./agent-detail-reader";
 import type { NativeQuestionGroup } from "./activity";
 
@@ -36,7 +38,7 @@ export type ConnectionState = "connecting" | "live" | "offline";
 let lastMcpConsoleCommandId: string | null = null;
 
 export function controlApiBase(): string {
-  const configured = process.env.NEXT_PUBLIC_AGENT_CONTROL_API_BASE;
+  const configured = process.env.NEXT_PUBLIC_MACHIYA_API_BASE ?? process.env.NEXT_PUBLIC_AGENT_CONTROL_API_BASE;
   if (configured) {
     return configured.replace(/\/+$/, "");
   }
@@ -51,7 +53,7 @@ export function controlApiBase(): string {
 }
 
 export function controlWsUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_AGENT_CONTROL_WS_URL;
+  const configured = process.env.NEXT_PUBLIC_MACHIYA_WS_URL ?? process.env.NEXT_PUBLIC_AGENT_CONTROL_WS_URL;
   if (configured) {
     return configured;
   }
@@ -75,18 +77,18 @@ function runtimeApiConfig(): { apiBase: string | null; apiPort: number; wsUrl: s
   const explicitApiBase = normalizeBase(params.get("apiBase"));
   const explicitWsUrl = normalizeBase(params.get("wsUrl"));
   const apiPortParam = params.get("apiPort");
-  const apiBase = explicitApiBase ?? (apiPortParam ? null : normalizeBase(window.localStorage.getItem("agent-control:api-base")));
-  const wsUrl = explicitWsUrl ?? (apiPortParam ? null : normalizeBase(window.localStorage.getItem("agent-control:ws-url")));
+  const apiBase = explicitApiBase ?? (apiPortParam ? null : normalizeBase(getPreference(window.localStorage, "machiya:api-base")));
+  const wsUrl = explicitWsUrl ?? (apiPortParam ? null : normalizeBase(getPreference(window.localStorage, "machiya:ws-url")));
   if (explicitApiBase) {
-    window.localStorage.setItem("agent-control:api-base", explicitApiBase);
+    setPreference(window.localStorage, "machiya:api-base", explicitApiBase);
   }
   if (explicitWsUrl) {
-    window.localStorage.setItem("agent-control:ws-url", explicitWsUrl);
+    setPreference(window.localStorage, "machiya:ws-url", explicitWsUrl);
   }
   if (apiPortParam && /^\d+$/.test(apiPortParam)) {
-    window.localStorage.setItem("agent-control:api-port", apiPortParam);
+    setPreference(window.localStorage, "machiya:api-port", apiPortParam);
   }
-  const storedPort = window.localStorage.getItem("agent-control:api-port");
+  const storedPort = getPreference(window.localStorage, "machiya:api-port");
   const configuredPort = apiPortParam ?? storedPort;
   const parsedConfigured = configuredPort ? Number.parseInt(configuredPort, 10) : Number.NaN;
   const webPort = Number.parseInt(window.location.port, 10);

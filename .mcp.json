@@ -3,10 +3,10 @@
     "agent_control": {
       "type": "http",
       "url": "http://localhost:17662/mcp",
-      "http_headers_helper": "cat \"${AGENT_CONTROL_HOME:-$HOME/.agent-control}/mcp-headers.json\"",
+      "http_headers_helper": "if [ -n \"${MACHIYA_HOME:-}${MACHIYA_USER_DIR:-}${AGENT_CONTROL_HOME:-}${AGENT_CONTROL_USER_DIR:-}\" ]; then cat \"${MACHIYA_HOME:-${MACHIYA_USER_DIR:-${AGENT_CONTROL_HOME:-$AGENT_CONTROL_USER_DIR}}}/mcp-headers.json\"; elif [ -e \"$HOME/.machiya\" ] && [ -e \"$HOME/.agent-control\" ] && ! [ \"$HOME/.machiya\" -ef \"$HOME/.agent-control\" ]; then exit 1; elif [ -e \"$HOME/.machiya/mcp-headers.json\" ]; then cat \"$HOME/.machiya/mcp-headers.json\"; else cat \"$HOME/.agent-control/mcp-headers.json\"; fi",
       "tool_timeout_sec": 3700,
       "startup_timeout_sec": 30,
-      "note": "One local service shared by all chats. Run the packaged scripts/install-agentctl-link.sh after installing or updating."
+      "note": "One local Machiya service shared by all chats. The agent_control server name remains compatible with existing clients. Run scripts/install-machiya-link.sh after installing or updating."
     }
   }
 }

@@ -1,6 +1,6 @@
 import type { MailConnection } from "./mail-room";
 
-export const mailWidgetStorageKey = "agent-control:mail-widget";
+export const mailWidgetStorageKey = "machiya:mail-widget";
 export const mailWidgetMaximumLimit = 30;
 export const defaultMailWidgetLimit = 10;
 

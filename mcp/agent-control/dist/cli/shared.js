@@ -70,8 +70,8 @@ export function agentctlInvocation(args) {
     const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
     if (process.platform === "win32")
         return [process.execPath, [resolve(packageDir, "dist/cli.js"), ...args]];
-    const wrapper = resolve(packageDir, "bin/agentctl");
-    return [existsSync(wrapper) ? wrapper : "agentctl", args];
+    const wrapper = ["bin/machiya", "bin/agentctl"].map(path => resolve(packageDir, path)).find(existsSync);
+    return [wrapper ?? "machiya", args];
 }
 export async function withTimeout(promise, timeoutMs, message) {
     let timer = null;

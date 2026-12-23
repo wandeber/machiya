@@ -1,3 +1,4 @@
+import { canonicalStorageKey, getPreference, legacyStorageKey, setPreference } from "./machiya-storage";
 import { useSyncExternalStore } from "react";
 
 export const idleSeconds = [15, 30, 60, 120] as const;
@@ -32,17 +33,17 @@ export const defaultPreferences: OfficePreferences = {
 };
 
 const keys: Record<keyof OfficePreferences, string> = {
-  streamerMode: "agent-control.office.privacy.streamer",
-  paused: "agent-control.office.tour.paused",
-  idle: "agent-control.office.tour.idle",
-  pace: "agent-control.office.tour.pace",
-  wheel: "agent-control.office.camera.wheel",
-  reduce: "agent-control.office.camera.reduce",
-  edges: "agent-control.office.camera.edges",
-  signPriority: "agent-control.office.sign.priority",
-  signMinimum: "agent-control.office.sign.minimum",
-  signRotate: "agent-control.office.sign.rotate",
-  signInterval: "agent-control.office.sign.interval"
+  streamerMode: "machiya.office.privacy.streamer",
+  paused: "machiya.office.tour.paused",
+  idle: "machiya.office.tour.idle",
+  pace: "machiya.office.tour.pace",
+  wheel: "machiya.office.camera.wheel",
+  reduce: "machiya.office.camera.reduce",
+  edges: "machiya.office.camera.edges",
+  signPriority: "machiya.office.sign.priority",
+  signMinimum: "machiya.office.sign.minimum",
+  signRotate: "machiya.office.sign.rotate",
+  signInterval: "machiya.office.sign.interval"
 };
 type Key = keyof OfficePreferences;
 const fields = Object.keys(keys) as Key[];
@@ -50,7 +51,8 @@ const listeners = new Set<() => void>();
 const temporary = new Map<string, string>();
 let current: OfficePreferences | undefined;
 
-export function parseOfficePreferences(read: (key: string) => string | null): OfficePreferences {
+export function parseOfficePreferences(reader: (key: string) => string | null): OfficePreferences {
+  const read = (key: string) => reader(key) ?? reader(legacyStorageKey(key));
   const idle = Number(read(keys.idle)), pace = read(keys.pace), wheel = read(keys.wheel);
   const minimum = Number(read(keys.signMinimum)), interval = Number(read(keys.signInterval));
   return {
@@ -71,7 +73,7 @@ export function parseOfficePreferences(read: (key: string) => string | null): Of
 function read() {
   const settings = parseOfficePreferences(key => {
     if (temporary.has(key)) return temporary.get(key)!;
-    try { return window.localStorage.getItem(key); } catch { return null; }
+    try { return getPreference(window.localStorage, key); } catch { return null; }
   });
   if (!current || fields.some(key => settings[key] !== current![key])) current = settings;
   return current;
@@ -83,8 +85,14 @@ function notify() {
 }
 
 function storageChanged(event: StorageEvent) {
-  if (event.key !== null && !Object.values(keys).includes(event.key)) return;
-  if (event.key) temporary.delete(event.key);
+  const key = event.key === null ? null : canonicalStorageKey(event.key);
+  if (key !== null && !Object.values(keys).includes(key)) return;
+  if (key && key !== event.key) {
+    // Older tabs can remain open during an update. Reflect their changes
+    // in the migrated preference without writing back to the old key.
+    try { if (event.newValue === null) window.localStorage.removeItem(key); else window.localStorage.setItem(key, event.newValue); } catch { /* The existing value remains usable. */ }
+  }
+  if (key) temporary.delete(key);
   else temporary.clear();
   notify();
 }
@@ -105,7 +113,7 @@ export function useOfficePreferences() {
 export function setOfficePreference<K extends Key>(key: K, value: OfficePreferences[K]) {
   const name = keys[key];
   try {
-    window.localStorage.setItem(name, String(value));
+    setPreference(window.localStorage, name, String(value));
     temporary.delete(name);
   } catch {
     temporary.set(name, String(value));

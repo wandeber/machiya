@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileAgentConfiguration, compiledSnapshotHash, refreshCompiledAgentConfiguration, type AgentDefinitionInventory } from "../src/core/agent-definition-inventory.js";
-import { AgentDefinitionCatalog, REQUIRED_AGENT_CONTROL_MCP, REQUIRED_AGENT_CONTROL_PLUGIN, type AgentDefinition } from "../src/core/agent-definitions.js";
+import { AgentDefinitionCatalog, MACHIYA_PLUGIN_ID, REQUIRED_AGENT_CONTROL_MCP, REQUIRED_AGENT_CONTROL_PLUGIN, type AgentDefinition } from "../src/core/agent-definitions.js";
 import { defaultWorkerBackend, definitionHarness, executionHarness, getHarness } from "../src/core/harnesses.js";
 import { parseFlowConfig } from "../src/core/flow.js";
 import { readConfiguredAgentExecutionSnapshot } from "../src/core/configured-agent-runtime.js";
@@ -68,6 +68,29 @@ it("validates historical execution hashes without adding a harness before hashin
   expect(executionHarness(loaded)).toBe("codex"); expect(compiledSnapshotHash(loaded)).toBe(hash); expect(loaded).not.toHaveProperty("harness");
   expect(refreshCompiledAgentConfiguration(loaded, inventory).model).toBe("yoda");
   expect(readFileSync(path, "utf8")).not.toContain('"harness"');
+});
+
+it("uses the renamed plugin for new work while keeping existing snapshots on their original transport", () => {
+  const { root, definition, inventory } = fixture();
+  const oldSkill = join(root, "agent-control", "skills", "control", "SKILL.md");
+  const newSkill = join(root, "machiya", "skills", "control", "SKILL.md");
+  for (const path of [oldSkill, newSkill]) { mkdirSync(join(path, ".."), { recursive: true }); writeFileSync(path, "# Control instructions"); }
+  inventory.plugins[0]!.bundled_skills = [{ path: oldSkill, name: "Control" }];
+  const saved = { ...definition, harness: "codex", reasoning_effort: "high",
+    plugins: [{ id: REQUIRED_AGENT_CONTROL_PLUGIN, enabled: true, skills: [{ path: oldSkill, enabled: true }] }] };
+  const snapshot = compileAgentConfiguration(saved, "catalog", inventory, root);
+  const old = { ...inventory.plugins[0]!, required: false, enabled_by_default: false };
+  const canonical = { ...old, id: MACHIYA_PLUGIN_ID, name: "Machiya", required: true, enabled_by_default: true,
+    bundled_skills: [{ path: newSkill, name: "Control" }] };
+  const upgraded = { ...inventory, plugins: [old, canonical] };
+  const next = compileAgentConfiguration(saved, "catalog", upgraded, root);
+  expect(next.plugins.filter(plugin => plugin.enabled)).toEqual([expect.objectContaining({ id: MACHIYA_PLUGIN_ID,
+    bundled_skills: [expect.objectContaining({ path: newSkill, enabled: true })] })]);
+  expect(next.mcp_servers.find(server => server.name === REQUIRED_AGENT_CONTROL_MCP)).toMatchObject({ plugin_id: MACHIYA_PLUGIN_ID, enabled: true });
+  const resumed = refreshCompiledAgentConfiguration(snapshot, upgraded);
+  expect(resumed.plugins.filter(plugin => plugin.enabled)).toEqual([expect.objectContaining({ id: REQUIRED_AGENT_CONTROL_PLUGIN,
+    bundled_skills: [expect.objectContaining({ path: oldSkill, enabled: true })] })]);
+  expect(resumed.mcp_servers.find(server => server.name === REQUIRED_AGENT_CONTROL_MCP)).toMatchObject({ plugin_id: REQUIRED_AGENT_CONTROL_PLUGIN, enabled: true });
 });
 
 it("routes saved flow agents by harness without converting an explicit backend", () => {

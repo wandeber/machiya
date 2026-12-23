@@ -1,5 +1,7 @@
 "use client";
 
+import { getPreference, setPreference } from "../lib/machiya-storage";
+
 import { Bot, Clock3, Info, PanelBottom, Workflow, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useNativeQuestions, useSnapshotStream } from "@/lib/api";
@@ -36,7 +38,7 @@ interface ConsoleLayoutState {
   threadPanelWidth: number;
 }
 
-const CONSOLE_LAYOUT_STORAGE_KEY = "agent-control:console-layout:v1";
+const CONSOLE_LAYOUT_STORAGE_KEY = "machiya:console-layout:v1";
 const NARROW_VIEWPORT_QUERY = "(max-width: 760px)";
 const DEFAULT_LAYOUT: ConsoleLayoutState = {
   bottomPanel: null,
@@ -218,7 +220,7 @@ export function ConsoleShell({ onOpenConversation }: { onOpenConversation: () =>
       return;
     }
     try {
-      window.localStorage.setItem(CONSOLE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+      setPreference(window.localStorage, CONSOLE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
     } catch {
       // Sandboxed MCP hosts can deny storage; layout still works in memory.
     }
@@ -593,7 +595,7 @@ function readStoredConsoleLayout(): ConsoleLayoutState {
     return DEFAULT_LAYOUT;
   }
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(CONSOLE_LAYOUT_STORAGE_KEY) ?? "{}") as Partial<ConsoleLayoutState>;
+    const parsed = JSON.parse(getPreference(window.localStorage, CONSOLE_LAYOUT_STORAGE_KEY) ?? "{}") as Partial<ConsoleLayoutState>;
     return {
       bottomPanel: parsed.bottomPanel === "agent" || parsed.bottomPanel === "run" || parsed.bottomPanel === "timeline" ? parsed.bottomPanel : null,
       bottomPanelHeight: boundedNumber(parsed.bottomPanelHeight, DEFAULT_LAYOUT.bottomPanelHeight, 240, 900),

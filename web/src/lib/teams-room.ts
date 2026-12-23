@@ -1,18 +1,19 @@
+import { getPreference, setPreference } from "./machiya-storage";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { roomRequest } from "./room-request";
 import type { RoomConnection, RoomMessage, RoomSnapshot } from "../../../mcp/agent-control/src/rooms/types";
 
 export type { DeviceSignIn, RoomConnection, RoomMessage, SignInResult } from "../../../mcp/agent-control/src/rooms/types";
-const seenKey = "agent-control:teams-seen";
-const soundKey = "agent-control:teams-sound";
+const seenKey = "machiya:teams-seen";
+const soundKey = "machiya:teams-sound";
 const seenLimit = 10_000;
 const refreshIntervalMs = 15 * 60 * 1000;
 const foregroundRefreshAgeMs = 60 * 1000;
 
 function readSeenMessages() {
   try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(seenKey) ?? "[]");
+    const saved: unknown = JSON.parse(getPreference(window.localStorage, seenKey) ?? "[]");
     if (Array.isArray(saved)) return new Set(saved.filter((item): item is string =>
       typeof item === "string" && /^[a-f0-9]{64}$/.test(item)).slice(-seenLimit));
   } catch { /* Preferences can remain in memory. */ }
@@ -63,7 +64,7 @@ export function useTeamsRoom(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     try {
-      soundEnabled.current = window.localStorage.getItem(soundKey) === "1";
+      soundEnabled.current = getPreference(window.localStorage, soundKey) === "1";
       setSound(soundEnabled.current);
     } catch { /* Preferences can remain in memory. */ }
     const onGesture = () => { if (soundEnabled.current) wakeAudio(); };
@@ -79,7 +80,7 @@ export function useTeamsRoom(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled) return;
-    try { window.localStorage.setItem(seenKey, JSON.stringify([...seen])); } catch { /* Session state remains valid. */ }
+    try { setPreference(window.localStorage, seenKey, JSON.stringify([...seen])); } catch { /* Session state remains valid. */ }
   }, [enabled, seen]);
 
   useEffect(() => {
@@ -124,7 +125,7 @@ export function useTeamsRoom(enabled: boolean) {
     soundEnabled.current = value;
     setSound(value);
     if (value) wakeAudio();
-    try { window.localStorage.setItem(soundKey, value ? "1" : "0"); } catch { /* Session state remains valid. */ }
+    try { setPreference(window.localStorage, soundKey, value ? "1" : "0"); } catch { /* Session state remains valid. */ }
   }
 
   const widgetEntries = (data?.connections ?? []).filter(isAvailable).flatMap(connection => mergeRoomMessages(connection)

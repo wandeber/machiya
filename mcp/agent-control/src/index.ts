@@ -4,7 +4,9 @@ import { createMcpSession } from "./mcp-server.js";
 import { startSharedMcpService } from "./mcp-service.js";
 import { readServiceConfig } from "./service-config.js";
 import { CodexQuotaRecovery } from "./usage/codex-recovery.js";
+import { normalizeMachiyaEnvironment } from "./core/machiya-identity.js";
 
+normalizeMachiyaEnvironment();
 const shared = process.argv.includes("--http");
 // A service must never inherit the conversation that installed it.
 if (shared) for (const name of ["CODEX_THREAD_ID", "AGENT_CONTROL_TOKEN", "AGENT_CONTROL_REQUESTER_THREAD_ID"]) delete process.env[name];

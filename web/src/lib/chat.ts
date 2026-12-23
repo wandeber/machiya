@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "./machiya-storage";
 import type { ChatOptions, ChatTarget, ChatReceipt, ChatProject, LocalDictationModel } from "../../../mcp/agent-control/src/activity/chat-types";
 import { agentDefinitionHttp } from "./api";
 
@@ -28,11 +29,11 @@ export type Dictation = { mode: "local" } | { mode: "external"; endpoint: string
 export const dictationCapability = (signal: AbortSignal) =>
   agentDefinitionHttp<{localModel: LocalDictationModel | null}>(base + "transcribe", { signal, cache: "no-store" });
 
-const preference = "agent-control.dictation.v1";
+const preference = "machiya.dictation.v1";
 
 export function readDictation(): Dictation {
   try {
-    const saved = JSON.parse(localStorage.getItem(preference) ?? "null");
+    const saved = JSON.parse(getPreference(localStorage, preference) ?? "null");
     if (saved?.mode === "external" && typeof saved.endpoint === "string" && typeof saved.model === "string") return saved;
   } catch { /* Missing or blocked browser storage. */ }
   return { mode: "local" };
@@ -48,7 +49,7 @@ export function saveDictation(config: Dictation) {
     }
     if (!config.model) throw new Error("Enter the transcription model name.");
   }
-  localStorage.setItem(preference, JSON.stringify(config));
+  setPreference(localStorage, preference, JSON.stringify(config));
 }
 
 export async function transcribe(audio: Blob, signal: AbortSignal, config: Dictation) {

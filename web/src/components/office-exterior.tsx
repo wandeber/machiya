@@ -1,3 +1,4 @@
+import { getPreference, setPreference } from "../lib/machiya-storage";
 import { Children, isValidElement, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Minus, MoveHorizontal, Plus } from "lucide-react";
 import type { DepartmentSignal } from "@/lib/office";
@@ -167,13 +168,13 @@ export function OfficeFloor({ sign, floor, children, widgetLayout, overlay }: {
   return building;
 }
 
-const facadeWidthKey = "agent-control.office.widgets.windows.bays";
+const facadeWidthKey = "machiya.office.widgets.windows.bays";
 const minBays = facadeWidths[0];
 const maxBays = facadeWidths[facadeWidths.length - 1];
 
 function readFacadeWidth() {
   try {
-    const saved = Number(localStorage.getItem(facadeWidthKey));
+    const saved = Number(getPreference(localStorage, facadeWidthKey));
     if (facadeWidths.includes(saved)) return saved;
   } catch { /* Use the default when preferences are unavailable. */ }
   return facadeWidths[0];
@@ -195,7 +196,7 @@ export function Facade({ name, count, sign, widgetLayout, children }: {
     const next = clampBays(value);
     if (next === bays) return;
     setBays(next);
-    try { localStorage.setItem(facadeWidthKey, String(next)); } catch { /* Keep the change for this view. */ }
+    try { setPreference(localStorage, facadeWidthKey, String(next)); } catch { /* Keep the change for this view. */ }
   };
   const releaseGrip = () => {
     const gesture = resize.current;

@@ -100,15 +100,18 @@ old build was signed ad hoc, choose **Always Allow** on the first Telegram
 Keychain authorization from the certificate-signed build.
 
 Subsequent desktop builds look for the certificate identity of the installed
-Agent Control. They check that both builds satisfy each other's designated
-code requirements before you replace the installed app. The search uses
-`~/Applications/Agent Control.app` and then `/Applications/Agent Control.app`.
-Set `AGENT_CONTROL_MACOS_INSTALLED_APP` if you installed it somewhere else.
+Machiya or Agent Control app under `~/Applications` and `/Applications`.
+Builds with the same bundle identifier verify both designated requirements.
+The upgrade to `com.wandeber.machiya` verifies the existing signing team and
+may require OS permission grants. Starting with 0.1.13, the desktop prepares
+the old profile and data and advances the installed plugin and service
+migration on first launch. See [identity migration](../docs/machiya-migration.md).
+Set `MACHIYA_MACOS_INSTALLED_APP` if you installed it somewhere else.
 The build fails if it cannot recover a compatible signing identity.
 Without an installed certificate-signed app or a configured signer, the
 build uses an ad hoc signature. The public ad hoc DMG is a different signing
 identity. To update a certificate-signed installation, build locally or run
-`node desktop/scripts/sign-macos.mjs /path/to/staged/Agent\ Control.app`
+`node desktop/scripts/sign-macos.mjs /path/to/staged/Machiya.app`
 against a trusted, staged build before replacing the app.
 
 The [Desktop workflow](../.github/workflows/desktop.yml) builds each target

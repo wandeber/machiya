@@ -22,11 +22,13 @@ import { verifyCodexAccount } from "./adapters/codex-account.js";
 import { codexAccountChoices } from "./usage/codex-cli-profiles.js";
 import { resolveQuotaAlias, codexQuotaAccountPolicy, disableCodexQuotaPolicy, setCodexQuotaPolicy } from "./usage/codex-quota-policy.js";
 import { CodexQuotaRecovery } from "./usage/codex-recovery.js";
+import { normalizeMachiyaEnvironment } from "./core/machiya-identity.js";
+normalizeMachiyaEnvironment();
 const { controller, store, credentialStore } = createController();
 const program = new Command();
 program
-    .name("agentctl")
-    .description("Control local agent workers through the Agent Control core.")
+    .name("machiya")
+    .description("Control local agent workers through Machiya.")
     .version(AGENT_CONTROL_VERSION)
     .option("--token <token>", "Agent identity token. Defaults to AGENT_CONTROL_TOKEN.")
     .option("--admin-key <key>", "Agent Control admin key for root/orchestrator operations.");

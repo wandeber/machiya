@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod calendar;
+#[cfg(target_os = "macos")]
+mod identity_upgrade;
 mod service;
 #[cfg(target_os = "macos")]
 mod telegram_keychain;
@@ -293,6 +295,15 @@ fn main() {
     if std::env::var_os("MACHIYA_VOICE_HELPER").is_some() {
         voice::helper_main();
     }
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "macos")]
+    if let Err(error) = identity_upgrade::prepare(&context.config().identifier) {
+        identity_upgrade::show_error(&error);
+        std::process::exit(1);
+    }
+    // The packaged service uses the actual app identity rather than an
+    // inherited value to decide whether this installation upgrades legacy data.
+    std::env::set_var("MACHIYA_DESKTOP_BUNDLE_ID", &context.config().identifier);
     service::trace("initializing Tauri");
     let builder = tauri::Builder::default();
     #[cfg(windows)]
@@ -339,7 +350,7 @@ fn main() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Machiya could not start");
     app.run(|_handle, _event| {
         #[cfg(target_os = "macos")]

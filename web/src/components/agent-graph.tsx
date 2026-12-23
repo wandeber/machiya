@@ -1,5 +1,7 @@
 "use client";
 
+import { getPreference } from "../lib/machiya-storage";
+
 import {
   Background,
   Controls,
@@ -91,7 +93,7 @@ export function AgentGraph({
       try {
         // Legacy combined views used global coordinates; only single-run keys
         // have a safe, unambiguous migration into the shared run-local layout.
-        const stored = JSON.parse(window.localStorage.getItem(`agent-control:graph:v3:${runId}`) ?? "{}");
+        const stored = JSON.parse(getPreference(window.localStorage, `machiya:graph:v3:${runId}`) ?? "{}");
         const ids = new Set(group.snapshot.agents.map(agent => agent.agent_id));
         const points = Object.entries(stored).flatMap(([id, value]) => {
           const point = value as { x?: number; y?: number } | null;
@@ -123,7 +125,7 @@ export function AgentGraph({
       if (viewport) savedCameras.set(cameraKey, { viewport, follow: followRef.current });
     };
   }, [cameraKey, follow]);
-  const storageKey = `agent-control:graph:v3:${multiple ? cameraKey : snapshot.selected_run_id ?? "none"}`;
+  const storageKey = `machiya:graph:v3:${multiple ? cameraKey : snapshot.selected_run_id ?? "none"}`;
 
   useEffect(() => {
     const revisionChanged = appliedRevision.current !== layoutRevision;
