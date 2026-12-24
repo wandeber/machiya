@@ -23,6 +23,7 @@ const statusColors: Record<SceneMember["state"], string> = {
   completed: "#b3d8ff",
   failed: "#ffa9a3",
   stopped: "#e4cdc1",
+  paused: "#f1d7a5",
   unknown: "#d0c0b9",
   idle: "#d9cdbe",
 };

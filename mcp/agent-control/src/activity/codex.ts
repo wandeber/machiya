@@ -399,7 +399,7 @@ function preferRollout(evidence: RolloutTurn, turn: Turn | undefined, projectedA
 }
 
 function threadQuestionState(home: string, thread: Thread, now: number, lastTurn: ReturnType<typeof turnReader>, pendingQuestion: ReturnType<typeof questionReader>):
-  { inputs: PendingInput[]; state: ActivityState; updatedAt: number; pending: PendingInput[] } {
+  { inputs: PendingInput[]; state: ActivityState; updatedAt: number; pending: PendingInput[]; workRevision: string } {
   const turn = lastTurn?.get(thread.id) as Turn | undefined;
   const projectionAt = Math.max(turn?.completed_at ?? 0, turn?.started_at ?? 0) * 1000;
   const indexAt = thread.updated_at * 1000;
@@ -412,8 +412,8 @@ function threadQuestionState(home: string, thread: Thread, now: number, lastTurn
   const currentId = selected?.id ?? turn?.turn_id;
 
   if (status === "completed" || status === "failed" || status === "interrupted") {
-    const state = status === "interrupted" ? "stopped" : status;
-    return { state, updatedAt: selected?.at ?? projectionAt, inputs: [], pending: [] };
+    const state = status === "interrupted" ? "paused" : status;
+    return { state, updatedAt: selected?.at ?? projectionAt, inputs: [], pending: [], workRevision: `${currentId ?? turn?.rollout_ordinal ?? ""}:${status}` };
   }
 
   const currentRows = evidence && !selected && evidence.id !== currentId ? [] : rows;
@@ -431,7 +431,7 @@ function threadQuestionState(home: string, thread: Thread, now: number, lastTurn
     if (recentSignal(selected?.at ?? projectionAt, now) === "working"
       || (rows.length > 0 && hasConfirmedCodexWriter(thread.rollout_path))) state = "working";
   }
-  return { inputs: [...pending, ...blocking], state, updatedAt, pending };
+  return { inputs: [...pending, ...blocking], state, updatedAt, pending, workRevision: `${currentId ?? turn?.rollout_ordinal ?? ""}:${status ?? ""}` };
 }
 
 function findCodexThread(home: string, threadId: string) {
@@ -617,7 +617,7 @@ export function codexActivity(now: number, since: number, registered: ReadonlySe
       const existing = items.get(thread.id);
       if (existing) return existing;
       const parent = threadParent(thread);
-      const { inputs, state, updatedAt, pending } = threadQuestionState(home, thread, now, lastTurn, pendingQuestion);
+      const { inputs, state, updatedAt, pending, workRevision } = threadQuestionState(home, thread, now, lastTurn, pendingQuestion);
       // Receipts with raw native IDs are scoped to the service home. Other
       // profiles can surface the question without advertising that binding.
       const nativeQuestions = inputs.map(({ question }) => namespace ? { ...question, nativeId: undefined } : question);
@@ -626,7 +626,7 @@ export function codexActivity(now: number, since: number, registered: ReadonlySe
         name: threadName(thread),
         ...(scope.label ? { codexProfile: scope.label } : {}),
         ...(namespace ? { codexOwner: { home, accountId: scope.accountId, threadId: thread.id, rolloutPath: thread.rollout_path } } : {}),
-        directory: thread.cwd, model: label(thread.model) || undefined, state, updatedAt,
+        directory: thread.cwd, model: label(thread.model) || undefined, state, updatedAt, workRevision,
         tasks: state === "working" || nativeQuestions.length || updatedAt >= now - 10 * 60_000 || registered.has(thread.id)
           ? codexTasks(home, thread.rollout_path, thread.id) : undefined,
         questionPending: nativeQuestions?.length ? true : undefined, nativeQuestions,

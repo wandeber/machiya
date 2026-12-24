@@ -2,7 +2,7 @@ import type { ActivityItem, ActivitySource, ActivityState } from "../../../mcp/a
 export type { ActivityDelivery, ActivityItem, ActivityPage, ActivitySnapshot, ActivitySource, ActivityState, ActivityTask, NativeQuestionGroup } from "../../../mcp/agent-control/src/activity/types";
 
 export const sourceNames = { codex: "Codex", "codex-cli": "Codex CLI", pi: "Pi", openchamber: "OpenChamber", control: "Machiya" };
-export const stateNames = { working: "Working", waiting: "Waiting", quota: "Waiting for quota", queued: "Queued", completed: "Completed", failed: "Failed", stopped: "Stopped", unknown: "No signal" };
+export const stateNames = { working: "Working", waiting: "Waiting", quota: "Waiting for quota", queued: "Queued", completed: "Completed", failed: "Failed", stopped: "Stopped", paused: "Paused", unknown: "No signal" };
 
 export function activitySourceLabel(item: Pick<ActivityItem, "source" | "codexProfile">) {
   const source = sourceNames[item.source];
@@ -27,7 +27,7 @@ export function isCurrent(state: ActivityState) {
 }
 
 /** Filters keep ancestors for context, but never count them as extra matches. */
-export function activityTree(items: ActivityItem[], source: ActivitySource | null, search: string, state?: ActivityState) {
+export function activityTree(items: ActivityItem[], source: ActivitySource | null, search: string, state?: ActivityState, includeWithdrawn = false) {
   const index = new Map(items.map(item => [item.id, item]));
   const branches = new Map<string, ActivityBranch>();
   const visiting = new Set<string>();
@@ -39,13 +39,15 @@ export function activityTree(items: ActivityItem[], source: ActivitySource | nul
     const branch: ActivityBranch = { item, children: [], matches: false, active: 0, count: 0, latest: 0 };
     branches.set(item.id, branch);
     visiting.add(item.id);
-    const parent = item.parentId && !visiting.has(item.parentId) && index.get(item.parentId);
+    const candidate = item.parentId && !visiting.has(item.parentId) ? index.get(item.parentId) : undefined;
+    const parent = candidate && (includeWithdrawn || !candidate.withdrawnAt) ? candidate : undefined;
     if (parent) include(parent).children.push(branch);
     else roots.push(branch);
     visiting.delete(item.id);
     return branch;
   }
   for (const item of items) {
+    if (!includeWithdrawn && item.withdrawnAt) continue;
     if ((source && item.source !== source) || (state && item.state !== state)) continue;
     if (needle && ![item.name, item.project, item.model, activitySourceLabel(item)].join(" ").toLowerCase().includes(needle)) continue;
     include(item).matches = true;

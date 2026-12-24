@@ -13,6 +13,7 @@ import { label, recentSignal, record } from "./local.js";
 import { openChamberActivity, openCodeQuestionAgents } from "./openchamber.js";
 import { piActivity, piMessages } from "./pi.js";
 import { DELIVERY_WINDOW_MS } from "./types.js";
+import { activityConversationId, activityHasPendingWork, activityIsActive, activityIsInactive, activityReturnedWithNewWork, ActivityPresenceError } from "./presence.js";
 function controllerState(status, updated, now) {
     switch (status) {
         case "starting":
@@ -50,12 +51,15 @@ export function managed(agent, now, openChamberId) {
     const identity = typeof native === "string" && native ? `${source === "codex-cli" ? "codex" : source}:${namespace}${native}` : openChamberId;
     const updatedAt = supervisor && agent.status !== "waiting_for_quota" ? Date.parse(String(supervisor.updated_at)) : Date.parse(agent.updated_at);
     let state = controllerState(agent.status === "waiting_for_quota" ? agent.status : String(supervisor?.status ?? agent.status), updatedAt, now);
+    if (agent.status === "waiting_for_input" && agent.backend.startsWith("codex-") &&
+        agent.backend_handle?.recoverable_interrupt === true && state === "waiting")
+        state = "paused";
     if (state === "waiting" && (agent.role === "observer" || agent.role === "orchestrator"))
         state = "unknown";
     const item = {
         id: identity ?? `control:${agent.agent_id}`, agentId: agent.agent_id, runId: agent.run_id,
         name: label(agent.title), directory: agent.repo_dir, model: label(agent.model) || undefined,
-        updatedAt, state, source,
+        updatedAt, state, source, workRevision: `${agent.work_generation}:${agent.work_revision}`,
         definitionId: typeof agent.backend_handle?.definition_id === "string" ? agent.backend_handle.definition_id : undefined
     };
     if (state === "quota") {
@@ -129,6 +133,8 @@ function mergeManaged(store, agents, items, voice, openCodeQuestions, now, since
             if (!useController) {
                 candidate.state = previous.state;
                 candidate.updatedAt = previous.updatedAt;
+                if (previous.workRevision !== undefined)
+                    candidate.workRevision = previous.workRevision;
             }
             if (candidate.source !== "codex-cli")
                 candidate.source = previous.source;
@@ -264,11 +270,13 @@ export class ActivityMonitor {
     observed = new Map();
     inFlight = new Map();
     recentSnapshot;
+    withdrawnConversations;
     availableCodexHomes = new Set();
     nativeInbox;
     constructor(store) {
         this.store = store;
         this.nativeInbox = new NativeInbox(store);
+        this.withdrawnConversations = new Set(store.listActivityPresence().map(record => record.conversation_id));
     }
     recordedNativeIds(items) {
         const ids = [...items].flatMap(item => item.nativeQuestions?.flatMap(question => question.nativeId ?? []) ?? []);
@@ -282,6 +290,32 @@ export class ActivityMonitor {
         this.inFlight.set(all, task);
         return task;
     }
+    async withdraw(conversationId) {
+        const snapshot = await this.snapshot(true);
+        const matches = snapshot.items.filter(item => activityConversationId(item) === conversationId);
+        if (matches.length === 0) {
+            const existing = this.store.getActivityPresence(conversationId);
+            if (existing)
+                return { conversationId, withdrawnAt: Date.parse(existing.withdrawn_at), alreadyWithdrawn: true };
+            throw new ActivityPresenceError("not_found", "Conversation was not found.");
+        }
+        const item = matches[0];
+        if (item.withdrawnAt) {
+            return { conversationId, withdrawnAt: item.withdrawnAt, alreadyWithdrawn: true };
+        }
+        if (activityIsActive(item)) {
+            throw new ActivityPresenceError("active", "Interrupt or finish active work before dismissing it from the office.");
+        }
+        if (activityHasPendingWork(item)) {
+            throw new ActivityPresenceError("pending", "Resolve pending questions or work before dismissing it from the office.");
+        }
+        if (!activityIsInactive(item)) {
+            throw new ActivityPresenceError("uncertain", "Wait until the conversation is known to be inactive before dismissing it from the office.");
+        }
+        const result = this.store.withdrawActivityPresence({ conversationId, source: item.source, updatedAt: item.updatedAt, workRevision: item.workRevision });
+        this.withdrawnConversations.add(conversationId);
+        return { conversationId, withdrawnAt: Date.parse(result.record.withdrawn_at), alreadyWithdrawn: !result.changed };
+    }
     find(id) {
         const item = this.observed.get(false)?.get(id) ?? this.observed.get(true)?.get(id);
         if (item?.codexOwner && !this.availableCodexHomes.has(item.codexOwner.home))
@@ -289,10 +323,14 @@ export class ActivityMonitor {
         return item;
     }
     recentNames() {
-        return Array.from(this.observed.get(false)?.values() ?? [], item => item.name);
+        return Array.from(this.observed.get(false)?.values() ?? [])
+            .filter(item => !this.withdrawnConversations.has(activityConversationId(item)))
+            .map(item => item.name);
     }
     directories() {
-        return [...this.observed.get(false)?.values() ?? []].sort((a, b) => b.updatedAt - a.updatedAt)
+        return [...this.observed.get(false)?.values() ?? []]
+            .filter(item => !this.withdrawnConversations.has(activityConversationId(item)))
+            .sort((a, b) => b.updatedAt - a.updatedAt)
             .flatMap(item => item.directory ? [displayDirectory(item.directory)] : []);
     }
     messages(id, before, includeTools = false) {
@@ -408,11 +446,30 @@ export class ActivityMonitor {
             snapshot.items.push({ ...item, ...(projects.get(directory ? displayDirectory(directory) : "") ?? { project: "" }) });
         }
         const visibleDeliveries = deliveries.filter(delivery => items.has(delivery.to));
+        this.applyPresence(snapshot);
+        const visibleIds = new Set(snapshot.items.filter(item => !item.withdrawnAt).map(item => item.id));
         if (visibleDeliveries.length)
-            snapshot.deliveries = visibleDeliveries.sort((a, b) => a.observedAt - b.observedAt);
+            snapshot.deliveries = visibleDeliveries
+                .filter(delivery => visibleIds.has(delivery.to)).sort((a, b) => a.observedAt - b.observedAt);
         this.observed.set(all, items);
         if (!all)
             this.recentSnapshot = snapshot;
         return snapshot;
+    }
+    applyPresence(snapshot) {
+        const records = new Map(this.store.listActivityPresence().map(record => [record.conversation_id, record]));
+        this.withdrawnConversations = new Set(records.keys());
+        for (const item of snapshot.items) {
+            const conversationId = activityConversationId(item);
+            const record = records.get(conversationId);
+            if (!record)
+                continue;
+            if (activityReturnedWithNewWork(item, record.withdrawn_updated_at, record.withdrawn_work_revision)) {
+                this.store.restoreActivityPresence(conversationId);
+                this.withdrawnConversations.delete(conversationId);
+                continue;
+            }
+            item.withdrawnAt = Date.parse(record.withdrawn_at);
+        }
     }
 }

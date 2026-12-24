@@ -237,6 +237,28 @@ export class SqliteStore {
         const excluded = new Set(excludeRunIds);
         return rows.map((row) => this.agentFromRow(row)).filter((agent) => !excluded.has(agent.run_id));
     }
+    listActivityPresence() {
+        return this.db.prepare("select * from activity_presence order by conversation_id")
+            .all();
+    }
+    getActivityPresence(conversationId) {
+        return this.db.prepare("select * from activity_presence where conversation_id = ?")
+            .get(conversationId) ?? null;
+    }
+    withdrawActivityPresence(input) {
+        const withdrawnAt = nowIso();
+        const result = this.db.prepare(`insert into activity_presence(
+        conversation_id, source, withdrawn_at, withdrawn_updated_at, withdrawn_work_revision
+      ) values (?, ?, ?, ?, ?) on conflict(conversation_id) do nothing`).run(input.conversationId, input.source, withdrawnAt, input.updatedAt, input.workRevision ?? null);
+        return {
+            record: this.getActivityPresence(input.conversationId),
+            changed: Number(result.changes) > 0
+        };
+    }
+    restoreActivityPresence(conversationId) {
+        return Number(this.db.prepare("delete from activity_presence where conversation_id = ?")
+            .run(conversationId).changes) > 0;
+    }
     updateAgent(agentId, patch) {
         const assignments = ["updated_at = ?"];
         const values = [nowIso()];
@@ -2558,6 +2580,14 @@ export class SqliteStore {
         missing_since text,
         missing_observation_count integer not null default 0,
         updated_at text not null
+      );
+
+      create table if not exists activity_presence (
+        conversation_id text primary key,
+        source text not null,
+        withdrawn_at text not null,
+        withdrawn_updated_at integer not null,
+        withdrawn_work_revision text
       );
 
       create table if not exists schema_migrations (

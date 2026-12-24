@@ -52,6 +52,14 @@ export type AgentStartAttemptClaimResult =
   | { type: "ambiguous"; attempt: AgentStartAttemptRecord }
   | { type: "terminal"; attempt: AgentStartAttemptRecord };
 
+export interface ActivityPresenceRecord {
+  conversation_id: string;
+  source: string;
+  withdrawn_at: string;
+  withdrawn_updated_at: number;
+  withdrawn_work_revision: string | null;
+}
+
 function parseJsonObject(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "string" || value.length === 0) {
     return null;
@@ -347,6 +355,41 @@ export class SqliteStore {
       .all(cutoffIso) as Row[];
     const excluded = new Set(excludeRunIds);
     return rows.map((row) => this.agentFromRow(row)).filter((agent) => !excluded.has(agent.run_id));
+  }
+
+  listActivityPresence(): ActivityPresenceRecord[] {
+    return this.db.prepare("select * from activity_presence order by conversation_id")
+      .all() as ActivityPresenceRecord[];
+  }
+
+  getActivityPresence(conversationId: string): ActivityPresenceRecord | null {
+    return (this.db.prepare("select * from activity_presence where conversation_id = ?")
+      .get(conversationId) as ActivityPresenceRecord | undefined) ?? null;
+  }
+
+  withdrawActivityPresence(input: { conversationId: string; source: string; updatedAt: number; workRevision?: string }): {
+    record: ActivityPresenceRecord;
+    changed: boolean;
+  } {
+    const withdrawnAt = nowIso();
+    const result = this.db.prepare(`insert into activity_presence(
+        conversation_id, source, withdrawn_at, withdrawn_updated_at, withdrawn_work_revision
+      ) values (?, ?, ?, ?, ?) on conflict(conversation_id) do nothing`).run(
+      input.conversationId,
+      input.source,
+      withdrawnAt,
+      input.updatedAt,
+      input.workRevision ?? null
+    );
+    return {
+      record: this.getActivityPresence(input.conversationId)!,
+      changed: Number(result.changes) > 0
+    };
+  }
+
+  restoreActivityPresence(conversationId: string): boolean {
+    return Number(this.db.prepare("delete from activity_presence where conversation_id = ?")
+      .run(conversationId).changes) > 0;
   }
 
   updateAgent(
@@ -3683,6 +3726,14 @@ export class SqliteStore {
         missing_since text,
         missing_observation_count integer not null default 0,
         updated_at text not null
+      );
+
+      create table if not exists activity_presence (
+        conversation_id text primary key,
+        source text not null,
+        withdrawn_at text not null,
+        withdrawn_updated_at integer not null,
+        withdrawn_work_revision text
       );
 
       create table if not exists schema_migrations (

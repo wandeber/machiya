@@ -402,8 +402,8 @@ function threadQuestionState(home, thread, now, lastTurn, pendingQuestion) {
     const status = selected?.status ?? (outsideFile ? undefined : turn?.status);
     const currentId = selected?.id ?? turn?.turn_id;
     if (status === "completed" || status === "failed" || status === "interrupted") {
-        const state = status === "interrupted" ? "stopped" : status;
-        return { state, updatedAt: selected?.at ?? projectionAt, inputs: [], pending: [] };
+        const state = status === "interrupted" ? "paused" : status;
+        return { state, updatedAt: selected?.at ?? projectionAt, inputs: [], pending: [], workRevision: `${currentId ?? turn?.rollout_ordinal ?? ""}:${status}` };
     }
     const currentRows = evidence && !selected && evidence.id !== currentId ? [] : rows;
     const blocking = blockingTailInputs(currentRows, thread.id, selected, currentId);
@@ -422,7 +422,7 @@ function threadQuestionState(home, thread, now, lastTurn, pendingQuestion) {
             || (rows.length > 0 && hasConfirmedCodexWriter(thread.rollout_path)))
             state = "working";
     }
-    return { inputs: [...pending, ...blocking], state, updatedAt, pending };
+    return { inputs: [...pending, ...blocking], state, updatedAt, pending, workRevision: `${currentId ?? turn?.rollout_ordinal ?? ""}:${status ?? ""}` };
 }
 function findCodexThread(home, threadId) {
     const file = newest(home, "state");
@@ -647,7 +647,7 @@ export function codexActivity(now, since, registered, scope = { home: codexHome(
             if (existing)
                 return existing;
             const parent = threadParent(thread);
-            const { inputs, state, updatedAt, pending } = threadQuestionState(home, thread, now, lastTurn, pendingQuestion);
+            const { inputs, state, updatedAt, pending, workRevision } = threadQuestionState(home, thread, now, lastTurn, pendingQuestion);
             // Receipts with raw native IDs are scoped to the service home. Other
             // profiles can surface the question without advertising that binding.
             const nativeQuestions = inputs.map(({ question }) => namespace ? { ...question, nativeId: undefined } : question);
@@ -656,7 +656,7 @@ export function codexActivity(now, since, registered, scope = { home: codexHome(
                 name: threadName(thread),
                 ...(scope.label ? { codexProfile: scope.label } : {}),
                 ...(namespace ? { codexOwner: { home, accountId: scope.accountId, threadId: thread.id, rolloutPath: thread.rollout_path } } : {}),
-                directory: thread.cwd, model: label(thread.model) || undefined, state, updatedAt,
+                directory: thread.cwd, model: label(thread.model) || undefined, state, updatedAt, workRevision,
                 tasks: state === "working" || nativeQuestions.length || updatedAt >= now - 10 * 60_000 || registered.has(thread.id)
                     ? codexTasks(home, thread.rollout_path, thread.id) : undefined,
                 questionPending: nativeQuestions?.length ? true : undefined, nativeQuestions,

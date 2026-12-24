@@ -51,7 +51,7 @@ it("combines desktop, CLI and managed children by identity without reviving aban
     expect(snapshot.items).toHaveLength(4);
     expect(snapshot.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ source: "codex", id: "codex:desktop", state: "working", agentId: owner.agent_id, definitionId: "configured-owner" }),
-      expect.objectContaining({ id: "codex:child", state: "stopped", parentId: "codex:desktop" }),
+      expect.objectContaining({ id: "codex:child", state: "paused", parentId: "codex:desktop" }),
       expect.objectContaining({ source: "codex-cli", state: "unknown" }),
       expect.objectContaining({ source: "pi", state: "working", parentId: "codex:desktop" })
     ]));

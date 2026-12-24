@@ -81,7 +81,7 @@ export function CommonRoster({ snapshot, project, all, pending, error, onAll, on
   const [limit, setLimit] = useState(30);
   const recent = useMemo(() => commonOffice(snapshot.items, snapshot.observedAt).sessions
     .filter(item => !project || activityProjectId(item) === project.id), [snapshot, project]);
-  const roots = useMemo(() => activityTree(recent, null, query), [recent, query]);
+  const roots = useMemo(() => activityTree(recent, null, query, undefined, all), [recent, query, all]);
   return <OfficeDialog title={(project?.name ?? "General") + " · Sessions"} onClose={onClose} className="office-roster">
     <div className="office-form-body">
       <label className="office-row">

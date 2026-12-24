@@ -175,11 +175,11 @@ export class ChatService {
       const owner = item.codexOwner;
       if (owner?.accountId && !agent && !item.parentId && item.source === "codex-cli" &&
           !statSync(defaultCodexControlSocket(owner.home), { throwIfNoEntry: false }) &&
-          ["failed", "completed", "stopped"].includes(item.state)) {
+          ["failed", "completed", "stopped", "paused"].includes(item.state)) {
         const session = readCodexSession(owner.threadId, owner.home);
         const queue = cliQueueState(owner.threadId);
         if (!session?.owner || session.path !== owner.rolloutPath || session.cwd !== item.directory ||
-            session.status !== item.state || !originalPermissions(session) || queue.pending || queue.uncertain) {
+            session.status !== (item.state === "paused" ? "stopped" : item.state) || !originalPermissions(session) || queue.pending || queue.uncertain) {
           return unavailable("Continue in the original Codex CLI session.");
         }
         try {

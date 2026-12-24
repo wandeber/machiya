@@ -37,6 +37,7 @@ const frameForState: Record<CharacterState, number> = {
   quota: 4,
   queued: 4,
   completed: 6,
+  paused: 2,
   stopped: 8,
   failed: 10,
   unknown: 12,

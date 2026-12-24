@@ -1,5 +1,5 @@
 export type ActivitySource = "codex" | "codex-cli" | "pi" | "openchamber" | "control";
-export type ActivityState = "working" | "quota" | "waiting" | "queued" | "completed" | "stopped" | "failed" | "unknown";
+export type ActivityState = "working" | "quota" | "waiting" | "queued" | "completed" | "stopped" | "paused" | "failed" | "unknown";
 export type SourceSignal = "connected" | "local" | "unavailable";
 
 export interface ActivityTask {
@@ -46,6 +46,10 @@ export interface ActivityItem {
   agentId?: string;
   definitionId?: string;
   inOffice?: true;
+  /** Native or managed work fence used only to reveal conversations after real new work. */
+  workRevision?: string;
+  /** Explicitly hidden from active office views. History remains available. */
+  withdrawnAt?: number;
   location?: import("./chat-types.js").ChatLocation;
   hasTranscript?: boolean;
 }

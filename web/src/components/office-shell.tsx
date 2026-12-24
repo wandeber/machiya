@@ -136,13 +136,16 @@ function Room({onEnter, enterOnMount, helpersReady, onEmpty, department:d, data,
   const recent = jobs[0];
   const running = recent?.status === "running";
   const sessions = new Map(data.sessions.filter(s => s.departmentId === d.id).map(s => [s.definitionId,s]));
-  const members: SceneMember[] = d.members.map(({definitionId}) => {
+  const members: SceneMember[] = d.members.filter(({definitionId}) => {
+    const session = sessions.get(definitionId);
+    return !session || !branches.get(session.agentId)?.item.withdrawnAt;
+  }).map(({definitionId}) => {
     const session = sessions.get(definitionId);
     const branch = session && branches.get(session.agentId);
     const seat = recent?.members.find(m => m.definitionId === definitionId);
     const status = running && seat ? seat.status : session?.status;
     const signal = branch?.item.state;
-    const current = signal === "quota" || signal === "waiting" || signal === "working" || signal === "queued";
+    const current = signal === "paused" || signal === "quota" || signal === "waiting" || signal === "working" || signal === "queued";
     const finished = seat?.finishedAt && now - seat.finishedAt < deskPauseMs;
     const pose = officePose(status);
     const terminal = pose === "completed" || pose === "failed" || pose === "stopped";
@@ -171,7 +174,7 @@ function Room({onEnter, enterOnMount, helpersReady, onEmpty, department:d, data,
       mail:mail && {count:mail.count, open:pending ? () => showChannel(pending) : undefined},
       appearance:appearances?.[definitionId],selectable:!!session};
   });
-  const children = [...sessions.values()].filter(s => names.has(s.definitionId) && members.some(m => m.definitionId === s.definitionId)).flatMap(s => {
+  const children = [...sessions.values()].filter(s => names.has(s.definitionId)).flatMap(s => {
     const node = branches.get(s.agentId);
     const nodes = node?.children.filter(c => !roots.has(c.item.id)) ?? [];
     return nodes.length ? [{parent:s.definitionId,nodes}] : [];
@@ -182,6 +185,7 @@ function Room({onEnter, enterOnMount, helpersReady, onEmpty, department:d, data,
   const addHelpers = (parent:string, nodes:ActivityBranch[]) => {
     for (const { item, children } of nodes) {
       if (roots.has(item.id)) continue;
+      if (item.withdrawnAt) { addHelpers(parent, children); continue; }
       if (!item.voiceActive && !item.questionPending && !children.some(child => child.active) && !["working","queued","waiting","quota"].includes(item.state) && now - item.updatedAt > 600_000) continue;
       const resting = ["completed","failed","stopped"].includes(item.state) && now - item.updatedAt > deskPauseMs;
       members.push({definitionId:"subagent/" + conversationKey(item), name:item.name, model:item.model, state:offline ? "unknown" : resting ? "idle" : item.state,
@@ -199,12 +203,13 @@ function Room({onEnter, enterOnMount, helpersReady, onEmpty, department:d, data,
   const visitors = new Map<string,ActivityItem>();
   for (const { item, children, active } of branches.values()) {
     if (item.location?.companyId !== data.company.id || item.location.departmentId !== d.id) continue;
+    if (item.withdrawnAt) { addHelpers(item.name, children); continue; }
     const age = now - item.updatedAt;
     if (!active && !item.voiceActive && !item.questionPending && age > 10 * 60_000) continue;
     const key = "guest/" + (item.agentId ?? item.id);
     visitors.set(key,item);
     members.push({definitionId:key, conversationId:item.id, tasks:offline ? undefined : item.tasks, name:item.name, model:item.model, state:offline ? "unknown" :
-      !active && age > deskPauseMs ? "idle" : item.state, goalActive:!offline && item.goalActive,
+      !active && item.state !== "paused" && age > deskPauseMs ? "idle" : item.state, goalActive:!offline && item.goalActive,
       voiceActive:!offline && item.voiceActive, questionPending:!offline && item.questionPending,
       session:{source:item.source,project:item.project}});
     addHelpers(item.name,children);
@@ -390,14 +395,14 @@ export function OfficeShell({onOpenConversation,navigation,browser,desktop,widge
       if (belongs) companySessions.push(item);
       node.children.forEach(child => visit(child, belongs));
     }
-    activityTree(activity.data?.items ?? [],null,"").forEach(node => visit(node));
+    activityTree(activity.data?.items ?? [],null,"",undefined,true).forEach(node => visit(node));
     return { branches:index, companySessions };
   },[activity.data, activity.isError, common, data?.sessions, data?.jobs, id]);
   const generalSessions = useMemo(() => shared?.sessions.filter(item => !project || activityProjectId(item) === project.id) ?? [],
     [shared, project]);
   const tourData = useMemo(() => {
     if (!activity.data || directory.isError || activity.isError || (!shared && !data) || (!common && state.isError)) return;
-    return tourSnapshot(shared ? shared.present.map(entry => entry.item) : companySessions,
+    return tourSnapshot(shared ? shared.present.map(entry => entry.item) : companySessions.filter(item => !item.withdrawnAt),
       shared?.sessions ?? [], freshDeliveries ?? [], data);
   }, [shared, companySessions, freshDeliveries, activity.data, data, directory.isError, activity.isError, state.isError, common]);
   const tour = useOfficeTour({

@@ -83,7 +83,7 @@
 .activity-shell [data-state="working"] { --tone: var(--green); }
 .activity-shell [data-state="waiting"] { --tone: var(--amber); }
 .activity-shell [data-state="failed"] { --tone: var(--red); }
-.activity-shell :is([data-state="completed"],[data-state="unknown"],[data-state="queued"],[data-state="stopped"]) { --tone: var(--subtle); }
+.activity-shell :is([data-state="completed"],[data-state="unknown"],[data-state="queued"],[data-state="stopped"],[data-state="paused"]) { --tone: var(--subtle); }
 .source-icon {
   display: grid;
   place-items: center;
@@ -240,7 +240,9 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.activity-detail-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .activity-detail :is(header, footer) > button,
+.activity-detail-actions > button,
 .activity-history-button,
 .activity-jump-button {
   display: flex;
@@ -255,6 +257,7 @@
   font-size: 12px;
 }
 .activity-detail :is(header, footer) > button:hover,
+.activity-detail-actions > button:hover,
 .activity-history-button:hover,
 .activity-jump-button:hover {
   background: var(--paper, var(--raised));
@@ -499,3 +502,19 @@
 .activity-messages .question-card h3 { font-size: 16px; }
 .activity-messages .question-card legend, .activity-messages .question-options label, .activity-messages .native-question li { font-size: 14px; }
 .activity-messages .question-card textarea { font-size: 14px; }
+
+.activity-presence {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border, var(--line));
+  font-size: 12px;
+  color: var(--subtle);
+}
+.activity-presence > span { flex: 1 1 180px; }
+.activity-presence button { border-radius: 6px; padding: 5px 9px; font-weight: 600; }
+.activity-presence button:enabled { color: var(--text); background: var(--raised); border: 1px solid var(--border, var(--line)); }
+.activity-presence button:enabled:hover { border-color: var(--accent); }

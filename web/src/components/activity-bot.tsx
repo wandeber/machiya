@@ -16,7 +16,7 @@ export function ActivityBot({ source, state }: { source: ActivitySource; state: 
       <g fill="none" stroke="#dcfff8" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" className="bot-eyes">
         {state === "completed" ? <path d="m22 26 3-3 3 3m8 0 3-3 3 3" />
           : state === "failed" ? <path d="m23 22 4 4m0-4-4 4m14-4 4 4m0-4-4 4" />
-          : state === "stopped" || state === "unknown" ? <path d="M23 25h5m8 0h5" />
+          : state === "stopped" || state === "paused" || state === "unknown" ? <path d="M23 25h5m8 0h5" />
           : <path d="M25 22.5v4m14-4v4" />}
       </g>
     </g>

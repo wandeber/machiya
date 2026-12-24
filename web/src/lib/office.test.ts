@@ -27,15 +27,26 @@ it("shows standalone sessions and their children without duplicating department 
   expect(floor.present.find(m => m.item.id === "child")?.parent).toBe("Painter");
 });
 
-it("keeps live sessions on the floor while earlier conversations move to history", () => {
+it("distinguishes paused sessions, explicit dismissal and ordinary history", () => {
   const floor = commonOffice([
     session,
     { ...session, id: "waiting", state: "waiting" },
+    { ...session, id: "paused", state: "paused", updatedAt: 880_000 },
     { ...session, id: "break", state: "completed", updatedAt: 895_000 },
     { ...session, id: "past", state: "completed" },
+    { ...session, id: "dismissed", state: "paused", updatedAt: 900_000, withdrawnAt: 900_100 },
   ], 905_000);
-  expect(floor.present.map(member => member.state).sort()).toEqual(["idle", "waiting", "working"]);
-  expect(floor.sessions).toHaveLength(4);
+  expect(floor.present.map(member => member.item.id).sort()).toEqual(["art", "break", "paused", "waiting"]);
+  expect(floor.sessions).toHaveLength(6);
+});
+
+it("keeps an active descendant visible when its parent leaves the office", () => {
+  const floor = commonOffice([
+    { ...session, state: "completed", withdrawnAt: 2 },
+    { ...session, id: "child", parentId: session.id, state: "working" },
+  ], 3);
+  expect(floor.present.map(member => member.item.id)).toEqual(["child"]);
+  expect(floor.present[0]?.parent).toBeUndefined();
 });
 
 it("keeps the light on while a teammate needs input", () => {
@@ -58,6 +69,11 @@ it("counts work that continues after the department assignment finishes", () => 
 
 it("distinguishes queued work from a lit window", () => {
   expect(departmentSignal(["queued", "completed"], "running")).toMatchObject({ status: "queued", working: 0 });
+});
+
+it("labels an explicit pause without turning it into generic input waiting", () => {
+  expect(departmentSignal(["paused"])).toMatchObject({ status: "paused", caption: "Paused", waiting: false });
+  expect(departmentSignal(["waiting"])).toMatchObject({ status: "waiting", caption: "Waiting for input" });
 });
 
 it("drops stale light and input indicators when the office disconnects", () => {

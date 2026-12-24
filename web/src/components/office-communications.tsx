@@ -355,7 +355,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
   const appearances = useAgentAppearances().data;
   const selectedId = selectedItem && conversationKey(selectedItem);
   const current = items.find(item => conversationKey(item) === selectedId) ?? selectedItem;
-  const showInOffice = current && locate?.(current);
+  const showInOffice = current && !current.withdrawnAt && locate?.(current);
   const company = companyChannels?.company;
   const activeChannel = current ? undefined
     : channel?.to === "*" && company && !departmentExists(company, channel.from)
@@ -366,7 +366,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
     const sessions = new Map(items.map(item => [conversationKey(item), item]));
     if (current) sessions.set(conversationKey(current), current);
     return [...sessions.values()].filter(item => {
-      const description = [activityName(item), item.model, item.project, activitySourceLabel(item), stateNames[item.state]].join(" ").toLocaleLowerCase();
+      const description = [activityName(item), item.model, item.project, activitySourceLabel(item), item.withdrawnAt ? "Dismissed" : stateNames[item.state]].join(" ").toLocaleLowerCase();
       return keyword.split(/\s+/).every(word => description.includes(word));
     }).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
   }, [items, current, keyword]);
@@ -405,7 +405,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
       <Avatar name={name} identity={item.definitionId ?? id} />
       <span className={styles.channelLinkText}>
         <span>{name}</span>
-        <small title={[item.model, source, stateNames[item.state], item.project].filter(Boolean).join(" · ")}>{context} · {stateNames[item.state]}</small>
+        <small title={[item.model, source, item.withdrawnAt ? "Dismissed" : stateNames[item.state], item.project].filter(Boolean).join(" · ")}>{context} · {item.withdrawnAt ? "Dismissed" : stateNames[item.state]}</small>
       </span>
       {item.questionPending ? <MessageCircleQuestion aria-label="Pending question" size={16}/> : isCurrent(item.state) && <span className={styles.sessionSignal} data-state={item.state} aria-hidden="true" />}
     </button>;
@@ -476,7 +476,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
           : <span className={styles.channelMark}><Icon size={22} aria-hidden="true" /></span>}
         <div className={styles.channelTitle}>
           <h2 id={titleId} ref={title} tabIndex={-1}>{current ? activityName(current) : channelTitle ?? "Conversations"}</h2>
-          {current ? <p>{[current.model, activitySourceLabel(current), stateNames[current.state], current.project].filter(Boolean).join(" · ")}</p>
+          {current ? <p>{[current.model, activitySourceLabel(current), current.withdrawnAt ? "Dismissed" : stateNames[current.state], current.project].filter(Boolean).join(" · ")}</p>
             : activeChannel && companyChannels && <p>{channelDescription(companyChannels, activeChannel)}</p>}
           {current && onUsage && <ConversationCache threadId={current.id} open={() => onUsage(current)} />}
         </div>

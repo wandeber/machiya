@@ -19,6 +19,7 @@ import { GroupService } from "./groups.js";
 import { ControllerError, errorToPayload } from "./core/errors.js";
 import { resolveAdminKey } from "./core/identity.js";
 import { ActivityMonitor } from "./activity/monitor.js";
+import { ActivityPresenceError } from "./activity/presence.js";
 import { codexAccountChoices } from "./usage/codex-cli-profiles.js";
 import { verifyCodexAccount } from "./adapters/codex-account.js";
 import { resolveQuotaAlias, codexQuotaAccountPolicy, disableCodexQuotaPolicy, setCodexQuotaPolicy } from "./usage/codex-quota-policy.js";
@@ -131,7 +132,7 @@ export async function startControlServer(options: ControlServerOptions): Promise
       response.setHeader("Access-Control-Allow-Origin", uiOrigin);
       response.setHeader("Vary", "Origin");
       response.setHeader("Access-Control-Allow-Headers", questionRoute ? "Content-Type, X-Agent-Control-Permission, Range" : "Content-Type, X-Agent-Control-Permission");
-      response.setHeader("Access-Control-Allow-Methods", chatRoute || questionRoute || cacheRoute || (quotaRecoveryRoute && recovery) ? "GET, POST, OPTIONS" : activityRoute || usageRoute ? "GET, OPTIONS" : catalogRoute || options.desktop ? "GET, POST, DELETE, OPTIONS" : "POST, OPTIONS");
+      response.setHeader("Access-Control-Allow-Methods", chatRoute || questionRoute || cacheRoute || (quotaRecoveryRoute && recovery) || activityRoute ? "GET, POST, OPTIONS" : usageRoute ? "GET, OPTIONS" : catalogRoute || options.desktop ? "GET, POST, DELETE, OPTIONS" : "POST, OPTIONS");
     } else setCorsHeaders(response);
     if (request.method === "OPTIONS") {
       response.statusCode = 204;
@@ -260,7 +261,23 @@ export async function startControlServer(options: ControlServerOptions): Promise
         return;
       }
       if (activityRoute) {
-        if (request.method !== "GET") sendJson(response, 405, { error: "Read-only endpoint." });
+        if (url.pathname === "/api/control/activity/presence") {
+          if (request.method !== "POST") sendJson(response, 405, { error: "Unsupported method." });
+          else {
+            const input = await readJson(request, 4_096);
+            const conversationId = typeof input.conversation_id === "string" ? input.conversation_id.trim() : "";
+            if (input.action !== "dismiss" || !conversationId || conversationId.length > 512) {
+              sendJson(response, 400, { error: "Invalid office presence request." });
+            } else {
+              try { sendJson(response, 200, await activity.withdraw(conversationId)); }
+              catch (error) {
+                if (error instanceof ActivityPresenceError) sendJson(response, error.code === "not_found" ? 404 : 409,
+                  { error: error.message, code: error.code });
+                else throw error;
+              }
+            }
+          }
+        } else if (request.method !== "GET") sendJson(response, 405, { error: "Read-only endpoint." });
         else if (url.pathname === "/api/control/activity") sendJson(response, 200, chat.locate(await activity.snapshot(url.searchParams.get("history") === "all")));
         else if (url.pathname === "/api/control/activity/messages") {
           const before = numberParam(url.searchParams.get("before"), 0);
@@ -390,7 +407,11 @@ export async function startControlServer(options: ControlServerOptions): Promise
         else sendJson(response, 503, { error: "The room is temporarily unavailable." });
         return;
       }
-      if (activityRoute) { sendJson(response, 503, { error: "Activity is temporarily unavailable." }); return; }
+      if (activityRoute) {
+        sendJson(response, error instanceof SyntaxError ? 400 : 503,
+          { error: error instanceof SyntaxError ? "Invalid request." : "Activity is temporarily unavailable." });
+        return;
+      }
       if (usageRoute) {
         if (error instanceof ControllerError && error.reason === "validation") sendJson(response, 400, { error: error.message });
         else sendJson(response, 503, { error: "Usage is temporarily unavailable." });

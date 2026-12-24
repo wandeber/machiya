@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity, ArrowDown, Box, Check, ChevronDown, ChevronRight, CircleDashed, CirclePause, CircleStop,
   CircleX, Clock3, Folder, History, Layers3, LayoutGrid, MessageSquareText, Pi, SquarePen, Radio, Search, SquareTerminal, Terminal, X
@@ -20,9 +20,10 @@ import { Transcript } from "./chat-transcript";
 import { useConsoleSelection } from "./console-selection";
 import { AgentCharacter, useAgentAppearances } from "./agent-character";
 import { ActivityBot } from "./activity-bot";
+import { activityDismissAction } from "@/lib/activity-presence";
 
 const sourceIcons = { codex: Terminal, "codex-cli": SquareTerminal, pi: Pi, openchamber: Box, control: Layers3 };
-const stateIcons = { working: Activity, waiting: CirclePause, quota: Clock3, queued: Clock3, completed: Check, failed: CircleX, stopped: CircleStop, unknown: CircleDashed };
+const stateIcons = { working: Activity, waiting: CirclePause, quota: Clock3, queued: Clock3, completed: Check, failed: CircleX, stopped: CircleStop, paused: CirclePause, unknown: CircleDashed };
 const sources = Object.keys(sourceNames) as ActivitySource[];
 
 async function readActivity<T>(path: string, signal: AbortSignal): Promise<T> {
@@ -31,6 +32,16 @@ async function readActivity<T>(path: string, signal: AbortSignal): Promise<T> {
   });
   if (!response.ok) throw new Error("Cannot read local activity.");
   return response.json();
+}
+
+async function dismissActivityFromOffice(conversationId: string): Promise<void> {
+  const response = await fetch(`${controlApiBase()}/api/control/activity/presence`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "dismiss", conversation_id: conversationId })
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { error?: string };
+    throw new Error(body.error || "Cannot dismiss this conversation from the office.");
+  }
 }
 
 export function useActivitySnapshot(all: boolean, enabled = true) {
@@ -60,7 +71,7 @@ export function ActivityShell({ onOpenConversation, onOpenChat }: {
   useEffect(() => setConnection(isError ? "offline" : data ? "live" : "connecting"), [isError, data, setConnection]);
   useEffect(() => setLimit(30), [all, source, search, state]);
   const items = data?.items ?? [];
-  const roots = useMemo(() => activityTree(items, source, search, focus ? undefined : state), [items, source, search, state, focus]);
+  const roots = useMemo(() => activityTree(items, source, search, focus ? undefined : state, all), [items, source, search, state, focus, all]);
   const active = roots.filter(root => root.active);
   const history = roots.filter(root => !root.active);
   function showThread(key: string) {
@@ -123,7 +134,7 @@ export function ActivityShell({ onOpenConversation, onOpenChat }: {
         </div>
         <div className="activity-controls">
           {!focus && <div className="activity-status-filters" role="group" aria-label="Filter by status">
-            {([undefined, "working", "waiting", "queued", "completed", "failed", "stopped", "unknown"] as const).map(value =>
+            {([undefined, "working", "waiting", "queued", "completed", "failed", "stopped", "paused", "unknown"] as const).map(value =>
               <button type="button" key={value || "all"} aria-pressed={state === value} onClick={() => setState(value)}>
                 {value ? stateNames[value] : "All states"}
               </button>)}
@@ -206,16 +217,17 @@ function Branch({ branch, now, onOpen, compact, focus, appearances }: TeamProps)
   const Icon = sourceIcons[item.source];
   const StateIcon = stateIcons[item.state];
   const source = activitySourceLabel(item);
+  const outcome = item.withdrawnAt ? "Dismissed" : stateNames[item.state];
   const descendants = branch.count - Number(branch.matches);
   return <li className="activity-branch">
     <div className="activity-row" data-source={item.source} data-state={item.state} data-context={!branch.matches}>
-      <button type="button" className="activity-session" onClick={() => onOpen(item.id)} title={[item.name, item.model, item.codexProfile, item.project].filter(Boolean).join(" · ")} aria-label={`View ${item.name}, ${stateNames[item.state]}${item.codexProfile ? ", " + item.codexProfile : ""}`}>
+      <button type="button" className="activity-session" onClick={() => onOpen(item.id)} title={[item.name, item.model, item.codexProfile, item.project].filter(Boolean).join(" · ")} aria-label={`View ${item.name}, ${outcome}${item.codexProfile ? ", " + item.codexProfile : ""}`}>
         {compact ? <span className="source-icon"><Icon size={16} /></span> : item.definitionId && appearances?.[item.definitionId] ? <AgentCharacter appearance={appearances[item.definitionId]} source={item.source} state={item.state}/> : <ActivityBot source={item.source} state={item.state} />}
         <span className="activity-identity"><b>{item.name}</b>
           <span>{compact ? [item.model, source, item.project].filter(Boolean).join(" · ") :
             <><Icon size={13} />{item.model || source}{item.model && <small>{source}</small>}</>}</span>
         </span>
-        <span className="activity-outcome"><span className="activity-state"><StateIcon size={13} />{stateNames[item.state]}</span>
+        <span className="activity-outcome"><span className="activity-state"><StateIcon size={13} />{outcome}</span>
           {compact && <time dateTime={new Date(branch.latest).toISOString()}>{elapsed(branch.latest, now)}</time>}
         </span>
         {!compact && <MessageSquareText className="activity-text-icon" size={16} />}
@@ -253,11 +265,13 @@ export function ActivityDetail({ item, onClose, onRun, permissions }: {
       <header>
         <div>
           <h2 id={titleId}>{item.name}</h2>
-          <p>{[item.model, activitySourceLabel(item), stateNames[item.state], item.project].filter(Boolean).join(" · ")}</p>
+          <p>{[item.model, activitySourceLabel(item), item.withdrawnAt ? "Dismissed from office" : stateNames[item.state], item.project].filter(Boolean).join(" · ")}</p>
         </div>
-        {onRun && item.runId && item.agentId && <button type="button" onClick={onRun} style={{ marginLeft: "auto" }}
-          aria-label="View run in Subagents" title="View run in Subagents"><MessageSquareText size={16}/></button>}
-        <button type="button" onClick={onClose} aria-label="Close conversation"><X size={18} /></button>
+        <div className="activity-detail-actions">
+          {onRun && item.runId && item.agentId && <button type="button" onClick={onRun}
+            aria-label="View run in Subagents" title="View run in Subagents"><MessageSquareText size={16}/></button>}
+          <button type="button" onClick={onClose} aria-label="Close conversation"><X size={18} /></button>
+        </div>
       </header>
       <ActivityConversation item={item} permissions={permissions} />
     </div>
@@ -266,6 +280,11 @@ export function ActivityDetail({ item, onClose, onRun, permissions }: {
 
 export function ActivityConversation({ item, permissions }: { item: ActivityItem; permissions?: PermissionRequest[] }) {
   const cache = useQueryClient();
+  const dismiss = useMutation({
+    mutationFn: () => dismissActivityFromOffice(conversationKey(item)),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ["activity"] })
+  });
+  const action = activityDismissAction(item);
   const codexId = item.id.startsWith("codex:") ? item.id : undefined;
   const native = useNativeQuestions(!!item.questionPending && (!!codexId || item.source === "openchamber"), item.id);
   const questionIds = [...new Set([item.agentId, codexId].filter((id): id is string => !!id))];
@@ -349,6 +368,11 @@ export function ActivityConversation({ item, permissions }: { item: ActivityItem
   };
 
   return <>
+    <div className="activity-presence">
+      <span>{dismiss.error ? <span role="alert">{dismiss.error.message}</span> : action.description}</span>
+      <button type="button" disabled={!action.enabled || dismiss.isPending} title={action.description}
+        onClick={() => dismiss.mutate()}>{dismiss.isPending ? "Dismissing…" : action.label}</button>
+    </div>
     <div className="activity-message-pane">
       <div className="activity-messages" role="region" aria-label="Message history" tabIndex={0} ref={scroll} onScroll={event => {
         const pane = event.currentTarget;

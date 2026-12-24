@@ -730,10 +730,16 @@ OpenChamber and Machiya sessions, including their subagents. A worker
 assigned to a project company and its descendants stay in that company.
 Separate invocations of the same agent definition can still appear in General.
 
-The room shows all ongoing work, including queued sessions, requests for
+The room shows ongoing work, including queued sessions, requests for
 input and the parents of active subagents. A finished session stays at its
-desk for six seconds and can be seen at the coffee machine until ten minutes
-after its last update. Select **Company → Sessions and history** or the room sign to search the
+desk for six seconds and can rest at the coffee machine for ten minutes.
+An interrupted Codex turn appears as **Paused**. To remove an inactive
+agent immediately, open its conversation and choose **Dismiss from office**.
+Finish or interrupt active work and resolve pending requests first.
+Dismissal affects only Machiya’s office. It preserves the native thread,
+results and history. New work brings the agent back. A native interruption
+alone does not reliably indicate that the user dismissed the agent.
+Select **Company → Sessions and history** or the room sign to search the
 last seven days, expand a team or load the full history. Opening the room
 does not launch workers, create a company or resume a conversation.
 

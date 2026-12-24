@@ -50,15 +50,16 @@ export function commonOffice(items: ActivityItem[], now: number) {
     sessions.push(item);
     let activeChild = false;
     for (const child of children) {
-      if (visit(child, item)) activeChild = true;
+      if (visit(child, item.withdrawnAt ? undefined : item)) activeChild = true;
     }
+    if (item.withdrawnAt) return activeChild;
     const age = now - item.updatedAt;
     if (!activeChild && !item.voiceActive && !item.questionPending && !isCurrent(item.state) && age > 10 * 60_000) return false;
     const resting = age > deskPauseMs && ["completed", "stopped", "failed"].includes(item.state);
     present.push({ item, parent: parent?.name, state: resting ? "idle" : item.state });
     return true;
   }
-  for (const root of activityTree(items, null, "")) visit(root);
+  for (const root of activityTree(items, null, "", undefined, true)) visit(root);
   const groups = new Map<string, OfficeProject & { states: (ActivityState | "idle")[]; questionPending?: boolean }>();
   for (const { item, state } of present) {
     const id = activityProjectId(item);
@@ -104,6 +105,7 @@ export function departmentSignal(
   if (states.includes("quota")) return { status: "quota", caption: "Waiting for quota", working, waiting };
   if (working) return { status: "working", caption: working + " working", working, waiting };
   if (states.includes("queued")) return { status: "queued", caption: "Queued", working, waiting };
+  if (states.includes("paused")) return { status: "paused", caption: "Paused", working, waiting };
   if (job === "failed" || job === "interrupted" || states.includes("failed")) {
     return { status: "failed", caption: job === "interrupted" ? "Interrupted" : "Failed", working, waiting };
   }
