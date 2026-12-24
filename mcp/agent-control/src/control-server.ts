@@ -94,7 +94,8 @@ export async function startControlServer(options: ControlServerOptions): Promise
   const officeConsole = new OfficeConsoleBroker(input => resolveOfficeDestination(input, { offices, activity, chat }), options.desktop,
     operation => operation.question_id.startsWith("codex:")
       ? operation.op === "select" && new NativeInbox(store).isPending(operation.question_id, operation.item_id)
-      : controller.pendingConsoleQuestions().some(item => item.question_id === operation.question_id),
+      : controller.pendingConsoleQuestions().some(item => item.question_id === operation.question_id &&
+        (operation.op !== "dictate" || !item.notice && item.questions.some(question => question.id === operation.item_id))),
     mail && (input => mail.resolveMessage(input)));
   let uiOrigin = options.uiOrigin;
   const permissionTokens = new Map<string, { agent: string; request: string; expires: number }>();

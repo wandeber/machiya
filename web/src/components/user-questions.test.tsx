@@ -19,9 +19,9 @@ it("pages pending rooms one at a time with no implied answer or selection", () =
   expect(html.match(/Send answer/g)).toHaveLength(2);
   expect(html.match(/<textarea/g)).toHaveLength(2);
 });
-it("shows native choices in the inbox and chat without adding a second answer form", () => {
+it("shows native choices with a local draft and no managed answer form", () => {
   const native = [{ activityId: "codex:thread", source: "codex" as const, name: "Mira", project: "Studio",
-    questions: [{ prompt: "Which mix?", options: [{ label: "Dry", description: "Original" }, { label: "Wet" }] }] }];
+    questions: [{ nativeId: `native_${"a".repeat(64)}`, prompt: "Which mix?", options: [{ label: "Dry", description: "Original" }, { label: "Wet" }] }] }];
   const inbox = renderToStaticMarkup(<ConsoleSelectionProvider><QuestionInbox requests={[question("A")]} native={native}
     expanded onExpandedChange={() => {}} onSelectAgent={() => {}} /></ConsoleSelectionProvider>);
   expect(inbox).toContain("Question 1 of 2");
@@ -29,7 +29,16 @@ it("shows native choices in the inbox and chat without adding a second answer fo
   expect(inbox.match(/Send answer/g)).toHaveLength(1);
   const chat = renderToStaticMarkup(<QuestionCards requests={[]} native={native}/>);
   for (const text of ["Mira", "Which mix?", "Dry", "Original", "Wet", "Answer in Codex Desktop"]) expect(chat).toContain(text);
-  expect(chat).not.toMatch(/<form|<input|<button|<textarea/);
+  expect(chat).toContain("Custom answer draft");
+  expect(chat).toContain("Copy draft");
+  expect(chat).toContain("Machiya cannot submit this draft to Codex Desktop");
+  expect(chat).toContain("original question allows a different answer");
+  const anonymous = renderToStaticMarkup(<QuestionCards requests={[]} native={[{ ...native[0], questions: [
+    { prompt: "Alternate?", options: [{ label: "Only suggestion" }] }, {}
+  ] }]} />);
+  expect(anonymous.match(/Custom answer draft/g)).toHaveLength(1);
+  expect(anonymous).not.toContain("Send answer");
+  expect(chat).not.toMatch(/<form|Send answer/);
 });
 it("offers copy and accept for existing notices and keeps reply fields only on questions", () => {
   const notice = {

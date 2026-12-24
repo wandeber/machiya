@@ -1,6 +1,9 @@
 import { ActivityMonitor } from "../activity/monitor.js";
 import { dispatchOfficeConsoleCommand } from "../office-console-broker.js";
 export async function controlInbox(store, requests, operation, target, signal) {
+    if (operation.op === "dictate" && !/^(inbox|question)_/.test(operation.question_id)) {
+        return { status: "unavailable", message: "Microphone dictation is available only for managed questions. Native questions remain read-only." };
+    }
     const result = await dispatchOfficeConsoleCommand({ action: "inbox", operation }, signal, target);
     if (result.status !== "applied")
         return result;
@@ -8,8 +11,11 @@ export async function controlInbox(store, requests, operation, target, signal) {
     const stale = { status: "unavailable", message: "The visible request changed. Inspect inbox_view again." };
     if (!view || (operation.op !== "view" && operation.question_id !== view.question_id))
         return stale;
+    if (operation.op === "dictate" && view.dictation_item_id !== operation.item_id)
+        return stale;
     const { question_id, items, ...state } = view;
-    const receipt = { status: "applied", console: result.console, question_id, ...state };
+    const safeState = operation.op === "dictate" ? (({ audio: _audio, ...rest }) => rest)(state) : state;
+    const receipt = { status: "applied", console: result.console, question_id, ...safeState };
     const letter = (index) => index < 26 ? String.fromCharCode(65 + index) : undefined;
     if (/^(inbox|question)_/.test(question_id)) {
         const current = requests.pending().find(item => item.question_id === question_id);

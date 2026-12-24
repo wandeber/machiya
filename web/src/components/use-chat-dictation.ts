@@ -1,6 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+export interface DictationRequest {
+  signal: AbortSignal;
+  isCurrent: () => boolean;
+}
+
+// Browser permission prompts cannot be aborted. Stop any late stream before
+// creating a recorder, even if the original card or command no longer exists.
+export async function requestMicrophone(signal: AbortSignal, isCurrent: () => boolean) {
+  if (signal.aborted || !isCurrent()) return;
+  const stream = navigator.mediaDevices.getUserMedia({ audio: true });
+  let cancel!: () => void;
+  const cancelled = new Promise<undefined>(resolve => { cancel = () => resolve(undefined); });
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await Promise.race([cancelled, stream.then(value => {
+      if (!signal.aborted && isCurrent()) return value;
+      value.getTracks().forEach(track => track.stop());
+    })]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 type DictationPhase = "idle" | "starting" | "recording" | "transcribing";
 
 type Recording = {
@@ -11,6 +34,8 @@ type Recording = {
   animation?: number;
   timer?: number;
 };
+
+let activeRecorder: symbol | null = null;
 
 const audioTypes = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"];
 
@@ -92,19 +117,21 @@ export function useChatDictation({ transcribe, insert, disabled, form }: {
   transcribe: (audio: Blob, signal: AbortSignal) => Promise<string>;
   insert: (text: string) => void;
   disabled: boolean;
-  form: RefObject<HTMLFormElement | null>;
+  form: RefObject<Element | null>;
 }) {
   const [phase, setPhase] = useState<DictationPhase>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
   const waveform = useRef<HTMLSpanElement>(null);
   const active = useRef<Recording | null>(null);
+  const owner = useRef<symbol>(Symbol()).current;
 
   function cancel() {
     if (!active.current) return;
     const recording = active.current;
     active.current = null;
     discard(recording);
+    if (activeRecorder === owner) activeRecorder = null;
     setPhase("idle");
   }
 
@@ -119,22 +146,30 @@ export function useChatDictation({ transcribe, insert, disabled, form }: {
       dialog?.removeEventListener("close", cancel);
       const recording = active.current;
       active.current = null;
-      if (recording) discard(recording);
+      if (recording) {
+        discard(recording);
+        if (activeRecorder === owner) activeRecorder = null;
+      }
     };
   }, [form]);
 
-  async function start() {
-    if (disabled || active.current) return;
+  async function start(request?: DictationRequest): Promise<boolean> {
+    if (disabled || active.current) return false;
+    if (activeRecorder !== null) {
+      setError("Another dictation is already active. Stop or cancel it before starting another.");
+      return false;
+    }
     setError("");
     if (!window.isSecureContext) {
       setError("Microphone access requires localhost or HTTPS.");
-      return;
+      return false;
     }
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setError("This browser does not support microphone recording.");
-      return;
+      return false;
     }
 
+    activeRecorder = owner;
     const recording: Recording = { controller: new AbortController(), audioContext: createAudioContext() };
     active.current = recording;
     setSeconds(0);
@@ -147,10 +182,13 @@ export function useChatDictation({ transcribe, insert, disabled, form }: {
     };
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!isCurrent()) {
-        stream.getTracks().forEach(track => track.stop());
-        return;
+      const signal = request ? AbortSignal.any([request.signal, recording.controller.signal]) : recording.controller.signal;
+      const allowed = () => isCurrent() && (!request || request.isCurrent());
+      const stream = await requestMicrophone(signal, allowed);
+      if (!stream || signal.aborted || !allowed()) {
+        stream?.getTracks().forEach(track => track.stop());
+        fail("The dictation request expired or the question changed. Start dictation again.");
+        return false;
       }
       recording.stream = stream;
       const mimeType = audioTypes.find(type => MediaRecorder.isTypeSupported?.(type));
@@ -168,11 +206,12 @@ export function useChatDictation({ transcribe, insert, disabled, form }: {
         try {
           const audio = new Blob(chunks, { type: chunks.find(chunk => chunk.type)?.type || recorder.mimeType });
           if (!audio.size) throw new Error("No audio was recorded. Try dictating again.");
-          const text = (await transcribe(audio, recording.controller.signal)).trim();
+          const text = await transcribe(audio, recording.controller.signal);
           if (!isCurrent()) return;
-          if (!text) throw new Error("No speech was recognized. Try dictating again.");
+          if (!text.trim()) throw new Error("No speech was recognized. Try dictating again.");
           insert(text);
           active.current = null;
+          activeRecorder = null;
           setPhase("idle");
         } catch (error) {
           fail(error instanceof Error && error.message ? error.message : "Could not transcribe the recording.");
@@ -187,8 +226,10 @@ export function useChatDictation({ transcribe, insert, disabled, form }: {
       }, 250);
       monitorLevel(recording, stream, () => waveform.current);
       setPhase("recording");
+      return true;
     } catch (error) {
       fail(microphoneError(error));
+      return false;
     }
   }
 

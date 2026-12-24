@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Expand, X, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Inbox, Link2, MessageCircleQuestion, Package } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { Expand, X, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Inbox, Link2, LoaderCircle, MessageCircleQuestion, Mic, Package, Square } from "lucide-react";
 import { answerUserQuestion, reviewMediaUrl } from "@/lib/api";
+import { readDictation, transcribe as transcribeAudio } from "@/lib/chat";
 import { useConsoleSelection } from "./console-selection";
 import { useInboxCard, type InboxControl } from "./office-inbox-control";
+import { useChatDictation, type DictationRequest } from "./use-chat-dictation";
 import type { NativeQuestionGroup } from "@/lib/activity";
 import type { UserQuestionAnswers, UserQuestionRequest } from "@/lib/types";
 
@@ -20,6 +22,62 @@ const selectable = {
     }
   }
 };
+
+function useQuestionDictation({ form, disabled, insert }: {
+  form: RefObject<Element | null>;
+  disabled: boolean;
+  insert: (itemId: string, text: string) => void;
+}) {
+  const target = useRef<string | null>(null);
+  const [activeItem, setActiveItem] = useState<string | null>(null);
+  const insertRef = useRef(insert);
+  useLayoutEffect(() => { insertRef.current = insert; }, [insert]);
+  const voice = useChatDictation({
+    transcribe: (audio, signal) => transcribeAudio(audio, signal, readDictation()),
+    insert: text => {
+      if (target.current) insertRef.current(target.current, text);
+    },
+    disabled, form
+  });
+  useEffect(() => {
+    if (voice.phase === "idle" && target.current) {
+      target.current = null;
+      setActiveItem(null);
+    }
+  }, [voice.phase]);
+  async function start(itemId: string, request?: DictationRequest) {
+    if (disabled || voice.phase !== "idle" || target.current) return false;
+    target.current = itemId;
+    setActiveItem(itemId);
+    const started = await voice.start(request);
+    if (!started) {
+      target.current = null;
+      setActiveItem(null);
+    }
+    return started;
+  }
+  return { ...voice, activeItem, start };
+}
+
+function DictationControls({ voice, itemId }: { voice: ReturnType<typeof useQuestionDictation>; itemId: string }) {
+  const active = voice.activeItem === itemId;
+  const busy = voice.phase !== "idle";
+  if (!active) return <div className="question-dictation">
+    <button type="button" aria-label="Dictate a written answer" title="Dictate into the draft" disabled={busy} onClick={() => void voice.start(itemId)}>
+      <Mic size={14} aria-hidden="true" />Dictate
+    </button>
+  </div>;
+  const started = voice.phase === "recording";
+  return <div className="question-dictation" data-recording={started}>
+    <span role="status">
+      {started ? <><span>Recording</span><span aria-hidden="true">{Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")}</span>
+        <span ref={voice.waveform} className="question-waveform" aria-hidden="true"><i /><i /><i /><i /><i /></span></>
+        : <><LoaderCircle size={14} aria-hidden="true" />{voice.phase === "starting" ? "Opening microphone…" : "Transcribing…"}</>}
+    </span>
+    {started && <button type="button" aria-label="Finish dictation" title="Finish dictation" onClick={voice.stop}><Square size={11} fill="currentColor" aria-hidden="true" /></button>}
+    <button type="button" aria-label="Cancel dictation" title="Cancel dictation" onClick={voice.cancel}><X size={14} aria-hidden="true" /></button>
+  </div>;
+}
 
 export function QuestionBadge({ count, avatar = false }: { count: number; avatar?: boolean }) {
   if (!count) return null;
@@ -95,8 +153,8 @@ export function QuestionInbox({ requests, native = [], expanded, onExpandedChang
       </p>}
       {/* Keep each form mounted so paging and live updates preserve unfinished answers. */}
       {pending.map((request, index) => <div key={request.question_id} hidden={index !== page}>
-        {"group" in request ? <NativeCard group={request.group} control={index === page ? officePanel?.control : undefined} /> :
-          <QuestionCard request={request} control={index === page ? officePanel?.control : undefined}
+        {"group" in request ? <NativeCard group={request.group} active={expanded && index === page} control={index === page ? officePanel?.control : undefined} /> :
+          <QuestionCard request={request} active={expanded && index === page} control={index === page ? officePanel?.control : undefined}
             onSelectAgent={onSelectAgent} onAnswered={onAnswered} showReference={inOffice} showFiles={expanded && index === page} />}
       </div>)}
     </div>
@@ -115,9 +173,29 @@ export function QuestionCards({ requests, native, onSelectAgent, onAnswered }: {
   </div>;
 }
 
-function NativeCard({ group, control }: { group: NativeQuestionGroup; control?: InboxControl }) {
+function NativeCard({ group, active = true, control }: { group: NativeQuestionGroup; active?: boolean; control?: InboxControl }) {
   const root = useRef<HTMLElement>(null);
   const [marked, setMarked] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [copied, setCopied] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const draftFields = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const cancelDictation = useRef<() => void>(() => undefined);
+  const dictation = useQuestionDictation({
+    form: root, disabled: !active,
+    insert: (itemId, text) => setDrafts(previous => {
+      const draft = previous[itemId] ?? "";
+      const separator = draft && !/\s$/u.test(draft) ? "\n" : "";
+      return { ...previous, [itemId]: draft + separator + text };
+    })
+  });
+  cancelDictation.current = dictation.cancel;
+  // Some clients provide choices without an opaque reply ID. A local key
+  // lets the user compose a draft without inventing a native delivery target.
+  const draftKeys = group.questions.map(({ nativeId, prompt, options }, index) =>
+    nativeId ?? (prompt || options?.length ? JSON.stringify([index, prompt, options]) : ""));
+  const itemIds = JSON.stringify(draftKeys);
+  useLayoutEffect(() => { cancelDictation.current(); }, [group.activityId, itemIds]);
   useInboxCard(control, {
     root, question_id: group.activityId,
     items: group.questions.map(({ nativeId }) => ({
@@ -130,12 +208,26 @@ function NativeCard({ group, control }: { group: NativeQuestionGroup; control?: 
     }
   });
   const client = { "codex-cli": "Codex CLI", codex: "Codex Desktop", openchamber: "OpenChamber / OpenCode" }[group.source];
+  async function copyDraft(itemId: string) {
+    setCopyError(null);
+    try {
+      await navigator.clipboard.writeText(drafts[itemId] ?? "");
+      setCopied(itemId);
+    } catch {
+      draftFields.current[itemId]?.focus();
+      draftFields.current[itemId]?.select();
+      setCopied(null);
+      setCopyError("Could not copy automatically. Select the draft and use the Copy shortcut.");
+    }
+  }
   return <article ref={root} className="question-card native-question" aria-label={`Pending question in ${client}`}>
     <div className="question-card-owner">
       <QuestionBadge count={1}/><strong>{group.name}</strong>
       <span title={group.project}>{group.project}</span>
     </div>
-    {group.questions.map(({ prompt, options, nativeId }, index) => <section key={nativeId ?? index}>
+    {group.questions.map(({ prompt, options, nativeId }, index) => {
+      const draftKey = draftKeys[index];
+      return <section key={draftKey || index}>
       <h3 dir="auto">{prompt ? <span {...selectable}>{prompt}</span> : "Question pending"}</h3>
       {options?.length ? <ol>{options.map((option, order) => <li key={order}
         data-item-id={nativeId} data-option-id={option.id} data-marked={nativeId && option.id && marked[nativeId] === option.id || undefined}>
@@ -143,8 +235,23 @@ function NativeCard({ group, control }: { group: NativeQuestionGroup; control?: 
         <div {...selectable} dir="auto">{option.label}{option.description && <small>{option.description}</small>}</div>
       </li>)}</ol> : null}
       {nativeId && marked[nativeId] && <small role="status">Selected locally · Not sent to Codex</small>}
-    </section>)}
-    <p>Read only · Answer in {client}</p>
+      {draftKey ? <div className="native-draft">
+        <textarea ref={node => { draftFields.current[draftKey] = node; }} rows={3} maxLength={8000} dir="auto" aria-label="Custom answer draft" placeholder="Write or dictate a custom answer…"
+          value={drafts[draftKey] ?? ""} onChange={event => { setCopied(null); setDrafts(previous => ({ ...previous, [draftKey]: event.target.value })); }} />
+        {active && <DictationControls voice={dictation} itemId={draftKey} />}
+        <div>
+          <button type="button" disabled={!drafts[draftKey] || !drafts[draftKey].trim()} onClick={() => void copyDraft(draftKey)}>
+            {copied === draftKey ? <><Check size={14} aria-hidden="true"/>Copied</> : <><Copy size={14} aria-hidden="true"/>Copy draft</>}
+          </button>
+          <small>Draft only · Not sent to {client}</small>
+        </div>
+        {copyError && <small role="alert">{copyError}</small>}
+      </div> : null}
+    </section>;
+    })}
+    {dictation.error && <p role="alert" className="question-error">{dictation.error}</p>}
+    <p>Answer in {client}. Machiya cannot submit this draft to {client}.
+      If the original question allows a different answer, copy your draft there.</p>
   </article>;
 }
 
@@ -237,12 +344,13 @@ function ReviewMedia({ request, selected, select }: { request: UserQuestionReque
   </section>;
 }
 
-function QuestionCard({ request, onSelectAgent, onAnswered, showReference = false, showFiles = true, control }: {
+function QuestionCard({ request, onSelectAgent, onAnswered, showReference = false, showFiles = true, active = true, control }: {
   request: UserQuestionRequest;
   onSelectAgent?: (request: UserQuestionRequest) => void;
   onAnswered?: (question: UserQuestionRequest) => void;
   showReference?: boolean;
   showFiles?: boolean;
+  active?: boolean;
   control?: InboxControl;
 }) {
   const root = useRef<HTMLFormElement>(null);
@@ -260,10 +368,24 @@ function QuestionCard({ request, onSelectAgent, onAnswered, showReference = fals
     first.options?.length === 1 && first.options[0].id === "seen" ? first.options[0] : null;
   const complete = Boolean(acknowledgment) || request.questions.every(item => (answers[item.id]?.option_ids.length ?? 0) > 0 || Boolean(answers[item.id]?.text.trim()));
   const update = (id: string, patch: Partial<UserQuestionAnswers[string]>) => setAnswers(previous => ({ ...previous, [id]: { ...(previous[id] ?? { option_ids: [], text: "" }), ...patch } }));
+  const cancelDictation = useRef<() => void>(() => undefined);
+  const dictation = useQuestionDictation({
+    form: root, disabled: !pending || submitting || !active || !!request.notice,
+    insert: (id, text) => setAnswers(previous => {
+      const answer = previous[id] ?? { option_ids: [], text: "" };
+      const separator = answer.text && !/\s$/u.test(answer.text) ? "\n" : "";
+      return { ...previous, [id]: { ...answer, text: answer.text + separator + text } };
+    })
+  });
+  cancelDictation.current = dictation.cancel;
+  const cardIdentity = JSON.stringify([request.question_id, request.questions.map(item => item.id), request.attachments?.[fileIndex]?.id]);
+  useLayoutEffect(() => { cancelDictation.current(); }, [cardIdentity]);
 
   useInboxCard(pending && !submitting ? control : undefined, {
     root, question_id: request.question_id,
     items: request.questions.map(({ id }) => ({ id, selected_option_ids: answers[id]?.option_ids ?? [] })),
+    dictate: request.notice ? undefined : dictation.start,
+    dictation_item_id: dictation.activeItem ?? undefined,
     selected_attachment_id: request.attachments?.[fileIndex]?.id,
     audioIds: request.attachments?.filter(entry => entry.mime.startsWith("audio/")).map(entry => entry.id),
     openFile: id => setFileIndex(request.attachments!.findIndex(entry => entry.id === id)),
@@ -278,7 +400,7 @@ function QuestionCard({ request, onSelectAgent, onAnswered, showReference = fals
 
   return <form ref={root} className="question-card" data-question-id={request.question_id} onSubmit={async event => {
     event.preventDefault();
-    if (!pending || !complete || submitting) return;
+    if (!pending || !complete || submitting || dictation.phase !== "idle") return;
     setSubmitting(true); setError(null);
     try {
       const question = await answerUserQuestion(request, acknowledgment
@@ -317,12 +439,15 @@ function QuestionCard({ request, onSelectAgent, onAnswered, showReference = fals
           if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) event.preventDefault();
         }}>{option.label}{option.description ? <small>{option.description}</small> : null}</span></span>
       </label>)}</div> : null}
+      {pending && displayed[item.id]?.option_ids.length ? <button type="button" className="question-custom"
+        onClick={() => update(item.id, { option_ids: [] })}>Clear choices and use only a custom answer</button> : null}
       {pending ? <textarea rows={2} disabled={submitting} maxLength={8000} aria-label={`Written answer: ${item.prompt}`} placeholder={item.options ? "Or write your own answer…" : "Your answer…"}
         value={displayed[item.id]?.text ?? ""} onChange={event => update(item.id, { text: event.target.value })} />
         : displayed[item.id]?.text && <p {...selectable} dir="auto">{displayed[item.id].text}</p>}
+      {pending && active && <DictationControls voice={dictation} itemId={item.id}/>}
     </fieldset>)}
-    {error ? <p role="alert" className="question-error">{error}</p> : null}
-    <footer>{pending ? <button className="question-submit" type="submit" disabled={!complete || submitting}>{submitting ? "Sending…" : acknowledgment ? "Accept" : "Send answer"}</button>
+    {error || dictation.error ? <p role="alert" className="question-error">{error || dictation.error}</p> : null}
+    <footer>{pending ? <button className="question-submit" type="submit" disabled={!complete || submitting || dictation.phase !== "idle"}>{submitting ? "Sending…" : acknowledgment ? "Accept" : "Send answer"}</button>
       : <span className="question-answered"><Check className="size-3.5" />{current.state === "answered" ? acknowledgment ? "Accepted" : "Answer saved" : "Cancelled"}</span>}</footer>
   </form>;
 }

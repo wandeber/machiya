@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import type { DictationRequest } from "./use-chat-dictation";
 import { flushSync } from "react-dom";
 import type { InboxOperation, InboxView } from "../../../mcp/agent-control/src/office-inbox-protocol";
 
@@ -7,6 +8,8 @@ type Card = {
   question_id: string;
   items: InboxView["items"];
   select: (item: string, option: string) => boolean;
+  dictate?: (item: string, request: DictationRequest) => Promise<boolean>;
+  dictation_item_id?: string;
   audioIds?: string[];
   selected_attachment_id?: string;
   openFile?: (id: string) => void;
@@ -38,9 +41,9 @@ function visibleCard(control: InboxControl) {
 }
 
 function snapshot(card: ActiveCard): InboxView {
-  const { question_id, view_id, items, selected_attachment_id } = card;
+  const { question_id, view_id, items, selected_attachment_id, dictation_item_id } = card;
   const audio = card.root.current?.querySelector("audio");
-  return { question_id, view_id, items, selected_attachment_id,
+  return { question_id, view_id, items, selected_attachment_id, dictation_item_id,
     audio: audio ? { playing: !audio.paused && !audio.ended, current_time: audio.currentTime } : undefined };
 }
 
@@ -62,6 +65,26 @@ export async function controlInbox(control: InboxControl, operation: InboxOperat
       .find(el => el.dataset.itemId === item_id && el.dataset.optionId === option_id);
     choice?.scrollIntoView({ block: "nearest", inline: "nearest" });
     return snapshot(current);
+  }
+  if (operation.op === "dictate") {
+    if (!card.dictate) throw new Error("Microphone dictation is available only for managed questions.");
+    const deadline = expiresAt - 250;
+    const isCurrent = () => {
+      const current = visibleCard(control);
+      return Date.now() < deadline && current?.view_id === card.view_id &&
+        current.question_id === operation.question_id && current.items.some(item => item.id === operation.item_id);
+    };
+    if (!isCurrent()) throw new Error(stale);
+    const started = await card.dictate(operation.item_id, {
+      signal: AbortSignal.timeout(Math.max(0, deadline - Date.now())), isCurrent
+    });
+    const current = visibleCard(control);
+    if (!started || current?.view_id !== card.view_id ||
+        !current.items.some(item => item.id === operation.item_id)) {
+      throw new Error("Dictation did not start. Another dictation may already be active, the question may have changed, or microphone access failed.");
+    }
+    const { audio: _audio, ...view } = snapshot(current);
+    return { ...view, dictation_item_id: operation.item_id };
   }
 
   const ids = card.audioIds ?? [];

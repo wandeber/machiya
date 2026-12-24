@@ -22,7 +22,7 @@ const deliveryContent = questionContent.extend({
     questions: z.array(questionItem.extend({ prompt: z.string().max(4000) })).length(1)
 }).refine(value => value.questions[0]?.prompt.trim() || value.review_files?.length, "Deliver text or at least one file.");
 export const userQuestionAnswersSchema = z.record(z.object({
-    option_ids: z.array(z.string().min(1).max(80)).max(8).default([]), text: z.string().trim().max(8000).default("")
+    option_ids: z.array(z.string().min(1).max(80)).max(8).default([]), text: z.string().max(8000).default("")
 }).strict());
 /** Answers belong to a durable request, never an unsolicited new worker turn. */
 export class UserQuestions {
@@ -115,7 +115,7 @@ export class UserQuestions {
         return this.store.immediateTransaction(() => {
             const request = this.get(id);
             const answers = userQuestionAnswersSchema.parse(input);
-            if (request.notice && (answers.reply?.text || answers.reply?.option_ids[0] !== "seen")) {
+            if (request.notice && (answers.reply?.text.trim() || answers.reply?.option_ids[0] !== "seen")) {
                 throw new ControllerError("A delivery only accepts acknowledgment with option_id 'seen'.", "tool_error");
             }
             if (Object.keys(answers).length !== request.questions.length || Object.keys(answers).some(key => !request.questions.some(item => item.id === key)))
@@ -123,7 +123,7 @@ export class UserQuestions {
             const canonical = {};
             for (const item of request.questions) {
                 const answer = answers[item.id];
-                if (!answer || (!answer.text && !answer.option_ids.length) || (!item.multiple && answer.option_ids.length > 1) || new Set(answer.option_ids).size !== answer.option_ids.length || answer.option_ids.some(id => !item.options?.some(option => option.id === id)))
+                if (!answer || (!answer.text.trim() && !answer.option_ids.length) || (!item.multiple && answer.option_ids.length > 1) || new Set(answer.option_ids).size !== answer.option_ids.length || answer.option_ids.some(id => !item.options?.some(option => option.id === id)))
                     throw new ControllerError("Choose a valid option or provide a written answer for each question.", "tool_error");
                 canonical[item.id] = { option_ids: [...answer.option_ids].sort(), text: answer.text };
             }

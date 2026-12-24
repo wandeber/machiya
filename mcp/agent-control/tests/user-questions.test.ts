@@ -11,9 +11,10 @@ import { CodexThreadAdapter } from "../src/adapters/codex-thread-adapter.js";
 import { AdapterRegistry } from "../src/adapters/registry.js";
 import { withMcpCaller } from "../src/core/caller-context.js";
 import { handleTool } from "../src/tools/handlers.js";
-import { inboxSendSchema } from "../src/tools/questions.js";
+import { inboxReplySchema, inboxSendSchema, QUESTION_TOOLS } from "../src/tools/questions.js";
 import { startControlServer } from "../src/control-server.js";
 import { UserQuestions } from "../src/core/user-questions.js";
+import { inboxOperationSchema, inboxViewSchema } from "../src/office-inbox-protocol.js";
 
 let root: string, store: SqliteStore, controller: AgentController;
 const auth = { adminKey: "question-test-admin" };
@@ -60,6 +61,40 @@ describe("personal inbox", () => {
     withMcpCaller(voice, () => controller.replyInbox({ question_id, option_id: "seen" }));
     expect(controller.pendingConsoleQuestions()).toEqual([other]);
     expect((await withMcpCaller(sender, () => controller.sendInbox(delivery))).question).toMatchObject({ question_id, state: "answered" });
+  });
+
+  it("preserves custom replies literally while rejecting empty text and keeping option annotations", async () => {
+    const exact = "  First line\nSecond line \t\n";
+    expect(inboxReplySchema.parse({ question_id: `question_${"a".repeat(20)}`, text: exact }).text).toBe(exact);
+    expect(inboxReplySchema.safeParse({ question_id: `question_${"a".repeat(20)}`, text: " \n" }).success).toBe(false);
+    const nativeSchema = QUESTION_TOOLS.find(tool => tool.name === "inbox_native_record")!.schema;
+    const nativeInput = { activity_id: "codex:operator", native_id: `native_${"b".repeat(64)}` };
+    expect(nativeSchema.parse({ ...nativeInput, text: exact }).text).toBe(exact);
+    expect(nativeSchema.safeParse({ ...nativeInput, text: " \n" }).success).toBe(false);
+    expect(nativeSchema.safeParse({ ...nativeInput, text: exact, option_id: "1" }).success).toBe(false);
+
+    const { question } = await withMcpCaller(sender, () => controller.sendInbox({ ...input, request_key: "literal-custom" }));
+    expect(() => withMcpCaller(voice, () => controller.replyInbox({ question_id: question.question_id, text: " \n" })))
+      .toThrow("valid option or provide");
+    withMcpCaller(voice, () => controller.replyInbox({ question_id: question.question_id, text: exact }));
+    expect(withMcpCaller(sender, () => controller.getUserQuestion(question.question_id, {})).answers?.reply).toEqual({ option_ids: [], text: exact });
+
+    const annotated = (await withMcpCaller(sender, () => controller.sendInbox({ ...input, request_key: "literal-option" }))).question;
+    const note = "  Keep the blue.\n";
+    withMcpCaller(voice, () => controller.replyInbox({ question_id: annotated.question_id, option_id: "blue", text: note }));
+    expect(withMcpCaller(sender, () => controller.getUserQuestion(annotated.question_id, {})).answers?.reply).toEqual({ option_ids: ["blue"], text: note });
+  });
+
+  it("bounds local dictation to an exact card item and never adds draft or audio fields to the protocol", async () => {
+    const view_id = "00000000-0000-4000-8000-000000000001";
+    const question_id = `question_${"a".repeat(20)}`;
+    expect(inboxOperationSchema.parse({ op: "dictate", view_id, question_id, item_id: "reply" }))
+      .toEqual({ op: "dictate", view_id, question_id, item_id: "reply" });
+    expect(inboxOperationSchema.safeParse({ op: "dictate", view_id, question_id, item_id: "reply", text: "secret" }).success).toBe(false);
+    expect(inboxViewSchema.safeParse({ view_id, question_id, items: [{ id: "reply", selected_option_ids: [] }], dictation_item_id: "reply", text: "secret" }).success).toBe(false);
+    await expect(withMcpCaller(voice, () => handleTool(controller, "inbox_dictate", {
+      console: "desktop", view_id, question_id: "codex:voice", item_id: `native_${"b".repeat(64)}`
+    }))).resolves.toMatchObject({ status: "unavailable", message: expect.stringContaining("only for managed questions") });
   });
 
   it("delivers a worker's requested files as local snapshots, with unrecognized content download-only", async () => {
@@ -116,7 +151,7 @@ describe("personal inbox", () => {
     for (const caller of [undefined, child, sender]) {
       await expect(withMcpCaller(caller, () => controller.listInbox())).rejects.toThrow("operator");
       expect(() => withMcpCaller(caller, () => controller.replyInbox({ question_id, option_id: "seen" }))).toThrow("operator");
-      for (const name of ["inbox_view", "inbox_select", "inbox_play", "inbox_native_record", "inbox_native_deliveries", "inbox_native_confirm"]) {
+      for (const name of ["inbox_view", "inbox_select", "inbox_dictate", "inbox_play", "inbox_native_record", "inbox_native_deliveries", "inbox_native_confirm"]) {
         await expect(withMcpCaller(caller, () => handleTool(controller, name, {}))).rejects.toThrow("operator");
       }
     }

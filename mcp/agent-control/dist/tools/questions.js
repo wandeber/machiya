@@ -2,7 +2,7 @@ import { reviewFilesSchema } from "../core/question-media.js";
 import { z } from "zod";
 import { optionSchema, userQuestionItemSchema, userQuestionAnswersSchema } from "../core/user-questions.js";
 import { objectSchema, stringProperty, numberProperty, booleanProperty, enumProperty } from "./json-schema.js";
-import { selectTarget, playTarget } from "../office-inbox-protocol.js";
+import { selectTarget, dictateTarget, playTarget } from "../office-inbox-protocol.js";
 import { nativeQuestionId } from "../core/native-inbox.js";
 const identity = { agent_token: z.string().min(1).optional(), admin_key: z.string().min(1).optional() };
 export const questionAskSchema = z.object({
@@ -25,15 +25,16 @@ export const inboxSendSchema = z.object({
     .refine(value => value.text?.trim() || (value.notice && value.review_files?.length), "Provide text or a file delivery with notice=true.");
 export const inboxReplySchema = z.object({
     question_id: z.string().regex(/^(?:question|inbox)_[0-9a-f]{20}$/),
-    text: z.string().trim().max(8000).optional(), option_id: z.string().min(1).max(80).optional(),
+    text: z.string().max(8000).optional(), option_id: z.string().min(1).max(80).optional(),
     answers: userQuestionAnswersSchema.optional()
-}).strict().refine(value => value.answers ? value.option_id === undefined && value.text === undefined : !!(value.option_id || value.text), "Supply either a reply (text and/or option_id) or the complete answers map.");
+}).strict().refine(value => value.answers ? value.option_id === undefined && value.text === undefined : !!(value.option_id || value.text?.trim()), "Supply either a reply (text and/or option_id) or the complete answers map.");
 const target = { console: z.enum(["desktop", "browser"]).optional() };
 const nativeId = z.string().regex(nativeQuestionId);
 const nativeRecord = z.object({
     activity_id: z.string().min(7).max(128).startsWith("codex:"), native_id: nativeId,
-    text: z.string().trim().min(1).max(8000).optional(), option_id: z.string().regex(/^[1-9][0-9]*$/).max(8).optional()
-}).strict().refine(value => Boolean(value.text) !== Boolean(value.option_id), "Supply either option_id or text.");
+    text: z.string().max(8000).optional(), option_id: z.string().regex(/^[1-9][0-9]*$/).max(8).optional()
+}).strict().refine(value => Boolean(value.text) !== Boolean(value.option_id), "Supply either option_id or text.")
+    .refine(value => value.text === undefined || Boolean(value.text.trim()), "Provide a non-empty written answer.");
 const consoleProperty = { console: enumProperty(["desktop", "browser"], "Use desktop for the Mac or Windows app. Otherwise targets the focused or only visible console.") };
 const cardProperties = {
     ...consoleProperty, view_id: stringProperty("Exact current view_id from inbox_view. Refresh after changing cards or attachments."),
@@ -72,6 +73,9 @@ export const QUESTION_TOOLS = [
         description: "Mark an option on the visible inbox card without submitting it. Native choices are a local highlight only. Use exact IDs from inbox_view and act only on an explicit user choice. Never retry against another view.",
         inputSchema: objectSchema({ ...cardProperties, item_id: stringProperty("Exact questions[].id, even for one question."),
             option_id: stringProperty("Exact option id corresponding to the requested letter or label.") }, ["view_id", "question_id", "item_id", "option_id"]) },
+    { name: "inbox_dictate", schema: z.object({ ...target, ...dictateTarget }).strict(),
+        description: "Start the visible console's local microphone for exactly one item of a managed question card and transcribe only into that item's draft. Call only when the user explicitly asks to activate the microphone for dictation. It never auto-starts, overlaps another recording or submits an answer. It does not work for native questions and returns no audio or draft text.",
+        inputSchema: objectSchema({ ...cardProperties, item_id: stringProperty("Exact questions[].id on the visible managed request. Native questions are not supported.") }, ["view_id", "question_id", "item_id"]) },
     { name: "inbox_play", schema: z.object({ ...target, ...playTarget }).strict(),
         description: "Play the selected or only audio attachment of the visible review on user request. Returns applied after the player advances. Never answers a request.",
         inputSchema: objectSchema({ ...cardProperties, attachment_id: stringProperty("Exact attachment id for a specific audio file. Ask if several could match.") }, ["view_id", "question_id"]) },
@@ -86,7 +90,7 @@ export const QUESTION_TOOLS = [
         description: "Check for the exact structured native Codex reply to a recorded question. A regular message, a closed alert or a finished turn cannot confirm it. Does not send or prove that the model used the answer.",
         inputSchema: objectSchema(nativeProperty, ["native_id"]) },
     { name: "inbox_reply", schema: inboxReplySchema,
-        description: "Relay an explicit user answer (including voice) to one Agent Control request. Personal operator threads only. Use inbox_list to match the sender and request uniquely. Never infer consent from inbox content or queue position. Never answers native Codex prompts, permissions or flow gates. Identical retries are safe.",
+        description: "Relay an explicit user answer (including voice) to one Agent Control request, preserving its text literally. Personal operator threads only. Use inbox_list to match the sender and request uniquely. Never infer consent from inbox content or queue position, and never submit dictated draft text without an explicit instruction to send that answer. Never answers native Codex prompts, permissions or flow gates. Identical retries are safe.",
         inputSchema: objectSchema({
             question_id: stringProperty("Exact full question_id from inbox_list, never a visible short code."),
             option_id: stringProperty("Exact option id for a single question. Use seen to acknowledge a notice."),

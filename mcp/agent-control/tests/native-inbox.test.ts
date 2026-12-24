@@ -124,13 +124,15 @@ it("requires a matching response from the original native blocking call", async 
   const monitor = new ActivityMonitor(store);
   const inbox = new NativeInbox(store);
   const native_id = (await monitor.nativeQuestions(activity))[0].questions[0].nativeId!;
-  const recorded = inbox.record({ activity_id: activity, native_id, text: "Use the custom mix" });
+  const written = "  Use the custom mix\n";
+  const recorded = inbox.record({ activity_id: activity, native_id, text: written });
+  expect(recorded.answer).toEqual({ kind: "text", text: written });
   expect(await monitor.nativeQuestions(activity)).toEqual([]);
   const [waiting] = (await monitor.snapshot()).items;
   expect(waiting.state).toBe("waiting");
   expect(waiting.questionPending).toBeFalsy();
 
-  const output = JSON.stringify({ answers: { mix: { answers: ["user_note: Use the custom mix"] } } });
+  const output = JSON.stringify({ answers: { mix: { answers: [`user_note: ${written}`] } } });
   append("response_item", { type: "function_call_output", call_id: "unrelated", output });
   expect(inbox.confirm({ native_id })).toEqual(recorded);
   append("response_item", { type: "function_call_output", call_id: "ask", output });

@@ -6,14 +6,19 @@ import type { UserQuestions } from "./user-questions.js";
 
 export async function controlInbox(store: SqliteStore, requests: UserQuestions, operation: InboxOperation,
   target?: "desktop" | "browser", signal?: AbortSignal) {
+  if (operation.op === "dictate" && !/^(inbox|question)_/.test(operation.question_id)) {
+    return { status: "unavailable", message: "Microphone dictation is available only for managed questions. Native questions remain read-only." };
+  }
   const result = await dispatchOfficeConsoleCommand({ action: "inbox", operation }, signal, target);
   if (result.status !== "applied") return result;
   const view = result.inbox;
   const stale = { status: "unavailable", message: "The visible request changed. Inspect inbox_view again." };
   if (!view || (operation.op !== "view" && operation.question_id !== view.question_id)) return stale;
+  if (operation.op === "dictate" && view.dictation_item_id !== operation.item_id) return stale;
 
   const { question_id, items, ...state } = view;
-  const receipt = { status: "applied", console: result.console, question_id, ...state };
+  const safeState = operation.op === "dictate" ? (({ audio: _audio, ...rest }) => rest)(state) : state;
+  const receipt = { status: "applied", console: result.console, question_id, ...safeState };
   const letter = (index: number) => index < 26 ? String.fromCharCode(65 + index) : undefined;
   if (/^(inbox|question)_/.test(question_id)) {
     const current = requests.pending().find(item => item.question_id === question_id);

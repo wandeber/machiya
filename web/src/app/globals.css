@@ -1950,6 +1950,18 @@ select {
 .question-options input { flex: none; margin-top: 3px; accent-color: #0f766e; }
 .question-options label > span { min-width: 0; }
 .question-options small { display: block; font-size: 10px; color: var(--muted); line-height: 1.5; margin-top: 3px; }
+.question-custom { display: block; margin: 0 0 7px; padding: 0; border: 0; background: transparent; color: #0f766e; font-size: 10px; text-decoration: underline; cursor: pointer; }
+.question-dictation { display: flex; align-items: center; gap: 4px; min-height: 28px; margin-top: 6px; color: var(--muted); font-size: 10px; }
+.question-dictation > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.question-dictation > button, .native-draft > div > button { display: inline-flex; align-items: center; gap: 5px; min-height: 27px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--foreground); font-size: 10px; font-weight: 600; cursor: pointer; }
+.question-dictation > button:hover, .native-draft > div > button:hover:enabled { background: color-mix(in srgb, var(--foreground) 9%, var(--raised)); }
+.question-dictation > button:disabled, .native-draft > div > button:disabled { opacity: .5; cursor: default; }
+.question-dictation[data-recording="true"] { color: #b91c1c; }
+.question-waveform { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+.question-waveform i { width: 2px; height: calc(4px + var(--signal, 0) * 9px); min-height: 3px; border-radius: 2px; background: currentColor; }
+.native-draft { display: grid; gap: 6px; margin-top: 10px; }
+.native-draft > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.native-draft small { margin: 0; font-size: 10px; }
 .question-card textarea { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; max-height: 150px; border: 1px solid var(--line); border-radius: 7px; padding: 8px; font: inherit; font-size: 12px; background: var(--panel-solid, white); color: inherit; }
 .question-card textarea:focus { outline: 2px solid #5eead4; outline-offset: 1px; }
 .question-card footer { display: flex; justify-content: flex-end; }

@@ -33,9 +33,10 @@ export async function handleTool(controller, name, input, signal) {
         case "inbox_list": return controller.listInbox();
         case "inbox_view":
         case "inbox_select":
+        case "inbox_dictate":
         case "inbox_play": {
             const { console: target, ...fields } = input;
-            const op = name === "inbox_view" ? "view" : name === "inbox_select" ? "select" : "play";
+            const op = name === "inbox_view" ? "view" : name === "inbox_select" ? "select" : name === "inbox_dictate" ? "dictate" : "play";
             return controller.controlInbox({ ...fields, op }, target, signal);
         }
         case "inbox_native_record": return controller.nativeInbox().record(input);

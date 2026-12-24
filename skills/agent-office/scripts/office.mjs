@@ -15,7 +15,7 @@ const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const maxSpriteBytes = 2 * 1024 * 1024;
 const inboxTools = new Set([
-  "inbox_send", "inbox_list", "inbox_reply", "inbox_view", "inbox_select", "inbox_play",
+  "inbox_send", "inbox_list", "inbox_reply", "inbox_view", "inbox_select", "inbox_dictate", "inbox_play",
   "inbox_native_record", "inbox_native_deliveries", "inbox_native_confirm", "question_get", "question_wait"
 ]);
 const configurationTools = new Set([
