@@ -34,6 +34,37 @@ function sharedUsageWindows(group) {
         ? { ...window, label: `${window.label} · ${harness === "codex" ? "Codex Desktop" : "Codex CLI"}` }
         : window);
 }
+function sharedBankedResets(group) {
+    const readings = group.flatMap(({ meter }) => meter.bankedResets ? [meter.bankedResets] : []);
+    if (!readings.length)
+        return;
+    const availableCount = readings[0].availableCount;
+    if (readings.some(reset => reset.availableCount !== availableCount))
+        return;
+    const detailed = readings.filter(reset => reset.expirations === undefined || reset.expirations.length <= availableCount);
+    if (!detailed.length)
+        return { availableCount };
+    const best = detailed.reduce((current, candidate) => (candidate.expirations?.length ?? -1) > (current.expirations?.length ?? -1) ? candidate : current);
+    if (!best.expirations)
+        return { availableCount };
+    // Two clients can have the same count but conflicting expiration dates.
+    // Never combine separate snapshots into a list of unrelated credits.
+    const frequencies = new Map();
+    for (const date of best.expirations)
+        frequencies.set(date, (frequencies.get(date) ?? 0) + 1);
+    for (const reading of detailed) {
+        if (reading === best || !reading.expirations)
+            continue;
+        const remaining = new Map(frequencies);
+        for (const date of reading.expirations) {
+            const n = remaining.get(date);
+            if (!n)
+                return { availableCount };
+            remaining.set(date, n - 1);
+        }
+    }
+    return { availableCount, expirations: best.expirations };
+}
 /** Link only readings with a verified billing owner. Raw identities stay on the server. */
 export function groupCodexQuotaReadings(readings) {
     const groups = [];
@@ -51,10 +82,16 @@ export function groupCodexQuotaReadings(readings) {
             return first;
         const sources = group.map(({ meter }) => ({ harness: meter.harness, accountLabel: meter.accountLabel, status: meter.status }));
         const windows = sharedUsageWindows(group);
-        const status = windows.length === 0 ? "unavailable"
+        const bankedResets = sharedBankedResets(group);
+        const status = windows.length === 0 ? bankedResets ? "partial" : "unavailable"
             : windows.every(window => window.percent !== undefined && window.resetsAt) ? "available" : "partial";
         const accountLabel = group.find(reading => reading.configuredLabel)?.configuredLabel ?? first.accountLabel
             ?? group.find(reading => reading.meter.accountLabel)?.meter.accountLabel;
-        return { ...first, accountLabel, status, sources, windows, note: windows.length ? undefined : first.note };
+        const result = { ...first, accountLabel, status, sources, windows, note: windows.length ? undefined : first.note };
+        if (bankedResets)
+            result.bankedResets = bankedResets;
+        else
+            delete result.bankedResets;
+        return result;
     });
 }

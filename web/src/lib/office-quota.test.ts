@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { QuotaMeter } from "../../../mcp/agent-control/src/usage/types";
 import { defaultPreferences, parseOfficePreferences } from "./office-preferences";
-import { billboardLimits, quotaForSession, nextBillboardChange, prioritizePlan } from "./office-quota";
+import { billboardLimits, formatBankedResetExpiration, quotaForSession, nextBillboardChange, prioritizePlan } from "./office-quota";
 
 it("selects the quota for the harness and provider that started the turn", () => {
   const accounts: QuotaMeter[] = [
@@ -127,4 +127,12 @@ it("resolves a named CLI profile in a shared meter and rejects ambiguous matches
   expect(quotaForSession([second], session)).toBeUndefined();
   expect(quotaForSession([second, account], { ...session, source: "codex" })?.id).toBe("one");
   expect(quotaForSession([second, account, { ...account, id: "duplicate" }], session)).toBeUndefined();
+});
+
+it("formats banked reset expirations in the user's local time zone", () => {
+  const label = formatBankedResetExpiration("2026-12-17T00:00:00.000Z", "en-US", "Asia/Tokyo");
+  expect(label).toContain("Dec 17, 2026");
+  expect(label).toContain("9:00");
+  expect(label).toMatch(/GMT\+9|JST/);
+  expect(formatBankedResetExpiration("not-a-date", "en-US", "UTC")).toBeUndefined();
 });

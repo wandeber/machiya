@@ -49,6 +49,12 @@ export interface QuotaWindow {
   unlimited?: true;
 }
 
+export interface BankedResets {
+  availableCount: number;
+  /** Undefined when the provider omits reset details; null means no expiration. */
+  expirations?: (string | null)[];
+}
+
 export type QuotaHarness = "codex" | "codex-cli" | "openchamber" | "opencode";
 
 export interface QuotaSource {
@@ -69,6 +75,7 @@ export interface QuotaMeter extends UsageCoverage {
   activeAccount?: true;
   plan?: string;
   windows: QuotaWindow[];
+  bankedResets?: BankedResets;
 }
 
 export type UsageDays = 1 | 7 | 30;

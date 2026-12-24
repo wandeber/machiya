@@ -270,6 +270,15 @@ and the supported connections listed by OpenChamber. Desktop uses its current lo
 App Server. Machiya queries each CLI profile with a short-lived App Server.
 Only account metadata and usage windows are requested. Authentication stays with Codex.
 
+For ChatGPT accounts, the same read-only App Server response can report banked reset
+counts and expirations. Machiya displays these separately from usage windows, keeps
+only counts and normalized expiration times, and never requests redemption or exposes
+reset IDs, titles, or descriptions. When clients disagree on a count for the same
+verified account and workspace, Machiya marks it unavailable. If only dates
+conflict, it keeps the count and omits the disputed dates.
+Expiration times use the browser's local time zone. Accounts that do not report this
+data are distinguished from an explicit zero.
+
 The desktop app reads the Codex Desktop index and control socket in `~/.codex`.
 Set `MACHIYA_DESKTOP_CODEX_HOME` when Codex Desktop itself uses a different
 directory. An inherited `CODEX_HOME` is discovered as a CLI profile. To include

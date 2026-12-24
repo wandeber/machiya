@@ -146,6 +146,8 @@
 .limit[data-low] .quota { color: #ffabb7; text-shadow: 0 0 9px #f86e8858, 0 2px #351835; }
 .limit:first-child .quota { font-size: clamp(20px, 18cqw, 30px); }
 .limit:first-child .quota[data-unlimited] { font-size: clamp(17px, 13cqw, 21px); }
+.bankedResets { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 3px; padding: 3px 4px; border-top: 1px solid #65ad9b50; color: #aec8d4; font-size: 9px; line-height: 1.15; }
+.bankedResets strong { color: #a7ffcf; font: 800 11px/1.1 ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .window { min-width: 0; color: #d3ecdf; font-size: 11px; font-weight: 750; line-height: 1.15; overflow-wrap: anywhere; }
 .mount .limit time { color: #aec8d4; font-size: 9px; font-weight: 550; line-height: 1.15; overflow-wrap: anywhere; }
 .usage { display: grid; min-width: 0; margin-top: 5px; border-top: 1px solid #65ad9b58; }

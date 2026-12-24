@@ -81,6 +81,43 @@ function maskedEmail(value) {
 function identityValue(value) {
     return typeof value === "string" && /^[^\s\u0000-\u001f\u007f]{1,512}$/u.test(value) ? value : undefined;
 }
+function codexBankedResets(payload, workspace) {
+    const result = record(payload);
+    const suppliedAccountId = result?.accountId;
+    if (suppliedAccountId != null) {
+        const accountId = identityValue(suppliedAccountId);
+        if (!accountId || !workspace || accountId !== workspace)
+            return;
+    }
+    const resetCredits = record(result?.rateLimitResetCredits);
+    if (!resetCredits)
+        return;
+    const availableCount = resetCredits.availableCount;
+    if (typeof availableCount !== "number" || !Number.isSafeInteger(availableCount) || availableCount < 0)
+        return;
+    if (availableCount === 0)
+        return { availableCount, expirations: [] };
+    if (!Array.isArray(resetCredits.credits))
+        return { availableCount };
+    // Details may be capped. Keep the provider's count and never serialize credit identifiers.
+    const seen = new Set();
+    const expirations = resetCredits.credits.flatMap(value => {
+        const credit = record(value);
+        if (credit?.status !== "available")
+            return [];
+        const seconds = credit.expiresAt;
+        if (seconds !== null && (typeof seconds !== "number" || !Number.isSafeInteger(seconds) ||
+            seconds <= 0 || seconds > 253402300799))
+            return []; // Unix seconds through 9999-12-31.
+        if (typeof credit.id === "string" && credit.id) {
+            if (seen.has(credit.id))
+                return [];
+            seen.add(credit.id);
+        }
+        return [seconds === null ? null : new Date(seconds * 1000).toISOString()];
+    });
+    return expirations.length > availableCount ? { availableCount } : { availableCount, expirations };
+}
 function routingOrigin(value) {
     if (typeof value !== "string")
         return;
@@ -150,8 +187,14 @@ async function readCodexQuota(client, meter, owned = false) {
         const plan = snapshot.plan ? CODEX_PLANS.get(snapshot.plan.toLowerCase()) ?? snapshot.plan : undefined;
         const accountReading = { ...meter, accountLabel: meter.accountLabel ?? workspaceLabel(snapshot.account.workspaceName) ?? maskedEmail(snapshot.email), plan };
         const quota = await client.requestConnected("account/rateLimits/read", null).catch(() => undefined);
+        const reportedWorkspace = record(quota)?.accountId;
+        if (snapshot.workspace && reportedWorkspace != null && reportedWorkspace !== snapshot.workspace) {
+            return unavailable(meter, "Codex returned limits for a different workspace.");
+        }
         const windows = codexWindowReadings(quota);
-        if (authModes.size || owned || snapshot.owner) {
+        const bankedResets = codexBankedResets(quota, snapshot.workspace);
+        const resetReading = bankedResets ? { ...accountReading, bankedResets } : accountReading;
+        if (authModes.size || owned || snapshot.owner || bankedResets) {
             // A late account notification can be the initial snapshot. Compare the owner in memory only.
             const current = await readCodexAccount(client);
             const compatible = [...authModes].every(mode => mode === "chatgpt" || mode === "chatgptAuthTokens")
@@ -163,10 +206,12 @@ async function readCodexQuota(client, meter, owned = false) {
             }
         }
         const evidence = { owner: snapshot.owner, configuredLabel: meter.accountLabel };
-        if (!windows.length)
-            return { ...evidence, ...unavailable(accountReading, "Codex returned no usage windows for this account.") };
+        if (!windows.length) {
+            const reading = unavailable(resetReading, "Codex returned no usage windows for this account.");
+            return { ...evidence, meter: bankedResets ? { ...reading.meter, status: "partial" } : reading.meter };
+        }
         const status = windows.every(({ window }) => window.percent !== undefined && window.resetsAt) ? "available" : "partial";
-        return { ...evidence, windows, meter: { ...accountReading, status, windows: windows.map(reading => reading.window) } };
+        return { ...evidence, windows, meter: { ...resetReading, status, windows: windows.map(reading => reading.window) } };
     }
     catch {
         return unavailable(meter, "Codex could not read the ChatGPT account limits.");

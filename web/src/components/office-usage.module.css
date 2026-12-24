@@ -96,6 +96,13 @@
 .savedAccounts li > .accountNote { margin-top: 0; }
 .accountNote { margin-top: 5px; line-height: 1.45; }
 .unavailable { color: var(--subtle); font-size: 12px; font-weight: 600; }
+.bankedResets { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.bankedResets h5 { color: var(--subtle); font-size: 11px; font-weight: 650; }
+.bankedResetCount { margin-top: 3px; font-size: 12px; }
+.bankedResetCount strong { font-variant-numeric: tabular-nums; }
+.bankedResets ul { display: grid; gap: 3px; margin-top: 5px; color: var(--subtle); font-size: 11px; }
+.bankedResets li { display: flex; align-items: center; gap: 4px; }
+.bankedResets time { font-variant-numeric: tabular-nums; }
 .window { padding-top: 8px; }
 .window > div:first-child, .windowMeta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 10px; }
 .window strong, .remaining { font-size: 12px; font-weight: 600; }

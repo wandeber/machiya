@@ -90,6 +90,16 @@ export function isNativeCodexQuota(meter: QuotaMeter) {
   return quotaHarnesses(meter).some(harness => harness === "codex" || harness === "codex-cli");
 }
 
+export function formatBankedResetExpiration(value: string, locale?: string, timeZone?: string) {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return;
+  const options: Intl.DateTimeFormatOptions = {
+    year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+  };
+  if (timeZone) options.timeZone = timeZone;
+  return new Intl.DateTimeFormat(locale, options).format(timestamp);
+}
+
 export function quotaForSession(accounts: readonly QuotaMeter[], session: Pick<ActivityItem, "source" | "provider" | "codexProfile">) {
   const { source, codexProfile } = session;
   if (source === "codex" || source === "codex-cli") {

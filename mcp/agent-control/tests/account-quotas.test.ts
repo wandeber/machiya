@@ -48,7 +48,26 @@ afterEach(() => vi.unstubAllEnvs());
 const chatgptAccount = { type: "chatgpt", planType: "pro", email: "private@example.test" };
 
 async function serveCodexAccountUpdate(nextAccount: typeof chatgptAccount,
-  update: { authMode: string | null; planType: string | null } = { authMode: "chatgpt", planType: "pro" }) {
+  update: { authMode: string | null; planType: string | null } = { authMode: "chatgpt", planType: "pro" },
+  rateLimits: Record<string, unknown> = {
+    accountId: "private-workspace",
+    rateLimits: { primary: { usedPercent: 99, windowDurationMins: 300, resetsAt: resetMs / 1000 } },
+    rateLimitsByLimitId: { codex: {
+      primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: resetMs / 1000 },
+      secondary: { usedPercent: 45, windowDurationMins: 10_080, resetsAt: resetMs / 1000 }
+    } },
+    rateLimitResetCredits: {
+      availableCount: 3,
+      credits: [
+        { id: "private-reset-one", resetType: "codexRateLimits", status: "available", expiresAt: resetMs / 1000 + 3600,
+          grantedAt: resetMs / 1000, title: "private title", description: "private description" },
+        { id: "private-reset-two", resetType: "unknown", status: "available", expiresAt: null,
+          grantedAt: resetMs / 1000, title: null, description: null },
+        { id: "private-reset-three", resetType: "codexRateLimits", status: "redeeming", expiresAt: resetMs / 1000 + 7200,
+          grantedAt: resetMs / 1000, title: "private title", description: "private description" }
+      ]
+    }
+  }) {
   const home = isolateHome();
   const directory = join(home, ".codex/app-server-control");
   mkdirSync(directory, { recursive: true });
@@ -59,14 +78,12 @@ async function serveCodexAccountUpdate(nextAccount: typeof chatgptAccount,
     client.on("message", raw => {
       const { id, method, params } = JSON.parse(String(raw));
       if (id === undefined) return;
-      const primary = { usedPercent: 0, windowDurationMins: 300, resetsAt: resetMs / 1000 };
       const results: Record<string, unknown> = {
         initialize: {},
-        "account/read": params?.refreshToken === false ? { account } : {},
-        "account/rateLimits/read": {
-          rateLimits: { primary: { ...primary, usedPercent: 99 } },
-          rateLimitsByLimitId: { codex: { primary, secondary: { usedPercent: 45, windowDurationMins: 10_080, resetsAt: resetMs / 1000 } } }
-        }
+        "account/read": params?.refreshToken === false ? { account,
+          workspaceRouting: { chatgptAccountId: "private-workspace", backendOrigin: "https://example.test" },
+          userId: "private-user" } : {},
+        "account/rateLimits/read": rateLimits
       };
       if (method === "account/rateLimits/read") {
         account = nextAccount;
@@ -93,7 +110,7 @@ it.runIf(process.platform !== "win32")("accepts a late update for the same Codex
       { provider: "openai", status: "available", plan: "Pro", windows: [
         { label: "5-hour", unit: "%", percent: 0, percentKind: "used", resetsAt: reset },
         { label: "Weekly", unit: "%", percent: 45, percentKind: "used", resetsAt: reset }
-      ] },
+      ], bankedResets: { availableCount: 3, expirations: [new Date(resetMs + 3_600_000).toISOString(), null] } },
       { provider: "opencode-go", status: "partial", windows: [
         { label: "5-hour rolling", unit: "%", percent: 35.5, percentKind: "used", resetsAt: reset },
         { label: "Weekly", unit: "%", resetsAt: reset }
@@ -101,7 +118,9 @@ it.runIf(process.platform !== "win32")("accepts a late update for the same Codex
       { provider: "github-copilot", status: "unavailable", windows: [] }
     ]);
     expect(quotas[1].windows[1]).not.toHaveProperty("percent");
-    expect(JSON.stringify(quotas)).not.toContain("private");
+    const result = JSON.stringify(quotas);
+    expect(result).not.toContain("private");
+    expect(result).not.toContain("description");
   } finally {
     await closeSocket();
     await new Promise<void>(resolve => goServer.close(() => resolve()));
@@ -202,6 +221,50 @@ it("keeps the most restrictive comparable quota, includes other available window
   expect(groupCodexQuotaReadings([{ ...desktop, owner: sharedWorkspace }, { ...cli, owner: sharedWorkspace }])).toHaveLength(2);
   expect(groupCodexQuotaReadings([{ ...desktop, owner: { ...owner, user: "user-a" } },
     { ...cli, owner: { ...owner, user: "user-b" } }])).toHaveLength(2);
+});
+
+it("keeps one coherent banked reset reading per shared account", () => {
+  const owner = { origin: "https://example.test", workspace: "workspace-id", plan: "pro", email: "private@example.test" };
+  const reading = (id: string, harness: "codex" | "codex-cli", bankedResets?: CodexQuotaReading["meter"]["bankedResets"]): CodexQuotaReading => ({
+    owner, meter: { id, harness, source: harness, provider: "openai", status: "available", windows: [],
+      ...(bankedResets ? { bankedResets } : {}) }
+  });
+  const detailed: NonNullable<CodexQuotaReading["meter"]["bankedResets"]> = {
+    availableCount: 2, expirations: [reset, null]
+  };
+  expect(groupCodexQuotaReadings([reading("desktop", "codex", { availableCount: 2 }), reading("cli", "codex-cli", detailed)])[0].bankedResets)
+    .toEqual(detailed);
+  expect(groupCodexQuotaReadings([reading("desktop", "codex"), reading("cli", "codex-cli", { availableCount: 0, expirations: [] })])[0].bankedResets)
+    .toEqual({ availableCount: 0, expirations: [] });
+  expect(groupCodexQuotaReadings([reading("desktop", "codex", { availableCount: 1 }), reading("cli", "codex-cli", detailed)])[0])
+    .not.toHaveProperty("bankedResets");
+  const conflicting = { availableCount: 2, expirations: [reset, reset] };
+  expect(groupCodexQuotaReadings([reading("desktop", "codex", conflicting), reading("cli", "codex-cli", detailed)])[0].bankedResets)
+    .toEqual({ availableCount: 2 });
+});
+
+it.runIf(process.platform !== "win32")("keeps an explicit zero without usage windows and rejects reset data for another workspace", async () => {
+  const closeSocket = await serveCodexAccountUpdate(chatgptAccount, { authMode: "chatgpt", planType: "pro" }, {
+    accountId: "private-workspace", rateLimitResetCredits: { availableCount: 0, credits: [] }
+  });
+  try {
+    expect(await collectCodexQuota()).toMatchObject({
+      status: "partial", windows: [], bankedResets: { availableCount: 0, expirations: [] }
+    });
+  } finally {
+    await closeSocket();
+  }
+  const closeMismatch = await serveCodexAccountUpdate(chatgptAccount, { authMode: "chatgpt", planType: "pro" }, {
+    accountId: "other-workspace", rateLimitResetCredits: { availableCount: 1 },
+    rateLimits: { primary: { windowDurationMins: 300, usedPercent: 12, resetsAt: resetMs / 1000 } }
+  });
+  try {
+    const mismatched = await collectCodexQuota();
+    expect(mismatched).not.toHaveProperty("bankedResets");
+    expect(mismatched.windows).toEqual([]);
+  } finally {
+    await closeMismatch();
+  }
 });
 
 it.runIf(process.platform !== "win32")("reports a disconnected socket and a signed-out workspace without counters", async () => {
@@ -360,4 +423,24 @@ it("keeps the saved OpenChamber Codex accounts distinct from the local Codex quo
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+
+it.skipIf(process.platform === "win32").each([
+  { summary: null, expected: undefined },
+  { summary: { availableCount: -1 }, expected: undefined },
+  { summary: { availableCount: 2, credits: null }, expected: { availableCount: 2 } },
+  { summary: { availableCount: 4, credits: [
+    { id: "one", status: "available", expiresAt: resetMs / 1000 },
+    { id: "one", status: "available", expiresAt: resetMs / 1000 },
+    { id: "used", status: "redeemed", expiresAt: null },
+    { id: "invalid", status: "available", expiresAt: resetMs }
+  ] }, expected: { availableCount: 4, expirations: [reset] } }
+])("preserves the provider count with missing or malformed credit details ($#)", async ({ summary, expected }) => {
+  const closeSocket = await serveCodexAccountUpdate(chatgptAccount, undefined, {
+    accountId: "private-workspace", rateLimitResetCredits: summary
+  });
+  try {
+    expect((await collectCodexQuota()).bankedResets).toEqual(expected);
+  } finally { await closeSocket(); }
 });

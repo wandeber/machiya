@@ -5,9 +5,9 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { ArrowDownRight, ChartNoAxesColumn, Database, ChevronDown, ChevronLeft, ChevronRight, Clock3, Gauge, Layers3, Repeat2, X } from "lucide-react";
 import { agentDefinitionHttp } from "@/lib/api";
 import { isCurrent, type ActivityDelivery, type ActivityItem } from "@/lib/activity";
-import { billboardLimits, isNativeCodexQuota, quotaForSession, quotaHarnesses, nextBillboardChange, prioritizePlan, type BillboardState, remainingPercent } from "@/lib/office-quota";
+import { billboardLimits, formatBankedResetExpiration, isNativeCodexQuota, quotaForSession, quotaHarnesses, nextBillboardChange, prioritizePlan, type BillboardState, remainingPercent } from "@/lib/office-quota";
 import type {
-  QuotaHarness, QuotaMeter, QuotaWindow, UsageDashboard, UsageDays, UsageScope, UsageTokens, UsageTotals,
+  BankedResets, QuotaHarness, QuotaMeter, QuotaWindow, UsageDashboard, UsageDays, UsageScope, UsageTokens, UsageTotals,
 } from "../../../mcp/agent-control/src/usage/types";
 import { useOfficePreferences } from "@/lib/office-preferences";
 import { CachePerformance, harnessNames, LastTurn, turnCaption } from "./office-cache";
@@ -168,6 +168,30 @@ function LimitWindow({ window }: { window: QuotaWindow }) {
   </div>;
 }
 
+function BankedResetSummary({ resets }: { resets?: BankedResets }) {
+  const missingDetails = resets ? resets.availableCount - (resets.expirations?.length ?? 0) : 0;
+  return <section className={styles.bankedResets} aria-label="Banked resets">
+    <h5>Banked resets</h5>
+    {resets ? <>
+      <p className={styles.bankedResetCount}><strong>{formatQuota.format(resets.availableCount)}</strong> {resets.availableCount === 1 ? "reset" : "resets"} available</p>
+      {!!resets.expirations?.length && <ul aria-label="Reset expirations">
+        {resets.expirations.map((expiresAt, index) => {
+          const label = expiresAt ? formatBankedResetExpiration(expiresAt) : undefined;
+          return <li key={index}>
+            {expiresAt === null ? <span>No expiration</span> : <>
+              <Clock3 size={12} />
+              {label ? <time dateTime={expiresAt}>Expires {label}</time> : <span>Expiration unavailable</span>}
+            </>}
+          </li>;
+        })}
+      </ul>}
+      {resets.availableCount > 0 && missingDetails > 0 && <p className={styles.accountNote}>
+        Expiration details unavailable for {missingDetails} {missingDetails === 1 ? "reset" : "resets"}.
+      </p>}
+    </> : <p className={styles.unavailable}>Unavailable</p>}
+  </section>;
+}
+
 function connectionLabel(meter: QuotaMeter) {
   return quotaHarnesses(meter).map(harness => harnessNames[harness]).join(" · ");
 }
@@ -248,6 +272,7 @@ function AccountLimits({ selected }: { selected?: string }) {
             </li>)}
           </ul>
           {meter.windows.map((window, index) => <LimitWindow key={window.label + index} window={window} />)}
+          {isNativeCodexQuota(meter) && <BankedResetSummary resets={meter.bankedResets}/>}
           {meter.status !== "available" && <span className={styles.unavailable}>{meter.status === "partial" ? "Partial coverage" : "Unavailable"}</span>}
           {meter.note && <p className={styles.accountNote}>{meter.note}</p>}
           {!!meter.unattributedAccounts?.length && <div className={styles.savedAccounts}>
@@ -314,6 +339,7 @@ export function OfficeUsageBillboard({ selection, label, account, pending: limit
   const name = account && provider !== "openai" ? providerLabel(account) : "Codex";
   const accountName = account?.activeAccount && !native ? "Active connection" : account?.accountLabel ?? account?.plan;
   const limits = billboardLimits(account?.windows ?? []);
+  const bankedResets = account?.bankedResets;
   const total = usage.isPlaceholderData ? undefined : usage.data?.totals;
   const pending = usage.isPending || usage.isPlaceholderData;
   const limitedCoverage = usage.data?.coverage.some(source => source.status === "partial");
@@ -333,8 +359,11 @@ export function OfficeUsageBillboard({ selection, label, account, pending: limit
           </span>}
         </span>
         <span key={account?.id} className={sign.display} id="codex-sign-reading" data-still={reduce || undefined}>
-          {limits.length ? <span className={sign.account}>
+          {limits.length || bankedResets ? <span className={sign.account}>
             {limits.map((limit, index) => <BillboardLimit key={limit.label + index} limit={limit}/>)}
+            {bankedResets && <span className={sign.bankedResets}>
+              <strong>{formatQuota.format(bankedResets.availableCount)}</strong> {bankedResets.availableCount === 1 ? "banked reset" : "banked resets"}
+            </span>}
           </span> : <span className={sign.window}>{limitsPending ? "Loading account limits…" : "Quota unavailable"}</span>}
           {native && <span className={sign.usage}>
             <span className={sign.usageTag}>Observed Codex usage</span>
