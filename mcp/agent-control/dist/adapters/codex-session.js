@@ -10,6 +10,7 @@ import { serviceCodexHome } from "../usage/codex-cli-profiles.js";
 import { boundAccount, codexOwnerKey } from "./codex-account.js";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { ControllerError } from "../core/errors.js";
+const threadPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const count = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
 const usageFields = ["input_tokens", "output_tokens", "total_tokens", "cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens"];
 export function belongsToThread(path, home, threadId) {
@@ -110,7 +111,7 @@ function sessionCandidates(home, threadId) {
 const usagePaths = new Map();
 /** Historical usage may span resumed rollouts; every path must still prove its native thread identity. */
 export function codexUsagePaths(threadId, baselinePath, home = serviceCodexHome()) {
-    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(threadId))
+    if (!threadPattern.test(threadId))
         return [];
     const key = `${home}:${threadId}`;
     try {
@@ -242,7 +243,7 @@ const sessions = new RolloutReader(128, state => ({
 });
 /** Resolve only persisted sessions in the configured Codex home, never a caller-supplied log path. */
 function* scanSession(threadId, home = serviceCodexHome()) {
-    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(threadId))
+    if (!threadPattern.test(threadId))
         return null;
     try {
         const path = sessionPath(home, threadId);
@@ -263,6 +264,18 @@ function* scanSession(threadId, home = serviceCodexHome()) {
 }
 export function readCodexSession(threadId, home) {
     return readSnapshot(scanSession(threadId, home));
+}
+async function observeSession(threadId, home = serviceCodexHome()) {
+    // Codex can rotate to a different file for the same thread while a cold
+    // scan yields. Never publish events or advance a cursor from the old file.
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const session = await observeSnapshot(scanSession(threadId, home));
+        if (!session)
+            return null;
+        if (sessionPath(home, threadId) === session.path)
+            return session;
+    }
+    return null;
 }
 /** Desktop archives require their owning app-server, never a generic CLI resume. */
 export function isCliSession(session, account) {
@@ -388,7 +401,7 @@ export class CodexSessionAdapter {
             const result = await new CodexThreadAdapter().getStatus(handle);
             return { ...result, status: this.observedStatus(result.status, handle) };
         }
-        const session = await observeSnapshot(scanSession(String(handle.data.thread_id), boundAccount(handle.data)?.home));
+        const session = await observeSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
         const queue = cliQueueState(String(handle.data.thread_id));
         if (queue.pending && isCliSession(session, boundAccount(handle.data)))
             ensureCliBridge(String(handle.data.thread_id));
@@ -450,7 +463,9 @@ export class CodexSessionAdapter {
                 else
                     delay = Math.min(delay * 2, 30_000);
                 if (!closed && !handle.data.remote_session) {
-                    const path = readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home)?.path;
+                    const threadId = String(handle.data.thread_id);
+                    const path = threadPattern.test(threadId)
+                        ? sessionPath(boundAccount(handle.data)?.home ?? serviceCodexHome(), threadId) : undefined;
                     if (path !== watchedPath) {
                         fileWatcher?.close();
                         fileWatcher = undefined;

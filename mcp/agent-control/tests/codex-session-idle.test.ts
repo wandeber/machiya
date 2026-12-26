@@ -102,3 +102,29 @@ it("invalidates cached resolution immediately when the native index rotates a ro
     expect(readCodexSession(thread)).toMatchObject({ path: rotated, status: "running" });
   } finally { db.close(); }
 });
+
+it("invalidates a changed middle record even if both ends of the old snapshot are identical", () => {
+  const block = row("response_item", { type: "function_call_output", output: "x".repeat(8192) });
+  const original = row("session_meta", { id: thread }) + block +
+    row("event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: 80 } } }) + block;
+  writeFileSync(path, original);
+  expect(readCodexSession(thread)?.usage?.input_tokens).toBe(80);
+  writeFileSync(path, original.replace('"input_tokens":80', '"input_tokens":30') + "{}\n");
+  expect(readCodexSession(thread)?.usage?.input_tokens).toBe(30);
+});
+
+it("observes the current rollout if the index rotates during a cold read", async () => {
+  vi.useRealTimers();
+  const db = new Database(join(home, "state_5.sqlite"));
+  try {
+    db.exec("create table threads (id text primary key, rollout_path text)");
+    db.prepare("insert into threads values (?, ?)").run(thread, path);
+    appendFileSync(path, row("response_item", { type: "function_call_output", output: "x".repeat(640_000) }));
+    const current = join(home, "sessions", `new-${thread}.jsonl`);
+    writeFileSync(current, row("session_meta", { id: thread }) + row("event_msg", { type: "task_started", turn_id: "new" }));
+    const status = new CodexSessionAdapter().getStatus(handle);
+    db.prepare("update threads set rollout_path = ? where id = ?").run(current, thread);
+    expect(await status).toMatchObject({ status: "running",
+      data: { observed_event_index: 1, observed_events: [{ type: "agent.started", turn_id: "new" }] } });
+  } finally { db.close(); }
+});

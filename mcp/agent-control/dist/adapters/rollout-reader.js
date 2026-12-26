@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
+import * as zlib from "node:zlib";
 function read(fd, offset, size) {
     const block = Buffer.allocUnsafe(size);
     const bytes = readSync(fd, block, 0, size, offset);
@@ -8,15 +8,24 @@ function read(fd, offset, size) {
         throw new Error("Rollout truncated during read.");
     return block.subarray(0, bytes);
 }
-// Validate both ends of the previous snapshot before treating growth as an append.
-// Keep a digest instead of retaining arbitrary tool output in metering caches.
-function boundary(fd, size) {
-    const hash = createHash("sha256");
-    if (size)
-        hash.update(read(fd, 0, Math.min(size, 4096)));
-    if (size > 4096)
-        hash.update(read(fd, Math.max(4096, size - 4096), Math.min(4096, size - 4096)));
-    return hash.digest("hex");
+// A rewrite can preserve the inode, header and last record while changing
+// a counter or turn in the middle. Check the entire old byte range without
+// decoding it again. This cache checksum is independent of account validation.
+function* unchanged(fd, size, expected) {
+    if (!zlib.crc32)
+        return false;
+    const buffer = Buffer.allocUnsafe(Math.min(size, 1024 * 1024));
+    let checksum = 0;
+    for (let offset = 0; offset < size;) {
+        const bytes = readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset);
+        if (!bytes)
+            return false;
+        checksum = zlib.crc32(buffer.subarray(0, bytes), checksum);
+        offset += bytes;
+        if (offset < size)
+            yield;
+    }
+    return checksum === expected;
 }
 function sameFile(a, b) {
     return a.dev === b.dev && a.ino === b.ino && a.birthtimeMs === b.birthtimeMs;
@@ -46,12 +55,17 @@ export class RolloutReader {
             if (!file.isFile())
                 throw new Error("Invalid rollout.");
             const base = previous && sameFile(previous.file, file) && file.size > previous.file.size &&
-                boundary(fd, previous.file.size) === previous.boundary ? previous : undefined;
+                (yield* unchanged(fd, previous.file.size, previous.checksum)) ? previous : undefined;
             const complete = base ? this.copy(base.complete) : initial();
+            let checksum = base?.checksum ?? 0;
             let offset = base?.offset ?? 0, line = base?.line ?? 0;
             const pending = [];
             for (let position = offset; position < file.size;) {
                 const chunk = read(fd, position, Math.min(512 * 1024, file.size - position));
+                // A partial final row is parsed again but its previous bytes are already counted.
+                const skip = Math.max(0, (base?.file.size ?? 0) - position);
+                if (zlib.crc32 && skip < chunk.length)
+                    checksum = zlib.crc32(chunk.subarray(skip), checksum);
                 let start = 0;
                 for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, start)) {
                     const raw = pending.length ? Buffer.concat([...pending, chunk.subarray(start, end)]).toString("utf8")
@@ -79,7 +93,7 @@ export class RolloutReader {
             if (latest === previous) {
                 if (!previous && this.cache.size >= this.limit)
                     this.cache.delete(this.cache.keys().next().value);
-                this.cache.set(path, { file, boundary: boundary(fd, file.size), offset, line, complete, visible });
+                this.cache.set(path, { file, checksum, offset, line, complete, visible });
             }
             else if (latest && sameFile(latest.file, current) && latest.file.size >= file.size)
                 return latest.visible;
