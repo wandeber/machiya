@@ -37,6 +37,13 @@ it("reports a native Codex delivery only after the recipient projects its matchi
     expect(codexDeliveries(db, now + 5_000, known, [to])).toEqual(result);
     expect(codexDeliveries(db, now + 2 * 60_000, known, [to])).toEqual([]);
 
+    // Desktop omits the host for local sends. An explicitly unknown or remote host is different.
+    const update = db.prepare("update thread_items set item_json = ? where item_id = 'call'");
+    for (const hostId of ["remote", null, undefined]) {
+      update.run(JSON.stringify({ ...receipt, arguments: { ...receipt.arguments, hostId } }));
+      expect(codexDeliveries(db, now, known, [to])).toEqual(hostId === undefined ? result : []);
+    }
+
     const direct = { id: "native-input", clientId: "desktop-id", type: "userMessage" };
     insert.run(to, turn, direct.id, 5, now, now, now, "userMessage", JSON.stringify(direct));
     const internal = { ...direct, id: "internal-input", clientId: "agent-control-metadata" };

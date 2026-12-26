@@ -53,7 +53,7 @@ export function codexDeliveries(
         and json_extract(item_json, '$.server')='codex_app'
         and json_extract(item_json, '$.pluginId')='codex-app-tools@openai-bundled'
         and json_extract(item_json, '$.tool')='send_message_to_thread'
-        and json_extract(item_json, '$.arguments.hostId')='local'
+        and (json_type(item_json, '$.arguments.hostId') is null or json_extract(item_json, '$.arguments.hostId')='local')
         and json_extract(item_json, '$.status')='completed'
         and coalesce(json_extract(item_json, '$.result.isError'), 0)=0)
     where case when json_valid(ack) then json_extract(ack, '$.threadId')=target
