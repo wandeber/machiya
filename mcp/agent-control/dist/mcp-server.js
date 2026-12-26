@@ -22,12 +22,34 @@ import { handleTool } from "./tools/handlers.js";
 import { TOOL_DEFINITIONS } from "./tools/tool-definitions.js";
 import { AGENT_DEFINITION_TOOL_DEFINITIONS } from "./tools/agent-definition-tools.js";
 import { OFFICE_CONFIGURATION_TOOLS, handleOfficeConfigurationTool } from "./tools/office-configuration-tools.js";
+import { CONVERSATION_TOOLS, Conversations } from "./tools/conversation-tools.js";
+import { coordinationOperations } from "./core/coordination.js";
+import { callCoordination } from "./coordination-client.js";
+import { hasServiceConfig } from "./service-config.js";
 import { GroupService } from "./groups.js";
 import { AgentDefinitionService, managedAgentsForThread } from "./agent-definitions.js";
 import { AGENT_CONTROL_TOKEN_ENV, resolveAdminKey } from "./core/identity.js";
 let consoleHtml;
+/** A client may disconnect after dispatch. The service owns the active chats
+ * and assignments, while each MCP connection owns only its pending waits. */
+export class OfficeRuntime {
+    controller;
+    store;
+    groups;
+    chats;
+    constructor(controller, store) {
+        this.controller = controller;
+        this.store = store;
+    }
+    get offices() { return this.groups ??= new GroupService(this.store, new AgentDefinitionService(this.controller)); }
+    get conversations() { return this.chats ??= new Conversations(this.store, this.controller, this.offices); }
+    async close() {
+        this.chats?.close();
+        await this.groups?.close();
+    }
+}
 /** Client protocol state stays local; the controller and database are shared. */
-export function createMcpSession(controller, store) {
+export function createMcpSession(controller, store, sharedOffice) {
     const MCP_APP_VERSION = AGENT_CONTROL_VERSION;
     const CONSOLE_RESOURCE_URI = `ui://agent-control/${MCP_APP_VERSION}/console.html`;
     const CONSOLE_RESOURCE_MIME_TYPE = "text/html;profile=mcp-app";
@@ -47,7 +69,7 @@ export function createMcpSession(controller, store) {
     };
     const consoleSessions = new ConsoleSessions();
     const agentDefinitions = new AgentDefinitionService(controller);
-    let offices;
+    const office = sharedOffice ?? new OfficeRuntime(controller, store);
     const PANEL_ID_PROPERTY = { panel_id: { type: "string", description: "Panel identity returned when this console was opened." } };
     const FLOW_SELECTION_PROPERTIES = {
         screen: { type: "string", enum: ["console", "subagents", "flows", "agents"], description: "Select Flows or Agents without starting a run." },
@@ -259,7 +281,7 @@ export function createMcpSession(controller, store) {
     });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
         tools: [
-            ...[...TOOL_DEFINITIONS, ...OFFICE_CONFIGURATION_TOOLS].map((tool) => ({
+            ...[...TOOL_DEFINITIONS, ...OFFICE_CONFIGURATION_TOOLS, ...CONVERSATION_TOOLS].map((tool) => ({
                 name: tool.name,
                 description: tool.description,
                 inputSchema: tool.inputSchema,
@@ -312,11 +334,23 @@ export function createMcpSession(controller, store) {
             const tool = TOOL_DEFINITIONS.find((candidate) => candidate.name === request.params.name);
             try {
                 const name = request.params.name;
+                if (!sharedOffice && coordinationOperations.has(name) && (hasServiceConfig() || name === "office_assign" || name === "conversation_send")) {
+                    return jsonResult(await withMcpCaller(request.params._meta, () => callCoordination(name, request.params.arguments ?? {}, cancellation)));
+                }
+                if (CONVERSATION_TOOLS.some(tool => tool.name === name)) {
+                    const result = await withMcpCaller(request.params._meta, () => {
+                        requireLocalClient();
+                        return office.conversations.call(name, request.params.arguments ?? {}, cancellation);
+                    });
+                    return jsonResult(result);
+                }
                 if (OFFICE_CONFIGURATION_TOOLS.some(tool => tool.name === name)) {
                     const result = await withMcpCaller(request.params._meta, () => {
-                        requireLocalOperator("Office configuration");
-                        offices ??= new GroupService(store, agentDefinitions);
-                        return handleOfficeConfigurationTool(offices, name, request.params.arguments ?? {});
+                        if (name === "office_company_list")
+                            requireLocalClient();
+                        else
+                            requireLocalOperator("Office configuration");
+                        return handleOfficeConfigurationTool(office.offices, name, request.params.arguments ?? {});
                     });
                     return jsonResult(result);
                 }
@@ -389,6 +423,13 @@ export function createMcpSession(controller, store) {
         activeCalls.add(call);
         return call;
     });
+    function requireLocalClient() {
+        // HTTP already verified the user's private installation bearer. A worker
+        // token by itself is scoped to its run and cannot replace that credential.
+        if (!sharedOffice && process.env[AGENT_CONTROL_TOKEN_ENV]?.trim()) {
+            throw new ControllerError("Connect through the local Machiya service to coordinate across conversations.", "auth_required");
+        }
+    }
     function requireLocalOperator(operation) {
         const threadId = currentMcpThreadId();
         if (!threadId || process.env[AGENT_CONTROL_TOKEN_ENV]?.trim() || managedAgentsForThread(controller, threadId).length) {
@@ -697,7 +738,8 @@ export function createMcpSession(controller, store) {
             return shutdownTask ??= (async () => {
                 shutdownCancellation.abort();
                 await Promise.allSettled([...activeCalls]);
-                await offices?.close();
+                if (!sharedOffice)
+                    await office.close();
                 // Let the SDK serialize cancelled-tool replies before closing its pipe.
                 await new Promise(resolve => setImmediate(resolve));
                 await server.close();

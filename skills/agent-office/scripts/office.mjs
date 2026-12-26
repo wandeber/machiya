@@ -22,6 +22,9 @@ const configurationTools = new Set([
   "office_company_list", "office_company_create", "office_department_configure",
   "agent_definition_list", "agent_definition_get", "agent_definition_inventory", "agent_definition_configure"
 ]);
+const coordinationTools = new Set([
+  "office_company_list", "office_assign", "office_result", "conversation_list", "conversation_read", "conversation_prepare", "conversation_send", "conversation_wait"
+]);
 const desktopTools = new Set([...inboxTools, "open_agent_control_mail", "widget_actions_list", "widget_action_run"]);
 
 const commands = {
@@ -364,12 +367,16 @@ async function mcpCommand(name, args) {
 async function run({ name, positionals, values }) {
   const [first, second, third] = positionals;
   if (name === "mcp") {
-    if (!configurationTools.has(first) && !desktopTools.has(first)) throw new OfficeError("Choose an Office, inbox, widget, Mail or configured-agent tool from the skill guide.");
+    if (!configurationTools.has(first) && !desktopTools.has(first) && !coordinationTools.has(first)) throw new OfficeError("Choose an Office, conversation, inbox, widget, Mail or configured-agent tool from the skill guide.");
     let args = {};
     if (values["input-file"] !== undefined) {
       const raw = readFile(values["input-file"], "MCP arguments", "utf8");
       try { args = JSON.parse(raw); } catch { throw new OfficeError("MCP arguments must be valid JSON."); }
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new OfficeError("MCP arguments must be a JSON object.");
+    }
+    if (coordinationTools.has(first)) {
+      const { callCoordination } = await import(new URL("dist/coordination-client.js", runtime));
+      return callCoordination(first, args);
     }
     return mcpCommand(first, args);
   }

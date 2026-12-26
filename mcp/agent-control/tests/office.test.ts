@@ -292,6 +292,19 @@ describe("Office assignments", () => {
     expect(office.state(studio.id).sessions.map((session) => session.definitionId)).toEqual([lead.definitionId]);
   });
 
+  it("shares a single assignment receipt across concurrent requests and later retries", async () => {
+    const design = department("Design", member("Lead"));
+    const studio = company("Studio", design);
+    const request = { id: studio.id, revision: studio.revision, departmentId: design.id,
+      prompt: "Review this release", sandbox: "read_only", context: "continue", mode: "auto" };
+    const [first, second] = await Promise.all([office.launch(request, "release/1"), office.launch(request, "release/1")]);
+    expect(second).toEqual(first);
+    await settled(studio, first.jobId);
+    expect(await office.launch(request, "release/1")).toEqual(first);
+    await expect(office.launch({ ...request, prompt: "Another assignment" }, "release/1")).rejects.toMatchObject({ reason: "conflict" });
+    expect(office.state(studio.id).jobs).toHaveLength(1);
+  });
+
   it("reserves a department once while another department can work concurrently", async () => {
     const lead = member("Lead");
     const design = department("Design", lead);

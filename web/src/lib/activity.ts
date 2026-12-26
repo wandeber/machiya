@@ -32,7 +32,7 @@ export function activityTree(items: ActivityItem[], source: ActivitySource | nul
   const branches = new Map<string, ActivityBranch>();
   const visiting = new Set<string>();
   const roots: ActivityBranch[] = [];
-  const needle = search.toLowerCase().trim();
+  const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
   function include(item: ActivityItem): ActivityBranch {
     const existing = branches.get(item.id);
     if (existing) return existing;
@@ -49,7 +49,10 @@ export function activityTree(items: ActivityItem[], source: ActivitySource | nul
   for (const item of items) {
     if (!includeWithdrawn && item.withdrawnAt) continue;
     if ((source && item.source !== source) || (state && item.state !== state)) continue;
-    if (needle && ![item.name, item.project, item.model, activitySourceLabel(item)].join(" ").toLowerCase().includes(needle)) continue;
+    if (terms.length) {
+      const text = [item.id, item.agentId, item.name, item.project, item.model, item.source, activitySourceLabel(item)].join(" ").toLowerCase();
+      if (!terms.every(term => text.includes(term))) continue;
+    }
     include(item).matches = true;
   }
   function summarize(group: ActivityBranch[]) {

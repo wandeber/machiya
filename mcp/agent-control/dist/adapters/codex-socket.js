@@ -10,6 +10,14 @@ export function defaultCodexControlSocket(home = process.env.CODEX_HOME ?? join(
 export function existingCodexControlUrl(path = defaultCodexControlSocket()) {
     return process.platform === "win32" ? pathToFileURL(path).href.replace(/^file:/, "unix:") : `unix://${path}`;
 }
+// Localhost can be a tunnel or another Codex home. Only the service's own
+// socket has an implicit relationship with its on-disk conversation index.
+export function separateCodexEndpoint(endpoint) {
+    return Boolean(endpoint && endpoint !== "unix://" && endpoint !== existingCodexControlUrl());
+}
+export function remoteSession(data) {
+    return Boolean(data.remote_session || separateCodexEndpoint(data.app_server_url));
+}
 /** Node's Windows IPC transport uses named pipes. Codex's own proxy speaks AF_UNIX. */
 export function createCodexSocketProxy(executable, socketPath) {
     const child = spawn(executable, ["app-server", "proxy", "--sock", socketPath], {

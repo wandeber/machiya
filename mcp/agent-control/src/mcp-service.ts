@@ -6,14 +6,17 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { isInitializeRequest, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 import type { AgentController } from "./core/controller.js";
 import type { SqliteStore } from "./storage/sqlite-store.js";
-import { createMcpSession } from "./mcp-server.js";
+import { createMcpSession, OfficeRuntime } from "./mcp-server.js";
 import { AGENT_CONTROL_VERSION } from "./core/version.js";
+import { stateFingerprint } from "./service-config.js";
 
 type Session = ReturnType<typeof createMcpSession> & { transport: StreamableHTTPServerTransport; touched: number; streams: number };
 
 /** One local controller, with small isolated protocol sessions for a few chats. */
 export async function startSharedMcpService(options: { port: number; token: string; createRuntime: () => { controller: AgentController; store: SqliteStore } }) {
   let runtime: ReturnType<typeof options.createRuntime>;
+  let office: OfficeRuntime;
+  let state: string;
   const sessions = new Map<string, Session>();
   const retiring = new Set<Promise<void>>();
   const retire = (session: Session) => {
@@ -30,6 +33,7 @@ export async function startSharedMcpService(options: { port: number; token: stri
       // Check identity and browser/DNS-rebinding boundaries before tool input.
       if (request.headers.origin || ![`localhost:${address.port}`, `127.0.0.1:${address.port}`, `[::1]:${address.port}`].includes(request.headers.host ?? "")) return reply(response, 403);
       if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return reply(response, 401);
+      if (request.headers["x-machiya-state"] !== undefined && request.headers["x-machiya-state"] !== state) return reply(response, 409);
       if (closing) return reply(response, 503);
       if (request.url === "/health" && request.method === "GET") {
         response.setHeader("Content-Type", "application/json");
@@ -53,7 +57,7 @@ export async function startSharedMcpService(options: { port: number; token: stri
       if (!session) {
         if (sessionId) return reply(response, 404);
         if (request.method !== "POST" || !isInitializeRequest(body)) return reply(response, 400);
-        const client = createMcpSession(runtime.controller, runtime.store);
+        const client = createMcpSession(runtime.controller, runtime.store, office);
         const id = randomUUID();
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => id });
         session = Object.assign(client, { transport, touched: Date.now(), streams: 0 });
@@ -95,8 +99,9 @@ export async function startSharedMcpService(options: { port: number; token: stri
     server.listen(options.port, "localhost", () => { server.off("error", reject); resolve(); });
   });
   // Exclusively bind before migrations/recovery: duplicate launches do no DB work.
-  try { runtime = options.createRuntime(); }
+  try { runtime = options.createRuntime(); state = stateFingerprint(runtime.store.db.name); }
   catch (error) { server.close(); throw error; }
+  office = new OfficeRuntime(runtime.controller, runtime.store);
   const recovery = new CodexQuotaRecovery(runtime.store, runtime.controller);
   recovery.start();
   const timer = setInterval(() => {
@@ -117,6 +122,7 @@ export async function startSharedMcpService(options: { port: number; token: stri
         for (const session of sessions.values()) retire(session);
         await Promise.allSettled([...retiring]);
         sessions.clear();
+        await office.close();
         await recovery.close();
         await runtime.controller.dispose(); runtime.store.close();
         server.closeIdleConnections();

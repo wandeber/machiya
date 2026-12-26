@@ -3,6 +3,7 @@ import { toolActivity } from "../core/tool-activity.js";
 import { cancelQueuedCliMessages, cliQueueState, ensureCliBridge, queueCliMessage } from "./attached-cli-bridge.js";
 import { discoverCliWriter, hasRolloutWriter, interruptCliWriter } from "./cli-writer.js";
 import { CodexThreadAdapter } from "./codex-thread-adapter.js";
+import { remoteSession } from "./codex-socket.js";
 import { controlExistingSession } from "./session-control.js";
 import Database from "../storage/database.js";
 import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync, statSync, watch } from "node:fs";
@@ -355,7 +356,7 @@ export class CodexSessionAdapter {
     }
     async start() { throw this.unsupported(); }
     controlHandle(handle) {
-        const session = handle.data.remote_session ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
+        const session = remoteSession(handle.data) ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
         return { ...handle, data: { ...handle.data, safe_to_resume: Boolean(session && isCliSession(session) && handle.data.cli_configuration_valid === true && !hasRolloutWriter(session.path) && ["completed", "stopped", "failed"].includes(session.status)),
                 model: session?.model ?? handle.data.model, model_provider: session?.modelProvider ?? handle.data.model_provider, cwd: session?.cwd ?? handle.data.cwd } };
     }
@@ -364,7 +365,7 @@ export class CodexSessionAdapter {
     }
     async sendMessageWithReceipt(handle, message) {
         const account = boundAccount(handle.data);
-        if (handle.data.cli_continuity && !handle.data.prefer_app_server && isCliSession(readCodexSession(String(handle.data.thread_id), account?.home), account)) {
+        if (!remoteSession(handle.data) && handle.data.cli_continuity && !handle.data.prefer_app_server && isCliSession(readCodexSession(String(handle.data.thread_id), account?.home), account)) {
             const continuity = handle.data.cli_continuity;
             const id = queueCliMessage(continuity, message.message, message.metadata?.dispatch_fence);
             return { delivered: false, queued: true, message_id: id, orchestrator_action: null };
@@ -375,7 +376,7 @@ export class CodexSessionAdapter {
         return { delivered: true };
     }
     async interrupt(handle) {
-        const session = handle.data.remote_session ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
+        const session = remoteSession(handle.data) ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
         const writer = session ? discoverCliWriter(session.path) : null;
         if (session && writer) {
             interruptCliWriter(session.path, writer);
@@ -391,13 +392,14 @@ export class CodexSessionAdapter {
     async stop(handle, options) {
         if (options?.mode === "interrupt")
             return this.interrupt(handle);
-        cancelQueuedCliMessages(String(handle.data.thread_id));
+        if (!remoteSession(handle.data))
+            cancelQueuedCliMessages(String(handle.data.thread_id));
         const result = await this.interrupt(handle);
         return { ...result, status: ["completed", "stopped", "failed", "waiting_for_input"].includes(result.status) ? "stopped" : "stopping" };
     }
     unsupported() { return new ControllerError("Attach an existing session using worker_attach; this adapter does not create replacement sessions.", "unsupported_operation"); }
     async getStatus(handle) {
-        if (handle.data.remote_session) {
+        if (remoteSession(handle.data)) {
             const result = await new CodexThreadAdapter().getStatus(handle);
             return { ...result, status: this.observedStatus(result.status, handle) };
         }
@@ -416,9 +418,9 @@ export class CodexSessionAdapter {
             return "stopped";
         return status === "stopped" ? "waiting_for_input" : status;
     }
-    async readLatest(handle, options) { if (handle.data.remote_session)
+    async readLatest(handle, options) { if (remoteSession(handle.data))
         return new CodexThreadAdapter().readLatest(handle, options); return readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home)?.messages.slice(-options.limit) ?? []; }
-    readUsage(handle) { return handle.data.remote_session ? null : sessionUsage(handle); }
+    readUsage(handle) { return remoteSession(handle.data) ? null : sessionUsage(handle); }
     watchStatus(handle, onChange) {
         let previous = "", busy = false, closed = false, dirty = false, wakeScheduled = false, delay = 1000, lastPollAt = 0;
         let timer, fileWatcher, watchedPath;
@@ -462,7 +464,7 @@ export class CodexSessionAdapter {
                 }
                 else
                     delay = Math.min(delay * 2, 30_000);
-                if (!closed && !handle.data.remote_session) {
+                if (!closed && !remoteSession(handle.data)) {
                     const threadId = String(handle.data.thread_id);
                     const path = threadPattern.test(threadId)
                         ? sessionPath(boundAccount(handle.data)?.home ?? serviceCodexHome(), threadId) : undefined;

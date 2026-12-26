@@ -20,6 +20,8 @@ it("labels and finds a CLI conversation by its configured profile", () => {
   const external: ActivityItem = { ...root, id: "external", source: "codex-cli", codexProfile: "Softec" };
   expect(activitySourceLabel(external)).toBe("Codex CLI · Softec");
   expect(activityTree([root, external], "codex-cli", "softec")).toMatchObject([{ item: external }]);
+  expect(activityTree([root, external], null, "softec   external demo")).toMatchObject([{ item: external }]);
+  expect(activityTree([root, external], null, "softec desktop")).toEqual([]);
 });
 
 it("filters withdrawn conversations from active views without hiding their descendants", () => {

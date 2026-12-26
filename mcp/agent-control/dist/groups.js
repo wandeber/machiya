@@ -62,6 +62,8 @@ export class GroupService {
         started integer not null, status text not null, pid integer not null, data text not null, results text not null, error text);
       create index if not exists office_history on office_jobs(company_id, started desc);
       create unique index if not exists active_office_job on office_jobs(company_id, department_id) where status='running';
+      create table if not exists office_requests(
+        key_hash text primary key, request_hash text not null, job_id text not null, run_id text not null);
       create table if not exists office_sessions(company_id text not null, department_id text not null, definition_id text not null,
         agent_id text not null, fingerprint text not null, primary key(company_id,department_id,definition_id));
       create table if not exists agent_appearances(definition_id text primary key, sprite text not null, png blob);
@@ -239,8 +241,23 @@ export class GroupService {
         this.store.db.prepare("update office_jobs set data=? where id=? and status='stopped'").run(JSON.stringify(job), jobId);
         return { status: "stopped" };
     }
-    async launch(input) {
+    async launch(input, requestKey) {
         const request = parse(launchSchema, input);
+        const key = requestKey && createHash("sha256").update(requestKey).digest("hex");
+        const signature = key && createHash("sha256").update(JSON.stringify(request)).digest("hex");
+        const lookup = () => {
+            if (!key)
+                return;
+            const row = this.store.db.prepare("select * from office_requests where key_hash=?").get(key);
+            if (!row)
+                return;
+            if (row.request_hash !== signature)
+                throw new ControllerError("This request key belongs to a different office assignment.", "conflict");
+            return { jobId: row.job_id, runId: row.run_id };
+        };
+        const previousRequest = lookup();
+        if (previousRequest)
+            return previousRequest;
         this.recover();
         const company = this.getCompany(request.id);
         if (company.revision !== request.revision)
@@ -274,6 +291,10 @@ export class GroupService {
         const adminKey = resolveAdminKey();
         const { controller } = this.service;
         const dispatch = this.store.immediateTransaction(() => {
+            // Another client can finish reserving this request while we load the inventory.
+            const reserved = lookup();
+            if (reserved)
+                return reserved;
             if (this.getCompany(company.id).revision !== request.revision || this.service.list().revision !== catalog.revision)
                 throw conflict();
             const last = this.store.db.prepare("select * from office_jobs where company_id=? and department_id=? order by started desc limit 1")
@@ -296,6 +317,8 @@ export class GroupService {
                 runId: owner.run.run_id, prompt: request.prompt, startedAt: Date.now(), status: "running", members: [] };
             this.store.db.prepare("insert into office_jobs values (?,?,?,?,'running',?,?,'[]',null)")
                 .run(job.jobId, company.id, department.id, job.startedAt, process.pid, JSON.stringify(job));
+            if (key)
+                this.store.db.prepare("insert into office_requests values (?,?,?,?)").run(key, signature, job.jobId, job.runId);
             const save = () => this.store.db.prepare("update office_jobs set data=? where id=? and status='running'").run(JSON.stringify(job), job.jobId);
             const reserve = (members) => this.store.immediateTransaction(() => {
                 if (!this.isRunning(job) || this.service.list().revision !== catalog.revision)
@@ -341,6 +364,8 @@ export class GroupService {
                 active: () => !this.shutdown.signal.aborted && this.isRunning(job) && controller.getRun(job.runId).status === "active",
                 record: results => this.store.db.prepare("update office_jobs set results=? where id=? and status='running'").run(JSON.stringify(results), job.jobId) };
         });
+        if ("jobId" in dispatch)
+            return dispatch;
         const { job } = dispatch;
         const task = coordinateOffice(dispatch)
             .then(() => this.finish(job, this.shutdown.signal.aborted ? "interrupted" : dispatch.active() ? "completed" : "stopped"))

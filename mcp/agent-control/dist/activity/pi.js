@@ -9,7 +9,7 @@ const observedSessions = new WeakMap();
 export function observedPiSession(item) {
     return item.source === "pi" && !item.agentId && item.messages ? observedSessions.get(item.messages) : undefined;
 }
-export function piMessages(root, file, id, before, includeTools = false) {
+export function piMessages(root, file, id, before, includeTools = false, includeReferences = false) {
     const page = sessionTail(root, file, 1024 * 1024, before);
     if (page.rows[0]?.type !== "session" || page.rows[0].id !== id)
         return { messages: [] };
@@ -17,8 +17,10 @@ export function piMessages(root, file, id, before, includeTools = false) {
         const message = record(row.message);
         if (row.type !== "message" || !message || !isPublic(message))
             return [];
-        if (!includeTools)
-            return publicMessage(message.role, message.content);
+        if (!includeTools) {
+            const phase = message.stopReason === "stop" ? "final" : message.stopReason === "toolUse" ? "commentary" : undefined;
+            return publicMessage(message.role, message.content, includeReferences ? phase : undefined);
+        }
         if (message.role === "toolResult" && typeof message.toolCallId === "string" && message.toolCallId) {
             return [activityTool({ name: message.toolName ?? "Tool result", status: message.isError ? "failed" : "completed",
                     output: message.content }, message.toolCallId)];
@@ -85,7 +87,7 @@ export function piActivity(now, since) {
                 state = "failed";
             else if (message && (message.role !== "assistant" || ["toolUse", "pending"].includes(message.stopReason)))
                 state = recentSignal(updatedAt, now);
-            const messages = (before, includeTools) => piMessages(root, file, header.id, before, includeTools);
+            const messages = (before, includeTools, refs) => piMessages(root, file, header.id, before, includeTools, refs);
             const item = {
                 source: "pi", id: `pi:${header.id}`, state, updatedAt, directory: header.cwd,
                 name: label(rows.find(row => row.type === "session_info")?.name) || defaultAgentName(header.id),

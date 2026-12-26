@@ -142,7 +142,7 @@ export class CodexThreadAdapter {
     }
     async getStatus(handle) {
         const data = parseHandle(handle);
-        const thread = await readThread(data);
+        const thread = await readThread(data, false, handle.backend === "codex-session");
         const latestTurn = latestTurnOf(thread);
         let status = mapThreadStatus(thread, latestTurn, data);
         let permissionId;
@@ -181,7 +181,7 @@ export class CodexThreadAdapter {
     }
     async readLatest(handle, options) {
         const data = parseHandle(handle);
-        const thread = await readThread(data, true);
+        const thread = await readThread(data, true, handle.backend === "codex-session");
         const messages = [];
         for (const turn of thread.turns ?? []) {
             for (const item of turn.items ?? []) {
@@ -464,15 +464,18 @@ async function startTurnOnLoadedThread(client, data, message, model, cwd) {
         accessDb?.close();
     }
 }
-async function readThread(data, allowHistoryFallback = false) {
+async function readThread(data, allowHistoryFallback = false, attached = false) {
     const client = createAppServerClient(data);
     try {
         await client.initialize();
         try {
-            return await readThreadThroughClient(client, data);
+            const thread = await readThreadThroughClient(client, data);
+            if (attached && thread.id !== data.thread_id)
+                throw new ControllerError("The attachment returned a different thread.", "backend_unavailable");
+            return thread;
         }
         catch (error) {
-            if (!isRolloutCompatibilityError(error)) {
+            if (attached || !isRolloutCompatibilityError(error)) {
                 throw error;
             }
             client.closeUnlessRetained();
@@ -494,7 +497,7 @@ async function readThread(data, allowHistoryFallback = false) {
         const url = resolveAppServerUrl(undefined, undefined, data);
         const local = /^wss?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/.test(url);
         const command = resolveCompatibilityStdioCommand();
-        if (!allowHistoryFallback || !local || !command || !(error instanceof ControllerError) || error.reason !== "backend_unavailable")
+        if (attached || !allowHistoryFallback || !local || !command || !(error instanceof ControllerError) || error.reason !== "backend_unavailable")
             throw error;
         client.closeUnlessRetained();
         const archive = new CodexAppServerClient("stdio://", undefined, command);
@@ -510,7 +513,7 @@ async function readThread(data, allowHistoryFallback = false) {
         client.closeUnlessRetained();
     }
 }
-async function readThreadThroughClient(client, data) {
+export async function readThreadThroughClient(client, data, recentOnly = false) {
     try {
         const result = await client.request("thread/read", { threadId: data.thread_id, includeTurns: true });
         return readThreadFromResponse(result, "thread/read");
@@ -519,8 +522,8 @@ async function readThreadThroughClient(client, data) {
         if (!(error instanceof Error) || !PAGINATED_HISTORY_ERROR.test(error.message))
             throw error;
     }
-    // Newer Codex histories require explicit pagination. Reading must never resume
-    // the worker, and every page is needed to preserve chronological message order.
+    // Control and bounded reads need only the newest page. Full observations
+    // traverse every page in chronological order without resuming the worker.
     const result = await client.request("thread/read", {
         threadId: data.thread_id,
         includeTurns: false
@@ -531,11 +534,13 @@ async function readThreadThroughClient(client, data) {
     let cursor;
     do {
         const page = await client.request("thread/turns/list", {
-            threadId: data.thread_id, limit: 50, sortDirection: "asc", itemsView: "full", cursor
+            threadId: data.thread_id, limit: 50, sortDirection: recentOnly ? "desc" : "asc", itemsView: "full", cursor
         });
         if (!Array.isArray(page.data) || (page.nextCursor != null && typeof page.nextCursor !== "string")) {
             throw new ControllerError("Invalid Codex thread/turns/list response.", "tool_error");
         }
+        if (recentOnly)
+            return { ...thread, turns: [...page.data].reverse() };
         turns.push(...page.data);
         cursor = page.nextCursor ?? undefined;
         if (cursor !== undefined) {

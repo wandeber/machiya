@@ -19,7 +19,7 @@ export interface ChatOptions {
 
 export interface ChatLocation { companyId: string; departmentId: string }
 export interface ChatProject { directory: string; id: string; name: string }
-export interface ChatReceipt { id: string; agentId?: string; queued?: boolean; projectId?: string }
+export interface ChatReceipt { id: string; agentId?: string; queued?: boolean; projectId?: string; turnId?: string; messageId?: string }
 export type ChatTarget = { id: string } | { agentId: string } | {
   harness: ChatHarness;
   codexAccount?: string;

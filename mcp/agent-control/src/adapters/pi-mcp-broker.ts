@@ -10,11 +10,12 @@ import { UriTemplate } from "@modelcontextprotocol/sdk/shared/uriTemplate.js";
 import { canonicalJson } from "../core/portable-resources.js";
 import { ControllerError } from "../core/errors.js";
 import { REQUIRED_AGENT_CONTROL_MCP } from "../core/agent-definitions.js";
+import { coordinationOperations } from "../core/coordination.js";
 
 type Json = Record<string, any>;
 const object = (value: unknown): Json => value && typeof value === "object" && !Array.isArray(value) ? value as Json : {};
 const denied = (message: string) => new ControllerError(message, "permission_required");
-const controlTools = new Set(["backend_list", "inbox_send", "question_ask", "question_get", "question_list", "question_wait", "flow_get", "flow_step_report", "flow_evidence", "flow_packages"]);
+export const controlTools = new Set(["backend_list", "inbox_send", "question_ask", "question_get", "question_list", "question_wait", "flow_get", "flow_step_report", "flow_evidence", "flow_packages", ...coordinationOperations]);
 const authority = new Set(["admin_key", "agent_token", "bridge_token", "requester_thread_id", "requesterThreadId", "threadId", "thread_id", "_meta"]);
 
 export interface PiWorkerPrincipal { agent_id: string; run_id: string; db_path: string; token: string; flow_instance_id?: string; step_instance_id?: string; }
@@ -29,6 +30,9 @@ export function authorizePiControlCall(principal: PiWorkerPrincipal, name: strin
     const owner = db.prepare("select run_id, unregistered_at from agents where agent_id = ?").get(principal.agent_id) as Json | undefined;
     if (!owner || owner.run_id !== principal.run_id || owner.unregistered_at) throw denied("The Pi worker identity is no longer active in this run.");
     if (supplied.run_id !== undefined && supplied.run_id !== principal.run_id) throw denied("Worker tools cannot address another run.");
+    // The verified user connection owns these operations. Never disclose or
+    // forward an agent token to a conversation in another office.
+    if (coordinationOperations.has(name)) return { ...supplied };
     if (name === "question_ask" && supplied.agent_id !== principal.agent_id) throw denied("Worker questions must belong to this agent.");
     if (["question_get", "question_wait"].includes(name)) {
       const question = db.prepare("select agent_id, run_id from user_questions where question_id = ?").get(supplied.question_id) as Json | undefined;

@@ -4,6 +4,7 @@ import { toolActivity } from "../core/tool-activity.js";
 import { cancelQueuedCliMessages, cliQueueState, ensureCliBridge, queueCliMessage, type CliContinuity, type DispatchFence } from "./attached-cli-bridge.js";
 import { discoverCliWriter, hasRolloutWriter, interruptCliWriter } from "./cli-writer.js";
 import { CodexThreadAdapter } from "./codex-thread-adapter.js";
+import { remoteSession } from "./codex-socket.js";
 import { controlExistingSession } from "./session-control.js";
 import Database from "../storage/database.js";
 import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
@@ -319,7 +320,7 @@ export class CodexSessionAdapter implements AgentAdapter {
     canInterrupt: true, canForceStop: false, canStreamMessages: false, canInspectStatusCheaply: true, canAttachExisting: true }; }
   async start(): Promise<AgentHandle> { throw this.unsupported(); }
   private controlHandle(handle: AgentHandle) {
-    const session = handle.data.remote_session ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
+    const session = remoteSession(handle.data) ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
     return { ...handle, data: { ...handle.data, safe_to_resume: Boolean(session && isCliSession(session) && handle.data.cli_configuration_valid === true && !hasRolloutWriter(session.path) && ["completed", "stopped", "failed"].includes(session.status)),
       model: session?.model ?? handle.data.model, model_provider: session?.modelProvider ?? handle.data.model_provider, cwd: session?.cwd ?? handle.data.cwd } };
   }
@@ -328,7 +329,7 @@ export class CodexSessionAdapter implements AgentAdapter {
   }
   async sendMessageWithReceipt(handle: AgentHandle, message: AgentMessageInput) {
     const account = boundAccount(handle.data);
-    if (handle.data.cli_continuity && !handle.data.prefer_app_server && isCliSession(readCodexSession(String(handle.data.thread_id), account?.home), account)) {
+    if (!remoteSession(handle.data) && handle.data.cli_continuity && !handle.data.prefer_app_server && isCliSession(readCodexSession(String(handle.data.thread_id), account?.home), account)) {
       const continuity = handle.data.cli_continuity as CliContinuity;
       const id = queueCliMessage(continuity, message.message, message.metadata?.dispatch_fence as DispatchFence | undefined);
       return { delivered: false as const, queued: true, message_id: id, orchestrator_action: null };
@@ -338,7 +339,7 @@ export class CodexSessionAdapter implements AgentAdapter {
     return { delivered: true as const };
   }
   async interrupt(handle: AgentHandle) {
-    const session = handle.data.remote_session ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
+    const session = remoteSession(handle.data) ? null : readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
     const writer = session ? discoverCliWriter(session.path) : null;
     if (session && writer) {
       interruptCliWriter(session.path, writer);
@@ -351,13 +352,13 @@ export class CodexSessionAdapter implements AgentAdapter {
   }
   async stop(handle: AgentHandle, options?: StopOptions) {
     if (options?.mode === "interrupt") return this.interrupt(handle);
-    cancelQueuedCliMessages(String(handle.data.thread_id));
+    if (!remoteSession(handle.data)) cancelQueuedCliMessages(String(handle.data.thread_id));
     const result = await this.interrupt(handle);
     return { ...result, status: ["completed", "stopped", "failed", "waiting_for_input"].includes(result.status) ? "stopped" as const : "stopping" as const };
   }
   private unsupported() { return new ControllerError("Attach an existing session using worker_attach; this adapter does not create replacement sessions.", "unsupported_operation"); }
   async getStatus(handle: AgentHandle) {
-    if (handle.data.remote_session) {
+    if (remoteSession(handle.data)) {
       const result = await new CodexThreadAdapter().getStatus(handle);
       return { ...result, status: this.observedStatus(result.status, handle) };
     }
@@ -375,8 +376,8 @@ export class CodexSessionAdapter implements AgentAdapter {
     if (handle.data.cancel_requested && ["stopped", "completed", "failed"].includes(status)) return "stopped";
     return status === "stopped" ? "waiting_for_input" : status;
   }
-  async readLatest(handle: AgentHandle, options: { limit: number }) { if (handle.data.remote_session) return new CodexThreadAdapter().readLatest(handle, options); return readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home)?.messages.slice(-options.limit) ?? []; }
-  readUsage(handle: AgentHandle) { return handle.data.remote_session ? null : sessionUsage(handle); }
+  async readLatest(handle: AgentHandle, options: { limit: number }) { if (remoteSession(handle.data)) return new CodexThreadAdapter().readLatest(handle, options); return readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home)?.messages.slice(-options.limit) ?? []; }
+  readUsage(handle: AgentHandle) { return remoteSession(handle.data) ? null : sessionUsage(handle); }
   watchStatus(handle: AgentHandle, onChange: Parameters<NonNullable<AgentAdapter["watchStatus"]>>[1]) {
     let previous = "", busy = false, closed = false, dirty = false, wakeScheduled = false, delay = 1000, lastPollAt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined, fileWatcher: FSWatcher | undefined, watchedPath: string | undefined;
@@ -405,7 +406,7 @@ export class CodexSessionAdapter implements AgentAdapter {
         const signature = JSON.stringify(state);
         if (signature !== previous) { await onChange(state); previous = signature; delay = 1000; }
         else delay = Math.min(delay * 2, 30_000);
-        if (!closed && !handle.data.remote_session) {
+        if (!closed && !remoteSession(handle.data)) {
           const threadId = String(handle.data.thread_id);
           const path = threadPattern.test(threadId)
             ? sessionPath(boundAccount(handle.data)?.home ?? serviceCodexHome(), threadId) : undefined;

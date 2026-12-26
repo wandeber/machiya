@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { codexQuotaWait } from "../usage/codex-quota-policy.js";
 import { boundAccount } from "../adapters/codex-account.js";
+import { inspectSessionControl } from "../adapters/session-control.js";
+import { remoteSession } from "../adapters/codex-socket.js";
 import { codexNamespace, serviceCodexHome } from "../usage/codex-cli-profiles.js";
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -10,7 +12,7 @@ import { activeCodexVoiceThreads } from "../adapters/codex-voice-presence.js";
 import { NativeInbox } from "../core/native-inbox.js";
 import type { AgentRecord } from "../core/types.js";
 import type { SqliteStore } from "../storage/sqlite-store.js";
-import { codexActiveGoalItems, codexActivity, codexActivityHomes } from "./codex.js";
+import { attachedMessages, codexActiveGoalItems, codexActivity, codexActivityHomes } from "./codex.js";
 import { label, recentSignal, record, type Observation } from "./local.js";
 import { openChamberActivity, openCodeQuestionAgents } from "./openchamber.js";
 import { piActivity, piMessages } from "./pi.js";
@@ -38,7 +40,13 @@ export function managed(agent: AgentRecord, now: number, openChamberId?: string)
     : source === "codex-cli" ? supervisor?.thread_id : agentConversationThreadId(agent);
   const account = boundAccount(agent.backend_handle);
   let namespace = "";
-  if (account) {
+  if (agent.backend === "codex-session" && agent.backend_handle && remoteSession(agent.backend_handle)) {
+    // A remote attachment must never inherit the transcript or writer of
+    // an unrelated local conversation with the same native UUID.
+    const endpoint = agent.backend_handle.app_server_url ?? process.env.CODEX_APP_SERVER_URL ?? process.env.CODEX_APP_SERVER ?? "unix://";
+    const profile = agent.backend_handle.auth_token_file ?? process.env.CODEX_APP_SERVER_AUTH_TOKEN_FILE;
+    namespace = "remote:" + createHash("sha256").update(JSON.stringify([endpoint, profile])).digest("hex").slice(0, 24) + ":";
+  } else if (account) {
     let primary = serviceCodexHome();
     try { primary = realpathSync(primary); } catch { /* Missing primary home. */ }
     if (!sameNativePath(account.home, primary)) namespace = codexNamespace(account.home);
@@ -73,7 +81,7 @@ export function managed(agent: AgentRecord, now: number, openChamberId?: string)
       });
     }
     const root = join(agentRuntimePath(agent.run_id, agent.agent_id), "pi-rpc", "pi", "sessions");
-    item.messages = (before, includeTools) => piMessages(root, path, native, before, includeTools);
+    item.messages = (before, includeTools, refs) => piMessages(root, path, native, before, includeTools, refs);
   }
   return item;
 }
@@ -130,7 +138,9 @@ function mergeManaged(store: SqliteStore, agents: AgentRecord[], items: Map<stri
       if (agent.role === "orchestrator" || agent.backend === "codex-session") candidate.name = previous.name;
       candidate.parentId = previous.parentId;
       candidate.codexProfile = previous.codexProfile;
+      candidate.codexAccountId = previous.codexAccountId;
       candidate.codexOwner = previous.codexOwner;
+      candidate.desktopThreadId = previous.desktopThreadId;
       candidate.goalActive = previous.goalActive;
       candidate.tasks = previous.tasks;
       candidate.questionPending = previous.questionPending;
@@ -295,8 +305,8 @@ export class ActivityMonitor {
     return { conversationId, withdrawnAt: Date.parse(result.record.withdrawn_at), alreadyWithdrawn: !result.changed };
   }
 
-  find(id: string) {
-    const item = this.observed.get(false)?.get(id) ?? this.observed.get(true)?.get(id);
+  find(id: string, all?: boolean) {
+    const item = all === undefined ? this.observed.get(false)?.get(id) ?? this.observed.get(true)?.get(id) : this.observed.get(all)?.get(id);
     if (item?.codexOwner && !this.availableCodexHomes.has(item.codexOwner.home)) return;
     return item;
   }
@@ -306,7 +316,7 @@ export class ActivityMonitor {
     const now = Date.now();
     const items = new Map<string, Observation>();
     try {
-      if (id.startsWith("codex:")) {
+      if (id.startsWith("codex:") && !id.startsWith("codex:remote:")) {
         const native = id.slice(id.lastIndexOf(":") + 1);
         const scope = (await codexActivityHomes()).find(s => id === `codex:${s.namespace ?? ""}${native}`);
         if (scope && native) {
@@ -320,8 +330,26 @@ export class ActivityMonitor {
         for (const item of piActivity(now, 0)) if (item.id === id) items.set(id, item);
       }
     } catch { /* A managed conversation may still have its own verified route. */ }
-    mergeManaged(this.store, this.store.listAgents(), items, activeCodexVoiceThreads(this.store.db, now), new Set(), now, 0);
-    return items.get(id);
+    const agents = this.store.listAgents();
+    mergeManaged(this.store, agents, items, activeCodexVoiceThreads(this.store.db, now), new Set(), now, 0);
+    const item = items.get(id);
+    if (item?.agentId && id.startsWith("codex:remote:")) {
+      const agent = agents.find(a => a.agent_id === item.agentId);
+      const data = agent?.backend_handle;
+      if (!agent || !data || !remoteSession(data) || String(data.app_server_url ?? "").startsWith("stdio")) return item;
+      try {
+        const remote = await inspectSessionControl({ id: agent.agent_id, backend: agent.backend, data });
+        const messages = attachedMessages(remote.turns ?? []);
+        item.messages = () => ({ messages });
+        const latest = remote.turns?.at(-1)?.status;
+        if (remote.status.type === "active" || latest === "inProgress") item.state = "working";
+        else if (!["waiting", "queued", "quota"].includes(item.state)) {
+          item.state = latest === "failed" || remote.status.type === "systemError" ? "failed" :
+            latest === "interrupted" ? "paused" : latest === "completed" ? "completed" : "unknown";
+        }
+      } catch { /* No local transcript can substitute for this endpoint. */ }
+    }
+    return item;
   }
 
   recentNames() {
@@ -429,7 +457,7 @@ export class ActivityMonitor {
     }
     const snapshot: ActivitySnapshot = { items: [], observedAt: now, sources };
     const project = activityProjects(items.values());
-    for (const { messages, directory, deliveries: controllerDeliveries, nativeQuestions, codexOwner, ...item } of items.values()) {
+    for (const { messages, directory, deliveries: controllerDeliveries, nativeQuestions, codexOwner, codexAccountId, desktopThreadId, ...item } of items.values()) {
       if (controllerDeliveries) deliveries.push(...controllerDeliveries);
       if (item.parentId === item.id || !items.has(item.parentId ?? "")) delete item.parentId;
       if (messages) {

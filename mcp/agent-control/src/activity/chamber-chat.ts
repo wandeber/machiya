@@ -206,14 +206,14 @@ async function isActive(sessionId: string, server?: string): Promise<boolean> {
   return Object.hasOwn(await chamberActive(server), sessionId);
 }
 
-export async function chamberSession(sessionId: string): Promise<{
+export async function chamberSession(sessionId: string, server?: string): Promise<{
   model?: string;
   busy: boolean;
   directory?: string;
   effort?: string;
 }> {
   if (!SESSION_ID.test(sessionId)) throw new Error("Invalid OpenChamber conversation ID.");
-  const [session, active] = await Promise.all([readChamberSession(sessionId), isActive(sessionId)]);
+  const [session, active] = await Promise.all([readChamberSession(sessionId, server), isActive(sessionId, server)]);
   return { model: session.model, busy: active || sending.has(sessionId), directory: session.directory,
     effort: session.model ? session.variant : undefined };
 }
@@ -229,6 +229,8 @@ export async function sendChamberChat(input: {
   metadata?: Record<string, unknown>;
   files?: { uri: string; name: string }[];
   queueWhileBusy?: boolean;
+  keepSettings?: boolean;
+  requestId?: string;
 }): Promise<{ sessionId: string }> {
   if (!input.text.trim()) throw new Error("An OpenChamber message cannot be empty.");
   if (!isAbsolute(input.directory)) throw new Error("Invalid OpenChamber project directory.");
@@ -285,7 +287,8 @@ export async function sendChamberChat(input: {
       if (active && !input.queueWhileBusy) throw new Error("The OpenChamber conversation is busy.");
       // OpenCode sets model and effort at the session level. Omission retains
       // the current variant when the user's model selection has not changed.
-      if (session.model !== input.model || (input.effort !== undefined && session.variant !== input.effort)) {
+      if (input.keepSettings && !session.model) throw new Error("OpenChamber could not verify the conversation model.");
+      if (!input.keepSettings && (session.model !== input.model || (input.effort !== undefined && session.variant !== input.effort))) {
         if (active) throw new Error("The OpenChamber conversation is busy; cannot change its model.");
         await chamberRequest(`session/${sessionId}/model`, {
           server: input.server,
@@ -296,13 +299,15 @@ export async function sendChamberChat(input: {
       }
     }
 
-    const id = `msg_${randomUUID()}`;
+    const id = `msg_${input.requestId ?? randomUUID()}`;
     const failure = "OpenChamber could not confirm the message. Check the conversation before sending it again.";
     const receipt = record(await chamberRequest(`session/${sessionId}/prompt`, {
       server: input.server,
       directory,
       body: { id, text: input.text, delivery: "queue", files: input.files },
-      retryOnDisconnect: true,
+      // Coordinated follow-ups reconcile their receipt against the original
+      // conversation. A closed socket may already have accepted the prompt.
+      retryOnDisconnect: !input.keepSettings,
       failure,
       operation: "send_prompt"
     }));

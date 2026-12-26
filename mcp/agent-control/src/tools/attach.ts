@@ -5,6 +5,7 @@ import { sameNativePath } from "../core/paths.js";
 import { resolveCliContinuity, type CliContinuity } from "../adapters/attached-cli-bridge.js";
 import { discoverCliWriter, hasRolloutWriter } from "../adapters/cli-writer.js";
 import { inspectSessionControl } from "../adapters/session-control.js";
+import { separateCodexEndpoint } from "../adapters/codex-socket.js";
 import { readCodexSession, sessionBaseline, isCliSession } from "../adapters/codex-session.js";
 import type { AgentController } from "../core/controller.js";
 import { ControllerError } from "../core/errors.js";
@@ -23,7 +24,7 @@ export async function attachWorkerTool(controller: AgentController, input: Recor
   }
   let endpoint = input.server as string | undefined ?? previous?.backend_handle?.app_server_url as string | undefined ?? process.env.CODEX_APP_SERVER_URL ?? process.env.CODEX_APP_SERVER;
   const authTokenFile = input.auth_token_file ?? previous?.backend_handle?.auth_token_file;
-  const remote = Boolean(endpoint && !/^(unix:|stdio:|wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$))/.test(endpoint));
+  const remote = separateCodexEndpoint(endpoint);
   let session = remote ? null : readCodexSession(threadId);
   let account: CodexAccountBinding | undefined;
   if (selected !== undefined || (!remote && !input.server && !authTokenFile && !previous?.backend_handle?.app_server_url)) {
@@ -65,7 +66,7 @@ export async function attachWorkerTool(controller: AgentController, input: Recor
     try { continuity = resolveCliContinuity(threadId, input.profile as string | undefined ?? previous?.backend_handle?.profile as string | undefined, writer, account); }
     catch (error) { continuityError = error instanceof Error ? error.message : "Original CLI configuration is unavailable."; }
   }
-  const owner = prepareLaunchOwner(controller, { title: String(input.title ?? "Attached Codex session"), repoDir: session?.cwd ?? controlled?.cwd,
+  const owner = prepareLaunchOwner(controller, { title: String(input.title ?? "Attached Codex session"), repoDir: session?.cwd ?? controlled?.cwd ?? undefined,
     runId: input.run_id as string | undefined, agentToken: input.agent_token as string | undefined,
     adminKey: input.admin_key as string | undefined ?? resolveAdminKey(), ...requesterOptions(input) });
   const observer = controller.ensureRequester(owner.runId, { ...requesterOptions(input), agentToken: owner.agentToken });

@@ -98,7 +98,7 @@ function openCodeTool(part: Record<string, unknown>, id: string) {
     typeof callId === "string" && callId ? callId : id)];
 }
 
-function messages(path: string, id: string, v2: boolean, before?: number, includeTools = false) {
+function messages(path: string, id: string, v2: boolean, before?: number, includeTools = false, includeReferences = false) {
   const db = localDb(path);
   try {
     const rows = db.prepare(v2
@@ -117,16 +117,24 @@ function messages(path: string, id: string, v2: boolean, before?: number, includ
     const messages = rows.slice(0, 80).reverse().flatMap(row => {
       const message = jsonRecord(row.data);
       if (!message || !isPublic(message)) return [];
-      if (v2 && row.role === "user" && typeof message.text === "string") return publicMessage(row.role, message.text);
+      if (v2 && row.role === "user" && typeof message.text === "string") {
+        const input = publicMessage(row.role, message.text);
+        if (includeReferences && input[0]) input[0].metadata = { messageId: row.id };
+        return input;
+      }
       const stored = ((parts?.all(row.id) ?? []) as PartRow[]).flatMap(part => {
         const value = jsonRecord(part.data);
         return value ? [{ ...value, type: part.type }] : [];
       });
       // Migrated messages store their parts inline. New messages store them in ordinal order.
       const content = stored.length ? stored : Array.isArray(message.content) ? message.content : [];
-      return includeTools && row.role === "assistant"
-        ? orderedMessages(row.role, content, (part, position) => openCodeTool(part, `${row.id}:${position}`))
-        : publicMessage(row.role, content);
+      if (includeTools && row.role === "assistant") {
+        return orderedMessages(row.role, content, (part, position) => openCodeTool(part, `${row.id}:${position}`));
+      }
+      const phase = message.finish === "stop" ? "final" : message.finish === "tool-calls" ? "commentary" : undefined;
+      const output = publicMessage(row.role, content, includeReferences ? phase : undefined);
+      if (includeReferences && output[0]) output[0].metadata = { messageId: row.id, parentId: message.parentID };
+      return output;
     });
     return { messages: includeTools ? mergeActivityTools(messages) : messages,
       before: rows.length > 80 ? rows[79].cursor : undefined };
@@ -212,7 +220,7 @@ async function indexedSessions(path: string, live: Map<string, LiveSession> | nu
         goalActive: (row.chamber_goal_active === 1 || row.opencode_goal_active === 1) || undefined,
         tasks: readTasks?.(row.id),
         agentId: row.agentId ?? undefined, runId: row.runId ?? undefined,
-        messages: (before, includeTools) => messages(path, row.id, v2, before, includeTools)
+        messages: (before, includeTools, refs) => messages(path, row.id, v2, before, includeTools, refs)
       });
       const parent = row.parent_id && sessions.get(row.parent_id);
       if (parent) visit(parent);

@@ -108,6 +108,8 @@ interface TurnRecord {
 
 interface ThreadRecord {
   id: string;
+  modelProvider?: string;
+  canAcceptDirectInput?: boolean | null;
   status: { type: "notLoaded" } | { type: "idle" } | { type: "systemError" } | { type: "active"; activeFlags: string[] };
   cwd?: string | null;
   path?: string | null;
@@ -224,7 +226,7 @@ export class CodexThreadAdapter implements AgentAdapter {
 
   async getStatus(handle: AgentHandle): Promise<AgentStatusSnapshot> {
     const data = parseHandle(handle);
-    const thread = await readThread(data);
+    const thread = await readThread(data, false, handle.backend === "codex-session");
     const latestTurn = latestTurnOf(thread);
     let status = mapThreadStatus(thread, latestTurn, data);
     let permissionId: string | undefined;
@@ -258,7 +260,7 @@ export class CodexThreadAdapter implements AgentAdapter {
 
   async readLatest(handle: AgentHandle, options: ReadLatestOptions): Promise<AgentMessage[]> {
     const data = parseHandle(handle);
-    const thread = await readThread(data, true);
+    const thread = await readThread(data, true, handle.backend === "codex-session");
     const messages: AgentMessage[] = [];
     for (const turn of thread.turns ?? []) {
       for (const item of turn.items ?? []) {
@@ -546,14 +548,16 @@ async function startTurnOnLoadedThread(
   } finally { accessDb?.close(); }
 }
 
-async function readThread(data: CodexThreadHandleData, allowHistoryFallback = false): Promise<ThreadRecord> {
+async function readThread(data: CodexThreadHandleData, allowHistoryFallback = false, attached = false): Promise<ThreadRecord> {
   const client = createAppServerClient(data);
   try {
     await client.initialize();
     try {
-      return await readThreadThroughClient(client, data);
+      const thread = await readThreadThroughClient(client, data);
+      if (attached && thread.id !== data.thread_id) throw new ControllerError("The attachment returned a different thread.", "backend_unavailable");
+      return thread;
     } catch (error) {
-      if (!isRolloutCompatibilityError(error)) {
+      if (attached || !isRolloutCompatibilityError(error)) {
         throw error;
       }
       client.closeUnlessRetained();
@@ -573,7 +577,7 @@ async function readThread(data: CodexThreadHandleData, allowHistoryFallback = fa
     const url = resolveAppServerUrl(undefined, undefined, data);
     const local = /^wss?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/.test(url);
     const command = resolveCompatibilityStdioCommand();
-    if (!allowHistoryFallback || !local || !command || !(error instanceof ControllerError) || error.reason !== "backend_unavailable") throw error;
+    if (attached || !allowHistoryFallback || !local || !command || !(error instanceof ControllerError) || error.reason !== "backend_unavailable") throw error;
     client.closeUnlessRetained();
     const archive = new CodexAppServerClient("stdio://", undefined, command);
     try {
@@ -585,15 +589,15 @@ async function readThread(data: CodexThreadHandleData, allowHistoryFallback = fa
   }
 }
 
-async function readThreadThroughClient(client: CodexAppServerClient, data: CodexThreadHandleData): Promise<ThreadRecord> {
+export async function readThreadThroughClient(client: CodexAppServerClient, data: Pick<CodexThreadHandleData, "thread_id">, recentOnly = false): Promise<ThreadRecord> {
   try {
     const result = await client.request("thread/read", { threadId: data.thread_id, includeTurns: true });
     return readThreadFromResponse(result, "thread/read");
   } catch (error) {
     if (!(error instanceof Error) || !PAGINATED_HISTORY_ERROR.test(error.message)) throw error;
   }
-  // Newer Codex histories require explicit pagination. Reading must never resume
-  // the worker, and every page is needed to preserve chronological message order.
+  // Control and bounded reads need only the newest page. Full observations
+  // traverse every page in chronological order without resuming the worker.
   const result = await client.request("thread/read", {
     threadId: data.thread_id,
     includeTurns: false
@@ -604,11 +608,12 @@ async function readThreadThroughClient(client: CodexAppServerClient, data: Codex
   let cursor: string | undefined;
   do {
     const page = await client.request("thread/turns/list", {
-      threadId: data.thread_id, limit: 50, sortDirection: "asc", itemsView: "full", cursor
+      threadId: data.thread_id, limit: 50, sortDirection: recentOnly ? "desc" : "asc", itemsView: "full", cursor
     }) as { data?: TurnRecord[]; nextCursor?: string | null };
     if (!Array.isArray(page.data) || (page.nextCursor != null && typeof page.nextCursor !== "string")) {
       throw new ControllerError("Invalid Codex thread/turns/list response.", "tool_error");
     }
+    if (recentOnly) return { ...thread, turns: [...page.data].reverse() };
     turns.push(...page.data);
     cursor = page.nextCursor ?? undefined;
     if (cursor !== undefined) {

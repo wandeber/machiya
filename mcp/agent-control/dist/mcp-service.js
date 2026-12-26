@@ -3,11 +3,14 @@ import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import { createMcpSession } from "./mcp-server.js";
+import { createMcpSession, OfficeRuntime } from "./mcp-server.js";
 import { AGENT_CONTROL_VERSION } from "./core/version.js";
+import { stateFingerprint } from "./service-config.js";
 /** One local controller, with small isolated protocol sessions for a few chats. */
 export async function startSharedMcpService(options) {
     let runtime;
+    let office;
+    let state;
     const sessions = new Map();
     const retiring = new Set();
     const retire = (session) => {
@@ -27,6 +30,8 @@ export async function startSharedMcpService(options) {
                 return reply(response, 403);
             if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
                 return reply(response, 401);
+            if (request.headers["x-machiya-state"] !== undefined && request.headers["x-machiya-state"] !== state)
+                return reply(response, 409);
             if (closing)
                 return reply(response, 503);
             if (request.url === "/health" && request.method === "GET") {
@@ -62,7 +67,7 @@ export async function startSharedMcpService(options) {
                     return reply(response, 404);
                 if (request.method !== "POST" || !isInitializeRequest(body))
                     return reply(response, 400);
-                const client = createMcpSession(runtime.controller, runtime.store);
+                const client = createMcpSession(runtime.controller, runtime.store, office);
                 const id = randomUUID();
                 const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => id });
                 session = Object.assign(client, { transport, touched: Date.now(), streams: 0 });
@@ -114,11 +119,13 @@ export async function startSharedMcpService(options) {
     // Exclusively bind before migrations/recovery: duplicate launches do no DB work.
     try {
         runtime = options.createRuntime();
+        state = stateFingerprint(runtime.store.db.name);
     }
     catch (error) {
         server.close();
         throw error;
     }
+    office = new OfficeRuntime(runtime.controller, runtime.store);
     const recovery = new CodexQuotaRecovery(runtime.store, runtime.controller);
     recovery.start();
     const timer = setInterval(() => {
@@ -143,6 +150,7 @@ export async function startSharedMcpService(options) {
                     retire(session);
                 await Promise.allSettled([...retiring]);
                 sessions.clear();
+                await office.close();
                 await recovery.close();
                 await runtime.controller.dispose();
                 runtime.store.close();

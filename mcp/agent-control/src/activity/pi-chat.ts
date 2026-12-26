@@ -231,13 +231,16 @@ export class PiChat {
     }
   }
 
-  async send(item: Observation, input: Reply): Promise<void> {
+  async send(item: Observation, input: Reply, keepSettings = false): Promise<void> {
     if (this.closed) throw unsupported("The Pi reply service is closed.");
     if (this.active.has(item.id)) throw busy();
     if (!input.text.trim() || !/^[A-Za-z0-9_.-]+$/.test(input.provider) || !input.model || /[\s:*?]/.test(input.model) ||
       (input.effort !== undefined && !thinkingLevels.has(input.effort))) throw new ControllerError("Select an exact Pi provider, model and supported thinking level, and enter a message.", "tool_error");
     const original = session(item);
     const previous = original.selection;
+    if (keepSettings && (input.provider !== previous.provider || input.model !== previous.model || input.effort !== previous.effort)) {
+      throw unsupported("The Pi model or thinking level changed. Recheck the conversation.");
+    }
     if (input.effort === undefined && input.provider === previous.provider && input.model === previous.model && thinkingLevels.has(previous.effort ?? "")) {
       input = { ...input, effort: previous.effort };
     }

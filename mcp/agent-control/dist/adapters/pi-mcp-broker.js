@@ -9,9 +9,10 @@ import { UriTemplate } from "@modelcontextprotocol/sdk/shared/uriTemplate.js";
 import { canonicalJson } from "../core/portable-resources.js";
 import { ControllerError } from "../core/errors.js";
 import { REQUIRED_AGENT_CONTROL_MCP } from "../core/agent-definitions.js";
+import { coordinationOperations } from "../core/coordination.js";
 const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 const denied = (message) => new ControllerError(message, "permission_required");
-const controlTools = new Set(["backend_list", "inbox_send", "question_ask", "question_get", "question_list", "question_wait", "flow_get", "flow_step_report", "flow_evidence", "flow_packages"]);
+export const controlTools = new Set(["backend_list", "inbox_send", "question_ask", "question_get", "question_list", "question_wait", "flow_get", "flow_step_report", "flow_evidence", "flow_packages", ...coordinationOperations]);
 const authority = new Set(["admin_key", "agent_token", "bridge_token", "requester_thread_id", "requesterThreadId", "threadId", "thread_id", "_meta"]);
 /** This is an authorization boundary, independent of model-facing exposure. */
 export function authorizePiControlCall(principal, name, supplied) {
@@ -26,6 +27,10 @@ export function authorizePiControlCall(principal, name, supplied) {
             throw denied("The Pi worker identity is no longer active in this run.");
         if (supplied.run_id !== undefined && supplied.run_id !== principal.run_id)
             throw denied("Worker tools cannot address another run.");
+        // The verified user connection owns these operations. Never disclose or
+        // forward an agent token to a conversation in another office.
+        if (coordinationOperations.has(name))
+            return { ...supplied };
         if (name === "question_ask" && supplied.agent_id !== principal.agent_id)
             throw denied("Worker questions must belong to this agent.");
         if (["question_get", "question_wait"].includes(name)) {

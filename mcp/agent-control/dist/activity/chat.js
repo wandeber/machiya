@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { cliQueueState, queueCliMessage, resolveCliContinuity } from "../adapters/attached-cli-bridge.js";
 import { readCodexSession } from "../adapters/codex-session.js";
-import { defaultCodexControlSocket } from "../adapters/codex-socket.js";
+import { inspectSessionControl } from "../adapters/session-control.js";
+import { defaultCodexControlSocket, remoteSession } from "../adapters/codex-socket.js";
 import { boundAccount, verifyCodexAccount } from "../adapters/codex-account.js";
 import { requireCodexExecutable } from "../core/executables.js";
 import { selectCodexAccount } from "../usage/codex-cli-profiles.js";
@@ -126,8 +127,8 @@ export class ChatService {
         if (!parsed.success)
             throw invalid("Choose a conversation and enter a message of up to 64,000 characters.");
         const { target, ...input } = parsed.data;
-        const identity = "agentId" in target ? "control:" + target.agentId : "id" in target
-            ? (this.activity.find(target.id)?.agentId ? "control:" + this.activity.find(target.id)?.agentId : target.id) : undefined;
+        const owner = "agentId" in target ? target.agentId : "id" in target ? this.activity.find(target.id)?.agentId : undefined;
+        const identity = owner ? "control:" + owner : "id" in target ? target.id : undefined;
         if (identity && this.sending.has(identity))
             throw invalid("A message is already being sent.");
         if (identity)
@@ -150,6 +151,37 @@ export class ChatService {
                 this.sending.delete(identity);
         }
     }
+    /** An existing conversation may coordinate another one without becoming
+     * its operator. The caller cannot select a model, permissions or a new chat. */
+    async continuation(item) {
+        if (item.voiceActive || item.questionPending || ["working", "waiting", "queued", "quota"].includes(item.state)) {
+            return { reason: "This conversation is busy or waiting for input. Check it again before sending." };
+        }
+        const agent = item.agentId ? this.controller.getAgent(item.agentId) : undefined;
+        if (agent?.unregistered_at)
+            return { reason: "This conversation is no longer available." };
+        if (agent && managed(agent, Date.now()).id !== item.id) {
+            return { reason: "The agent's original conversation could not be verified." };
+        }
+        if (item.id.startsWith("control:"))
+            return { reason: "The agent has no verified native conversation yet." };
+        if (agent?.backend === "opencode-server") {
+            const { server, sessionId } = agent.backend_handle ?? {};
+            if (typeof server !== "string" || typeof sessionId !== "string" || item.id !== "openchamber:" + sessionId) {
+                return { reason: "OpenCode did not record an exact conversation ID." };
+            }
+            if (URL.canParse(server) && new URL(server).pathname.replace(/\/+$/, "").endsWith("/api")) {
+                const session = await chamberSession(sessionId, server);
+                if (session.busy || !session.model || !session.directory || !agent.repo_dir || !sameNativePath(resolve(session.directory), resolve(agent.repo_dir))) {
+                    return { reason: "Check the original OpenChamber conversation, project and active turn." };
+                }
+            }
+        }
+        const { options, deliver } = await this.existing(item, agent, true);
+        if (!deliver || options.reason)
+            return { reason: options.reason ?? "This conversation is read-only." };
+        return { send: (text, requestId) => deliver({ text }, requestId) };
+    }
     async route(target, fresh = false) {
         if ("harness" in target)
             return this.create(target);
@@ -170,15 +202,33 @@ export class ChatService {
         }
         if (!item || agent?.unregistered_at)
             return unavailable("This conversation is no longer available.");
+        return this.existing(item, agent, false);
+    }
+    async existing(item, agent, keepSettings) {
         if (agent && agent.role !== "observer" && agent.role !== "orchestrator" && agent.backend !== "codex-session") {
-            return this.worker(agent, item);
+            return this.worker(agent, item, keepSettings);
         }
-        if (agent?.backend === "codex-session" && boundAccount(agent.backend_handle)) {
-            if (!agent.backend_handle?.cli_continuity || agent.backend_handle.cancel_requested)
-                return unavailable("Reattach to the original Codex CLI session.");
+        if (agent?.backend === "codex-session" && (keepSettings || (agent.backend_handle && remoteSession(agent.backend_handle)) || boundAccount(agent.backend_handle))) {
+            const data = agent.backend_handle;
+            if (!data || data.cancel_requested || (boundAccount(data) && !data.cli_continuity))
+                return unavailable("Reattach to the original Codex session.");
+            if (keepSettings && (remoteSession(data) || data.prefer_app_server || !data.cli_continuity)) {
+                try {
+                    if (String(data.app_server_url ?? "").startsWith("stdio"))
+                        return unavailable("Connect the persistent Codex app-server.");
+                    const thread = await inspectSessionControl({ id: agent.agent_id, backend: agent.backend, data });
+                    if (thread.status.type !== "idle" || thread.canAcceptDirectInput === false || thread.turns?.some(turn => turn.status === "inProgress")) {
+                        return unavailable("The original Codex app-server has no idle writer for this thread.");
+                    }
+                }
+                catch {
+                    return unavailable("Check the original Codex app-server connection.");
+                }
+            }
             return { options: { models: [], note: "Uses this session’s original Codex account and model." }, deliver: async (input) => {
-                    await this.controller.sendMessage(agent.agent_id, input.text);
-                    return { id: item.id, agentId: agent.agent_id, queued: true };
+                    const result = await this.controller.sendMessage(agent.agent_id, input.text);
+                    return { id: item.id, agentId: agent.agent_id, queued: !result.delivered,
+                        ...(keepSettings && !result.delivered && result.message_id ? { messageId: result.message_id } : {}) };
                 } };
         }
         if (item.id.startsWith("codex:")) {
@@ -196,17 +246,17 @@ export class ChatService {
                     const account = await verifyCodexAccount(owner.accountId, { home: owner.home, owner: session.owner });
                     const continuity = resolveCliContinuity(owner.threadId, undefined, null, account);
                     return { options: { models: [], note: "Uses this session’s original Codex account and model." }, deliver: async (input) => {
-                            queueCliMessage(continuity, input.text);
-                            return { id: item.id, queued: true };
+                            const messageId = queueCliMessage(continuity, input.text);
+                            return { id: item.id, queued: true, ...(keepSettings ? { messageId } : {}) };
                         } };
                 }
                 catch {
                     return unavailable("Check the original Codex CLI account and session.");
                 }
             }
-            return { options: await codexChatOptions(item), deliver: async (input) => {
-                    await sendCodexChat(item, input);
-                    return { id: item.id };
+            return { options: await codexChatOptions(item, !keepSettings), deliver: async (input, requestId) => {
+                    const turnId = await sendCodexChat(item, input, requestId);
+                    return { id: item.id, ...(requestId ? { turnId, messageId: requestId } : {}) };
                 } };
         }
         if (item.id.startsWith("openchamber:")) {
@@ -217,12 +267,16 @@ export class ChatService {
             const directory = projectDir(session.directory);
             if (item.directory && !sameNativePath(directory, resolve(item.directory)))
                 return unavailable("The session project has changed.");
-            const models = await chamberModels(directory);
-            return { options: catalog(models, session.model, session.effort), deliver: async (input) => {
-                    if (!input.model)
+            if (keepSettings && !session.model)
+                return unavailable("OpenChamber could not verify the conversation model.");
+            const options = keepSettings ? { models: [] } : catalog(await chamberModels(directory), session.model, session.effort);
+            return { options, deliver: async (input, requestId) => {
+                    const model = keepSettings ? session.model : input.model;
+                    if (!model)
                         throw invalid("Choose an OpenChamber model.");
-                    await sendChamberChat({ ...input, sessionId, directory, model: input.model });
-                    return { id: item.id, queued: true };
+                    await sendChamberChat({ text: input.text, sessionId, directory, model, keepSettings, requestId,
+                        effort: keepSettings ? session.effort : input.effort });
+                    return { id: item.id, queued: true, ...(requestId ? { messageId: "msg_" + requestId } : {}) };
                 } };
         }
         if (item.id.startsWith("pi:")) {
@@ -231,6 +285,15 @@ export class ChatService {
             const state = await this.pi.inspect(item);
             if (state.reason)
                 return unavailable(state.reason);
+            if (keepSettings) {
+                const { model, provider, effort } = state;
+                if (!model || !provider)
+                    return unavailable("Pi could not verify the conversation model.");
+                return { options: { models: [] }, deliver: async (input) => {
+                        await this.pi.send(item, { text: input.text, model, provider, effort }, true);
+                        return { id: item.id };
+                    } };
+            }
             const models = await piModels(projectDir(item.directory));
             const options = catalog(models, state.provider + "/" + state.model, state.effort);
             return { options: { ...options, note: "Resumes this Pi session in text-only mode." }, deliver: async (input) => {
@@ -240,7 +303,7 @@ export class ChatService {
         }
         return unavailable("Continue in the original application.");
     }
-    async worker(agent, item) {
+    async worker(agent, item, keepSettings) {
         const data = agent.backend_handle;
         if (agent.backend === "pi-rpc" && process.platform === "win32")
             return unavailable("Pi sessions are read-only here because the required process sandbox is unavailable.");
@@ -259,7 +322,7 @@ export class ChatService {
             }
         }
         let options = { models: [], note: "Uses the agent’s saved configuration." };
-        if (agent.backend === "codex-cli" && agent.role === "chat" && !data.snapshot_hash && !data.profile) {
+        if (!keepSettings && agent.backend === "codex-cli" && agent.role === "chat" && !data.snapshot_hash && !data.profile) {
             const account = boundAccount(data);
             const available = await readCodexChatCatalog(projectDir(agent.repo_dir), account && requireCodexExecutable(), account?.home);
             const models = choices(available.models).filter(m => m.provider === data.model_provider);
@@ -271,7 +334,8 @@ export class ChatService {
         return { options, deliver: async (input) => {
                 const selection = input.model ? selected(options.models, input) : undefined;
                 const result = await this.controller.sendMessage(agent.agent_id, input.text, selection);
-                return { id: item.id, agentId: agent.agent_id, queued: !result.delivered };
+                return { id: item.id, agentId: agent.agent_id, queued: !result.delivered,
+                    ...(keepSettings && !result.delivered && result.message_id ? { messageId: result.message_id } : {}) };
             } };
     }
     checkRoom(directory, location) {

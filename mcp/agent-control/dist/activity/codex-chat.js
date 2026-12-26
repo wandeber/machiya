@@ -199,7 +199,7 @@ function selection(input, thread, models) {
     const effort = input.effort ?? (model.id !== thread.model && (!thread.effort || !model.efforts?.includes(thread.effort)) ? model.defaultEffort : undefined);
     return { ...(input.model !== undefined ? { model: model.id } : {}), ...(effort ? { effort } : {}) };
 }
-export async function codexChatOptions(item) {
+export async function codexChatOptions(item, includeCatalog = true) {
     try {
         const target = observedTarget(item);
         if (sending.has(item.id))
@@ -210,7 +210,7 @@ export async function codexChatOptions(item) {
             if (!available.ready)
                 return { models: [], model: thread.model, effort: thread.effort, reason: available.reason };
             // A catalog is needed for overrides only. An unavailable catalog does not prevent use of the current model.
-            const models = await modelCatalog(client, thread.provider).catch(() => []);
+            const models = includeCatalog ? await modelCatalog(client, thread.provider).catch(() => []) : [];
             return { models, model: thread.model, effort: thread.effort };
         });
     }
@@ -219,7 +219,7 @@ export async function codexChatOptions(item) {
                 ? error.message : item.codexOwner ? profileUnavailable : unavailable };
     }
 }
-export async function sendCodexChat(item, input) {
+export async function sendCodexChat(item, input, messageId = randomUUID()) {
     if (!input.text.trim())
         throw new ControllerError("Enter a message before sending.", "validation");
     const target = observedTarget(item);
@@ -228,7 +228,7 @@ export async function sendCodexChat(item, input) {
     sending.add(item.id);
     let dispatchAttempted = false;
     try {
-        await withClient(target, async (client) => {
+        return await withClient(target, async (client) => {
             let thread = await readThread(client, target);
             let available = await access(client, target, thread);
             if (!available.ready)
@@ -263,10 +263,12 @@ export async function sendCodexChat(item, input) {
                 }
             }
             dispatchAttempted = true;
-            const result = record(await client.requestConnected("turn/start", { threadId: target.id, clientUserMessageId: randomUUID(),
+            const result = record(await client.requestConnected("turn/start", { threadId: target.id, clientUserMessageId: messageId,
                 input: [{ type: "text", text: input.text, text_elements: [] }], ...overrides }));
-            if (!nonempty(record(result?.turn)?.id))
+            const turnId = nonempty(record(result?.turn)?.id);
+            if (!turnId)
                 throw new Error("Missing Codex turn receipt.");
+            return turnId;
         });
     }
     catch (error) {

@@ -32,7 +32,7 @@ export async function codexActivityHomes() {
     ]);
     const profiles = await codexCliProfiles(configuration.profiles);
     const primary = profiles.find(profile => sameNativePath(profile.home, canonical));
-    return [{ home: serviceHome, accountId: primary?.id, label: primary?.configured ? primary.label ?? primary.id : undefined }, ...profiles.flatMap(profile => {
+    return [{ home: serviceHome, accountId: primary?.configured ? primary.id : undefined, label: primary?.configured ? primary.label ?? primary.id : undefined }, ...profiles.flatMap(profile => {
             // The desktop launcher preserves an inherited CLI home alongside the registry.
             const inheritedCli = profile.id === "environment" && !!process.env.AGENT_CONTROL_DESKTOP_CLI_HOME;
             if ((!profile.configured && !inheritedCli) || sameNativePath(profile.home, canonical))
@@ -90,6 +90,27 @@ function codexUserMessage(item) {
         return publicMessage("user", reply.map(entry => entry.answer).join("\n"));
     return visible;
 }
+// Desktop receives delegated input as a tool result. Use it only as private
+// evidence for a tagged Machiya request, never as public transcript text.
+function delegatedRequest(item, turnId) {
+    if (!turnId || item.namespace !== "codex_app" || item.name !== "send_message_to_thread" || typeof item.output !== "string")
+        return [];
+    const match = /^<codex_delegation>\s+<source_thread_id>[\da-f-]{36}<\/source_thread_id>\s+<input>(\[Machiya request [\da-f-]{36}\]\n[\s\S]*)<\/input>\s+<\/codex_delegation>$/i.exec(item.output);
+    return match ? [{ role: "user", text: match[1], metadata: { turnId, delegation: true } }] : [];
+}
+/** Project only public conversation items from the already attached endpoint. */
+export function attachedMessages(turns) {
+    return turns.slice(-40).flatMap(turn => (turn.items ?? []).flatMap(value => {
+        const item = record(value);
+        if (!item || !isPublic(item))
+            return [];
+        const messages = item.type === "userMessage" ? codexUserMessage(item) :
+            item.type === "agentMessage" ? publicMessage("assistant", item.text, item.phase) : [];
+        for (const message of messages)
+            message.metadata = { turnId: turn.id, turnStatus: turn.status };
+        return messages;
+    })).slice(-320);
+}
 function nativeTool(type, item, id) {
     const tool = { status: item.status, exitCode: item.exitCode, error: item.error };
     switch (type) {
@@ -133,28 +154,33 @@ function rolloutTool(item, id) {
             input: item.revised_prompt }, id);
     }
 }
-function messages(history, home, thread, pending, before, includeTools = false) {
+function messages(history, home, thread, pending, before, includeTools = false, includeReferences = false) {
     if (history) {
         let db;
         try {
             db = localDb(history);
             const types = ["agentMessage", "userMessage", ...(includeTools ? NATIVE_TOOLS : [])];
-            const rows = db.prepare(`select item_type, rollout_ordinal, item_json from thread_items
-        where thread_id = ? and rollout_ordinal < ? and item_type in (${types.map(() => "?").join(",")})
+            const turn = includeReferences && db.prepare("select 1 from pragma_table_info('thread_items') where name='turn_id'").get();
+            const delegated = turn && !includeTools ? " or (item_type='functionCallOutput' and json_extract(item_json, '$.namespace')='codex_app' and json_extract(item_json, '$.name')='send_message_to_thread')" : "";
+            const rows = db.prepare(`select item_type, rollout_ordinal, item_json${turn ? ", turn_id" : ""} from thread_items
+        where thread_id = ? and rollout_ordinal < ? and (item_type in (${types.map(() => "?").join(",")})${delegated})
         order by rollout_ordinal desc limit 41`).all(thread.id, before ?? Number.MAX_SAFE_INTEGER, ...types);
             if (rows.length) {
                 const messages = rows.slice(0, 40).reverse().flatMap(row => {
                     const item = jsonRecord(row.item_json);
                     if (!item || !isPublic(item))
                         return [];
-                    if (row.item_type === "agentMessage") {
+                    if (row.item_type === "functionCallOutput" && !includeTools)
+                        return delegatedRequest(item, row.turn_id);
+                    if (row.item_type === "agentMessage" || row.item_type === "userMessage") {
                         // Desktop also emits a Markdown copy. Show it as history once the card is gone.
                         if (item.delivery === "async" && pending.some(input => input.callId === item.id))
                             return [];
-                        return publicMessage("assistant", item.text, item.phase);
+                        const output = row.item_type === "agentMessage" ? publicMessage("assistant", item.text, item.phase) : codexUserMessage(item);
+                        if (row.turn_id && output[0])
+                            output[0].metadata = { turnId: row.turn_id };
+                        return output;
                     }
-                    if (row.item_type === "userMessage")
-                        return codexUserMessage(item);
                     const tool = nativeTool(row.item_type, item, typeof item.id === "string" && item.id ? item.id : `item:${row.rollout_ordinal}`);
                     return tool ? [tool] : [];
                 });
@@ -667,20 +693,23 @@ export async function codexActivity(now, since, registered, scope = { home: code
             const item = {
                 id: identity(thread.id), source: isCliSession(thread) || (thread.source === "exec" && thread.thread_source === "user") ? "codex-cli" : "codex",
                 name: threadName(thread),
+                codexAccountId: scope.accountId,
+                desktopThreadId: !namespace && !parent && thread.thread_source !== "subagent" && thread.source === "vscode" &&
+                    thread.originator === "Codex Desktop" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(thread.id) ? thread.id : undefined,
                 ...(scope.label ? { codexProfile: scope.label } : {}),
                 ...(namespace ? { codexOwner: { home, accountId: scope.accountId, threadId: thread.id, rolloutPath: thread.rollout_path } } : {}),
                 directory: thread.cwd, model: label(thread.model) || undefined, state, updatedAt, workRevision,
                 tasks: !only && (state === "working" || nativeQuestions.length || updatedAt >= now - 10 * 60_000 || registered.has(thread.id))
                     ? codexTasks(home, thread.rollout_path, thread.id) : undefined,
                 questionPending: nativeQuestions?.length ? true : undefined, nativeQuestions,
-                messages: (before, includeTools) => {
+                messages: (before, includeTools, refs) => {
                     let history;
                     try {
                         if (historyName)
                             history = activityIndex(scope, historyName);
                     }
                     catch { /* Use the rollout. */ }
-                    return messages(history, home, thread, nativeQuestions.length ? pending : [], before, includeTools);
+                    return messages(history, home, thread, nativeQuestions.length ? pending : [], before, includeTools, refs);
                 }
             };
             items.set(thread.id, item);

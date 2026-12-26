@@ -1,13 +1,7 @@
 import { readFileSync } from "node:fs";
-import { CodexAppServerClient } from "./codex-thread-adapter.js";
+import { CodexAppServerClient, readThreadThroughClient } from "./codex-thread-adapter.js";
 import { ControllerError } from "../core/errors.js";
 import type { AgentHandle } from "../core/types.js";
-
-interface ExistingThread {
-  id: string; cwd?: string; modelProvider?: string;
-  status: { type: string };
-  turns?: Array<{ id: string; status: string }>;
-}
 
 function clientFor(handle: AgentHandle) {
   const file = handle.data.auth_token_file ?? process.env.CODEX_APP_SERVER_AUTH_TOKEN_FILE;
@@ -15,13 +9,18 @@ function clientFor(handle: AgentHandle) {
   return new CodexAppServerClient(String(handle.data.app_server_url ?? process.env.CODEX_APP_SERVER_URL ?? process.env.CODEX_APP_SERVER ?? "unix://"), token);
 }
 
+async function readAttached(client: CodexAppServerClient, handle: AgentHandle) {
+  const threadId = String(handle.data.thread_id);
+  const thread = await readThreadThroughClient(client, { thread_id: threadId }, true);
+  if (thread.id !== threadId) throw new ControllerError("The control endpoint returned a different thread identity.", "backend_unavailable");
+  return thread;
+}
+
 export async function inspectSessionControl(handle: AgentHandle) {
   const client = clientFor(handle);
   try {
     await client.initialize();
-    const result = await client.request("thread/read", { threadId: String(handle.data.thread_id), includeTurns: true }) as { thread: ExistingThread };
-    if (result.thread?.id !== String(handle.data.thread_id)) throw new ControllerError("The control endpoint returned a different thread identity.", "backend_unavailable");
-    return result.thread;
+    return await readAttached(client, handle);
   } finally { client.close(); }
 }
 
@@ -31,9 +30,7 @@ export async function controlExistingSession(handle: AgentHandle, action: "send"
   const client = clientFor(handle);
   try {
     await client.initialize();
-    const result = await client.request("thread/read", { threadId: String(handle.data.thread_id), includeTurns: true }) as { thread: ExistingThread };
-    const thread = result.thread;
-    if (thread?.id !== String(handle.data.thread_id)) throw new ControllerError("The control endpoint returned a different thread identity.", "backend_unavailable");
+    const thread = await readAttached(client, handle);
     // An unloaded record may belong to a live CLI writer invisible to this endpoint.
     // Resume only when persisted terminal evidence was established by the caller.
     if (thread.status.type === "notLoaded") {
@@ -50,6 +47,9 @@ export async function controlExistingSession(handle: AgentHandle, action: "send"
       return;
     }
     const input = [{ type: "text", text: message, text_elements: [] }];
+    if (thread.canAcceptDirectInput === false && thread.status.type !== "notLoaded") {
+      throw new ControllerError("The session owner is not accepting direct input.", "backend_unavailable");
+    }
     if (turn) {
       // expectedTurnId prevents a completion race from redirecting a message to a new turn.
       await client.request("turn/steer", { threadId: String(handle.data.thread_id), expectedTurnId: turn.id, input });

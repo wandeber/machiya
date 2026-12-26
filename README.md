@@ -722,6 +722,66 @@ loading the built-in model. The browser remembers the setting for this
 console origin. Redirects and URLs with credentials or query strings are
 rejected.
 
+### Coordinate from any connected conversation
+
+The local Machiya service lets any connected client find conversations and
+coordinate work across the user's companies, departments, projects and accounts.
+A new chat, a former worker and another coordinator can all participate at once.
+They keep their own roles and history. No designated coordinator, Codex thread
+metadata or change of working directory is required. Configuration changes,
+permission decisions and personal inbox access keep their own authorization rules.
+
+Use the MCP tools or the installed `machiya` CLI. Both use the same local service
+and request keys. Activity also lets you search by profile or ID and copy the
+exact conversation ID from its detail view.
+
+```sh
+machiya office list
+machiya conversation list --company "Studio" --department "Design"
+machiya conversation list --project "website" --query "review" --history
+machiya conversation read --id "$CONVERSATION_ID" --check-delivery
+machiya conversation send --id "$CONVERSATION_ID" --request-key "$REQUEST_KEY" --file - < question.txt
+machiya conversation wait --request-key "$REQUEST_KEY" --timeout-ms 25000
+```
+
+1. Use `conversation_list` to find the original account and harness. An
+   unfiltered search shows recent conversations. Filters include older and
+   withdrawn sessions by default. Page with `limit` and `offset`.
+2. Read the selected `conversation_id` with `conversation_read` and
+   `check_delivery: true`. Readability and delivery are independent. Verify
+   the destination before sharing context. Busy sessions, missing owners and
+   pending questions may require attention in the original client.
+3. Use `conversation_send` with a unique, stable `request_key` for one authorized
+   message. It continues the same conversation with its existing settings.
+   The visible request reference lets Machiya identify the matching reply.
+   Reusing the key with a different destination or text is rejected.
+4. Use `conversation_wait` from any connected client, even after a restart.
+   `timeout_ms: 0` checks once. Only `completed` confirms the matching reply.
+   If a receipt is uncertain, a wait times out or history becomes unavailable,
+   keep the original key and check the owner before any further action. The
+   local receipt stores identifiers and digests, without duplicating chat text.
+
+When `delivery.desktop_handoff` is available, a local Codex Desktop host with
+explicit user permission can use `conversation_prepare` (`machiya conversation
+prepare`) in place of `conversation_send`. Only the first reservation returns
+`handoff`. Pass that object unchanged to the host's `send_message_to_thread`
+once, then observe the same key. Preparation alone sends nothing. A separate
+app server reporting `notLoaded` cannot prove that Desktop has released a thread.
+
+For a department assignment, use `office_company_list` to get its IDs and
+company revision, then `office_assign` and `office_result`.
+
+```sh
+machiya office assign --company "$COMPANY_ID" --department "$DEPARTMENT_ID" \
+  --revision "$REVISION" --request-key "$JOB_KEY" --file brief.txt
+machiya office result --company "$COMPANY_ID" --job "$JOB_ID"
+```
+
+Assignments default to read-only work, automatic team selection and continued
+context. Use `--sandbox workspace` for authorized edits. Choose `--context fresh`
+only when the user wants new sessions. Repeating the original assignment with
+the same key returns its job ID. A different coordinator can retrieve its results.
+
 ### Project offices
 
 Open **Offices** (`#/office`) to see **Company → All projects** immediately.
@@ -877,8 +937,8 @@ in the originating worker's transcript. Treat the local console, database and
 transcripts as trusted operator surfaces. Posts supply context on the next
 turn and can be read during work. They never start a task on their own.
 
-With the local skill installed, ask Codex to use `$agent-office` from any
-operator thread. From this checkout you can also run the following commands.
+With the local skill installed, use `$agent-office` from any connected thread
+for coordination. The local console helper also supports these commands.
 
 ```bash
 node skills/agent-office/scripts/office.mjs list

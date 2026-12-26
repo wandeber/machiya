@@ -270,7 +270,7 @@ export class PiChat {
             return { reason: error instanceof ControllerError ? error.message : "Standalone Pi replies are unavailable." };
         }
     }
-    async send(item, input) {
+    async send(item, input, keepSettings = false) {
         if (this.closed)
             throw unsupported("The Pi reply service is closed.");
         if (this.active.has(item.id))
@@ -280,6 +280,9 @@ export class PiChat {
             throw new ControllerError("Select an exact Pi provider, model and supported thinking level, and enter a message.", "tool_error");
         const original = session(item);
         const previous = original.selection;
+        if (keepSettings && (input.provider !== previous.provider || input.model !== previous.model || input.effort !== previous.effort)) {
+            throw unsupported("The Pi model or thinking level changed. Recheck the conversation.");
+        }
         if (input.effort === undefined && input.provider === previous.provider && input.model === previous.model && thinkingLevels.has(previous.effort ?? "")) {
             input = { ...input, effort: previous.effort };
         }

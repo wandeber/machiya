@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity, ArrowDown, Box, Check, ChevronDown, ChevronRight, CircleDashed, CirclePause, CircleStop,
-  CircleX, Clock3, Folder, History, Layers3, LayoutGrid, MessageSquareText, Pi, SquarePen, Radio, Search, SquareTerminal, Terminal, X
+  CircleX, Clock3, Copy, Folder, History, Layers3, LayoutGrid, MessageSquareText, Pi, SquarePen, Radio, Search, SquareTerminal, Terminal, X
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -102,7 +102,7 @@ export function ActivityShell({ onOpenConversation, onOpenChat }: {
             <SquarePen size={16}/><span>New chat</span>
           </button>
           <label className="activity-search"><Search size={16} />
-            <input type="search" aria-label="Search sessions" placeholder="Search sessions" value={search} onChange={event => setSearch(event.target.value)} />
+            <input type="search" aria-label="Search sessions" placeholder="Name, project, profile or ID" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
           <select aria-label="Time range" value={all ? "all" : "week"} onChange={event => setAll(event.target.value === "all")}>
             <option value="week">Last 7 days</option><option value="all">All history</option>
@@ -254,6 +254,19 @@ export function ActivityDetail({ item, onClose, onRun, permissions }: {
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const [copy, setCopy] = useState<{ id: string; ok: boolean }>();
+  const copied = copy?.id === item.id && copy.ok;
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopy(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  async function copyId() {
+    try {
+      await navigator.clipboard.writeText(item.id);
+      setCopy({ id: item.id, ok: true });
+    } catch { setCopy({ id: item.id, ok: false }); }
+  }
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -266,8 +279,13 @@ export function ActivityDetail({ item, onClose, onRun, permissions }: {
         <div>
           <h2 id={titleId}>{item.name}</h2>
           <p>{[item.model, activitySourceLabel(item), item.withdrawnAt ? "Dismissed from office" : stateNames[item.state], item.project].filter(Boolean).join(" · ")}</p>
+          {copy?.id === item.id && !copy.ok && <p role="status">Copy this ID manually <code style={{ userSelect: "all" }}>{item.id}</code></p>}
         </div>
         <div className="activity-detail-actions">
+          <button type="button" onClick={copyId}
+            aria-label={copied ? "Conversation ID copied" : "Copy conversation ID"} title={copied ? "Copied" : "Copy conversation ID"}>
+            {copied ? <Check size={16}/> : <Copy size={16}/>}
+          </button>
           {onRun && item.runId && item.agentId && <button type="button" onClick={onRun}
             aria-label="View run in Subagents" title="View run in Subagents"><MessageSquareText size={16}/></button>}
           <button type="button" onClick={onClose} aria-label="Close conversation"><X size={18} /></button>

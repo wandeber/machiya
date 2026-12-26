@@ -235,7 +235,7 @@ export class OpenCodeServerAdapter implements AgentAdapter {
     }
 
     if (serverEnsure.chamberServer) {
-      await sendChamberChat({ server: serverEnsure.chamberServer, sessionId, directory: data.repoDir,
+      await sendChamberChat({ server: serverEnsure.chamberServer, sessionId, directory: data.repoDir, keepSettings: true,
         text: message.message, model: `${model.providerID}/${model.modelID}`, effort: model.variant, queueWhileBusy: true });
       return;
     }

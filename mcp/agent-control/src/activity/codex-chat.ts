@@ -11,21 +11,7 @@ import { ControllerError } from "../core/errors.js";
 import { sameNativePath } from "../core/paths.js";
 import { containsPath } from "../core/portable-resources.js";
 import { record, type Observation } from "./local.js";
-
-interface ChatModel {
-  id: string;
-  label: string;
-  provider: string;
-  efforts?: string[];
-  defaultEffort?: string;
-}
-
-interface ChatOptions {
-  models: ChatModel[];
-  model?: string;
-  effort?: string;
-  reason?: string;
-}
+import type { ChatModel, ChatOptions } from "./chat-types.js";
 
 interface ChatInput { text: string; model?: string; effort?: string }
 type CodexOwner = NonNullable<Observation["codexOwner"]>;
@@ -206,7 +192,7 @@ function selection(input: ChatInput, thread: Thread, models: ChatModel[]) {
   return { ...(input.model !== undefined ? { model: model.id } : {}), ...(effort ? { effort } : {}) };
 }
 
-export async function codexChatOptions(item: Observation): Promise<ChatOptions> {
+export async function codexChatOptions(item: Observation, includeCatalog = true): Promise<ChatOptions> {
   try {
     const target = observedTarget(item);
     if (sending.has(item.id)) return { models: [], reason: busy };
@@ -215,7 +201,7 @@ export async function codexChatOptions(item: Observation): Promise<ChatOptions> 
       const available = await access(client, target, thread);
       if (!available.ready) return { models: [], model: thread.model, effort: thread.effort, reason: available.reason };
       // A catalog is needed for overrides only. An unavailable catalog does not prevent use of the current model.
-      const models = await modelCatalog(client, thread.provider).catch(() => []);
+      const models = includeCatalog ? await modelCatalog(client, thread.provider).catch(() => []) : [];
       return { models, model: thread.model, effort: thread.effort };
     });
   } catch (error) {
@@ -224,14 +210,14 @@ export async function codexChatOptions(item: Observation): Promise<ChatOptions> 
   }
 }
 
-export async function sendCodexChat(item: Observation, input: ChatInput): Promise<void> {
+export async function sendCodexChat(item: Observation, input: ChatInput, messageId: string = randomUUID()): Promise<string> {
   if (!input.text.trim()) throw new ControllerError("Enter a message before sending.", "validation");
   const target = observedTarget(item);
   if (sending.has(item.id)) throw new ControllerError(busy, "backend_unavailable");
   sending.add(item.id);
   let dispatchAttempted = false;
   try {
-    await withClient(target, async client => {
+    return await withClient(target, async client => {
       let thread = await readThread(client, target);
       let available = await access(client, target, thread);
       if (!available.ready) throw new ControllerError(available.reason, "backend_unavailable");
@@ -261,9 +247,11 @@ export async function sendCodexChat(item: Observation, input: ChatInput): Promis
         }
       }
       dispatchAttempted = true;
-      const result = record(await client.requestConnected("turn/start", { threadId: target.id, clientUserMessageId: randomUUID(),
+      const result = record(await client.requestConnected("turn/start", { threadId: target.id, clientUserMessageId: messageId,
         input: [{ type: "text", text: input.text, text_elements: [] }], ...overrides }));
-      if (!nonempty(record(result?.turn)?.id)) throw new Error("Missing Codex turn receipt.");
+      const turnId = nonempty(record(result?.turn)?.id);
+      if (!turnId) throw new Error("Missing Codex turn receipt.");
+      return turnId;
     });
   } catch (error) {
     if (dispatchAttempted) throw new ControllerError("Codex did not confirm delivery. Check the thread before resending.", "backend_unavailable");

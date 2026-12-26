@@ -9,8 +9,10 @@ export interface Observation extends Omit<ActivityItem, "project" | "projectId">
   nativeQuestions?: NativeQuestion[];
   /** Private routing data for a thread in an additional Codex home. */
   codexOwner?: { home: string; accountId?: string; threadId: string; rolloutPath: string };
+  codexAccountId?: string;
+  desktopThreadId?: string;
   // The reader is never serialized. A browser supplies an observed id, never a path.
-  messages?: (before?: number, includeTools?: boolean) => ActivityPage;
+  messages?: (before?: number, includeTools?: boolean, includeReferences?: boolean) => ActivityPage;
 }
 
 export function localDb(path: string) {

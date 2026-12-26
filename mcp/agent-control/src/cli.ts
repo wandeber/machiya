@@ -17,6 +17,7 @@ import { registerWatchCommands, registerWorkerCommands, startDetachedWatch } fro
 import { addRequesterOptions, attachRequester, registerObservationCommands, type RequesterOptions } from "./cli/observation.js";
 import { registerWebCommands } from "./cli/web.js";
 import { registerAgentDefinitionCommands } from "./cli/agent-definitions.js";
+import { registerCoordinationCommands } from "./cli/coordination.js";
 import { startControlServer } from "./control-server.js";
 import { parseDurationMs } from "./core/duration.js";
 import { observeLaunchCoordinator, prepareLaunchOwner } from "./core/launch-context.js";
@@ -44,15 +45,21 @@ import type {
 } from "./core/types.js";
 
 normalizeMachiyaEnvironment();
-const { controller, store, credentialStore } = createController();
-const program = new Command();
+function cliOptions() {
+  return new Command().name("machiya")
+    .option("--token <token>", "Agent identity token. Defaults to AGENT_CONTROL_TOKEN.")
+    .option("--admin-key <key>", "Agent Control admin key for root/orchestrator operations.");
+}
+// Parse only global options. A forwarding client must not open, migrate or
+// reconcile the user's state as another controller, even with a leading token.
+const commandName = cliOptions().enablePositionalOptions().parseOptions(process.argv.slice(2)).operands[0];
+const forwarding = ["conversation", "office"].includes(commandName);
+const { controller, store, credentialStore } = createController(forwarding ? ":memory:" : undefined, { interactiveOnly: forwarding });
+const program = cliOptions();
 
 program
-  .name("machiya")
   .description("Control local agent workers through Machiya.")
-  .version(AGENT_CONTROL_VERSION)
-  .option("--token <token>", "Agent identity token. Defaults to AGENT_CONTROL_TOKEN.")
-  .option("--admin-key <key>", "Agent Control admin key for root/orchestrator operations.");
+  .version(AGENT_CONTROL_VERSION);
 program.exitOverride();
 program.configureOutput({
   outputError: () => undefined
@@ -71,6 +78,7 @@ registerWatchCommands(program, cliDeps);
 registerSmokeCommands(program, cliDeps);
 registerMarketplaceCommands(program, output);
 registerAgentDefinitionCommands(program, cliDeps);
+registerCoordinationCommands(program, output);
 
 const auth = program.command("auth").description("Authenticate Agent Control orchestrators.");
 
