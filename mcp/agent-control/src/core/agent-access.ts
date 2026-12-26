@@ -71,6 +71,12 @@ function sandboxMatches(actual: Record<string, unknown>, expected: Record<string
   const keys = new Set([...Object.keys(actual), ...Object.keys(expected)]);
   return [...keys].every(key => canonical(actual[key] ?? defaults[key]) === canonical(expected[key] ?? defaults[key]));
 }
+/** A legacy worker without an explicit access grant can only reproduce the
+ * default CLI sandbox. Custom roots, network and temporary paths must match. */
+export function matchesCliSandbox(actual: Record<string, unknown>, sandbox: unknown, cwd: string) {
+  if (sandbox !== "read-only" && sandbox !== "workspace-write") return false;
+  return sandboxMatches(actual, { type: sandbox === "read-only" ? "readOnly" : "workspaceWrite" }, cwd);
+}
 export function accessTurnOverrides(policy: AccessPolicy, cwd?: string | null, writableRoot?: string): { approvalPolicy: string; sandboxPolicy: Record<string, unknown> } {
   return { approvalPolicy: policy.approval_policy, sandboxPolicy: policy.sandbox === "read_only" ? { type: "readOnly" }
     : policy.sandbox === "full_access" ? { type: "dangerFullAccess" }

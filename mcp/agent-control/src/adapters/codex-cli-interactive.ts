@@ -50,7 +50,7 @@ export interface InteractiveTurnControl {
   heartbeat(): void;
   stop(): "interrupt" | "graceful" | "kill" | undefined;
   /** Recheck cancellation and send the already-connected request under the dispatch lock. */
-  dispatch<T>(send: () => Promise<T>): Promise<T>;
+  dispatch<T>(send: () => Promise<T>, turn?: { pid?: number; policy: ReturnType<typeof accessTurnOverrides> }): Promise<T>;
 }
 
 const record = (value: unknown): Record<string, any> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {};
@@ -229,7 +229,7 @@ export async function runInteractiveCliTurn(job: InteractiveCliJob, control: Int
         ...(capabilityContext ? [{ type: "text", text: capabilityContext }] : []),
         ...(job.attachments ?? []).map((path) => ({ type: "localImage", path }))
       ], ...expectedPolicy,
-      ...(job.reasoning_effort ? { effort: job.reasoning_effort } : {}) }))));
+      ...(job.reasoning_effort ? { effort: job.reasoning_effort } : {}) }), { pid: client.stdioPid, policy: expectedPolicy })));
     turnId = record(started.turn).id;
     if (typeof turnId !== "string") throw new Error("Codex did not confirm the interactive turn identity.");
     control.turn(turnId);

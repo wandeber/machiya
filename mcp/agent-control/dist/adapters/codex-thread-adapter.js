@@ -689,6 +689,10 @@ export class CodexAppServerClient {
             }
         });
     }
+    /** Only the live process started by this client can own our rollout writer. */
+    get stdioPid() {
+        return this.process?.exitCode === null && this.process.signalCode === null ? this.process.pid : undefined;
+    }
     async initialize() {
         await this.connect();
         // Each short-lived controller operation opens a connection, initializes it,

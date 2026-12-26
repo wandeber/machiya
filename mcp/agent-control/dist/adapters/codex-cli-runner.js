@@ -1,4 +1,4 @@
-import { readCodexSession } from "./codex-session.js";
+import { isCliSession, readCodexSession } from "./codex-session.js";
 import { hasRolloutWriter } from "./cli-writer.js";
 import { takeCliSessionLock, releaseCliSessionLock } from "./codex-cli-session-lock.js";
 import { cliEnvironment } from "../usage/codex-cli-profiles.js";
@@ -11,7 +11,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControllerError, workerError } from "../core/errors.js";
-import { AgentAccessStore } from "../core/agent-access.js";
+import { AgentAccessStore, matchesCliSandbox } from "../core/agent-access.js";
 import { runInteractiveCliTurn } from "./codex-cli-interactive.js";
 import { verifyQuotaBeforeDispatch } from "../usage/codex-capacity.js";
 import { claimQuotaTurn, permitsCodexQuotaDispatch } from "../usage/codex-quota-policy.js";
@@ -148,29 +148,37 @@ function reconcileDispatched(dir) {
     appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.turn_finished", status, recovered: true }) + "\n", { mode: 0o600 });
     return { state: next, outcome: "recovered" };
 }
-export function recoverCliSupervisor(dir) {
-    if (!existsSync(join(dir, "state.json")))
-        return undefined;
-    const observed = stateAt(dir);
-    if (!["blocked", "running"].includes(observed.status))
-        return observed;
-    const pending = existsSync(join(dir, "queue")) ? jobs(dir) : [];
-    const dispatched = pending.find(entry => entry.id === observed.turn_id);
-    const account = dispatched?.job.codex_account ?? dispatched?.job.interactive?.codex_account;
-    const sessionLock = observed.thread_id ? takeCliSessionLock(observed.thread_id, account) : null;
-    if (observed.thread_id && !sessionLock)
-        return undefined;
+function completionProof(session, transport) {
+    if (!session?.turnId || !session.turnStartedAt || session.status !== "completed")
+        return;
+    const terminal = [...session.events].reverse().find(event => event.type !== "agent.message");
+    if (terminal?.type !== "agent.completed" || terminal.turn_id !== session.turnId)
+        return;
+    return createHash("sha256").update(JSON.stringify([transport, session.id, session.path, session.owner, session.threadSource, session.turnId,
+        session.turnStartedAt, session.cwd, session.model, session.modelProvider, session.effort,
+        session.approvalPolicy, session.sandboxPolicy])).digest("hex");
+}
+function accessRequested(settings) {
+    if (!settings)
+        return false;
+    const db = new Database(installationPath(settings.db_path));
+    try {
+        return Boolean(new AgentAccessStore(db).getAgentAccess(settings.agent_id).requested);
+    }
+    finally {
+        db.close();
+    }
+}
+function exclusiveSession(dir, thread, account, action) {
+    const sessionLock = thread ? takeCliSessionLock(thread, account) : null;
+    if (thread && !sessionLock)
+        return;
     try {
         const exclusion = takeSupervisorExclusion(dir);
         if (!exclusion)
-            return undefined;
+            return;
         try {
-            return locked(dir, () => {
-                const current = stateAt(dir);
-                if (current.thread_id !== observed.thread_id || current.turn_id !== observed.turn_id)
-                    return current;
-                return reconcileDispatched(dir).state;
-            });
+            return locked(dir, action);
         }
         finally {
             releaseSupervisorExclusion(exclusion);
@@ -180,6 +188,53 @@ export function recoverCliSupervisor(dir) {
         if (sessionLock)
             releaseCliSessionLock(sessionLock);
     }
+}
+/** A newer native completion can supersede an observed process exit. Never
+ * reinterpret a cancellation request, or reopen a job that crossed dispatch. */
+export function withLaterCliCompletion(dir, thread, account, inspect) {
+    return exclusiveSession(dir, thread, account, () => {
+        const state = stateAt(dir);
+        if (state.status !== "stopped" || state.thread_id !== thread || state.turn_id || state.runtime_turn_id ||
+            state.recovered_turn_id || state.restart_pending || state.error || state.quota_intervention ||
+            existsSync(join(dir, "cancelled")) || existsSync(join(dir, "stop.json")))
+            return false;
+        const queue = jobs(dir);
+        if (!queue.length || queue.some(entry => !["completed", "failed", "cancelled", "interrupted"].includes(entry.status)))
+            return false;
+        const session = readCodexSession(thread, account.home);
+        const proof = completionProof(session, state.transport);
+        if (!proof || !session?.turnStartedAt || session.id !== thread || !isCliSession(session, account) ||
+            !(session.turnStartedAt > Date.parse(state.updated_at)) || hasRolloutWriter(session.path))
+            return false;
+        let published = false;
+        try {
+            return inspect(session, () => {
+                writeState(dir, { ...state, status: "completed", native_completion: proof, exit_code: 0, updated_at: new Date().toISOString() });
+                published = true;
+            });
+        }
+        catch (error) {
+            if (published)
+                writeState(dir, state);
+            throw error;
+        }
+    });
+}
+export function recoverCliSupervisor(dir) {
+    if (!existsSync(join(dir, "state.json")))
+        return undefined;
+    const observed = stateAt(dir);
+    if (!["blocked", "running"].includes(observed.status))
+        return observed;
+    const pending = existsSync(join(dir, "queue")) ? jobs(dir) : [];
+    const dispatched = pending.find(entry => entry.id === observed.turn_id);
+    const account = dispatched?.job.codex_account ?? dispatched?.job.interactive?.codex_account;
+    return exclusiveSession(dir, observed.thread_id, account, () => {
+        const current = stateAt(dir);
+        if (current.thread_id !== observed.thread_id || current.turn_id !== observed.turn_id)
+            return current;
+        return reconcileDispatched(dir).state;
+    });
 }
 // Reserve a restart only while the previous supervisor is absent. If this
 // controller dies before spawning, a later status check can retry the claim.
@@ -399,8 +454,12 @@ export async function supervise(dir) {
                     const jobAccount = next.job.codex_account ?? next.job.interactive?.codex_account;
                     const latest = session ? readCodexSession(session, jobAccount?.home) : null;
                     const settings = next.job.interactive;
-                    const changed = state.recovered_turn_id && (!latest || !jobAccount || !settings ||
-                        state.transport !== "app-server" || latest.turnId !== state.recovered_turn_id ||
+                    const interactive = state.transport === "app-server" || Boolean(settings?.approval_policy || settings?.snapshot_path);
+                    const requested = (!interactive || state.native_completion) && accessRequested(settings);
+                    const changed = (state.recovered_turn_id || state.native_completion) && (!latest || !jobAccount || !settings ||
+                        (state.recovered_turn_id && (state.transport !== "app-server" || latest.turnId !== state.recovered_turn_id)) ||
+                        (state.native_completion && (requested || interactive !== (state.transport === "app-server") ||
+                            state.native_completion !== completionProof(latest, state.transport))) ||
                         !["completed", "stopped", "failed"].includes(latest.status) ||
                         latest.cwd !== next.job.cwd || (settings.model && latest.model !== settings.model) ||
                         (settings.model_provider && latest.modelProvider !== settings.model_provider) ||
@@ -439,23 +498,16 @@ export async function supervise(dir) {
                     else
                         claim();
                     const args = [...next.job.args.map((argument, index) => next.job.args[index - 1] === "--add-dir" ? installationPath(argument) : argument),
+                        ...(state.native_completion && !interactive ? ["-c", `model_provider=${JSON.stringify(settings?.model_provider)}`,
+                            "-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"] : []),
                         ...(session ? ["resume", session] : []), "-"];
                     appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.prompt", text: next.job.prompt, created_at: new Date().toISOString() }) + "\n", { mode: 0o600 });
-                    let interactive = state.transport === "app-server" || Boolean(next.job.interactive?.approval_policy || next.job.interactive?.snapshot_path);
-                    if (next.job.interactive) {
-                        const accessDb = new Database(installationPath(next.job.interactive.db_path));
-                        try {
-                            interactive ||= Boolean(new AgentAccessStore(accessDb).getAgentAccess(next.job.interactive.agent_id).requested);
-                        }
-                        finally {
-                            accessDb.close();
-                        }
-                    }
-                    if (interactive && !next.job.interactive)
+                    const useAppServer = interactive || requested;
+                    if (useAppServer && !next.job.interactive)
                         throw unavailable("The interactive worker binding is unavailable; do not replace its transport.");
-                    if (interactive)
+                    if (useAppServer)
                         writeState(dir, { ...stateAt(dir), transport: "app-server" });
-                    if (process.platform === "win32" && !interactive) {
+                    if (process.platform === "win32" && !useAppServer) {
                         try {
                             next.job.executable = requireCodexExecutable(next.job.executable === "codex" ? undefined : next.job.executable);
                         }
@@ -468,7 +520,7 @@ export async function supervise(dir) {
                             return;
                         }
                     }
-                    run = interactive ? runInteractiveTurn(dir, next, ownThread, session) : runTurn(dir, next, args, ownThread, session);
+                    run = useAppServer ? runInteractiveTurn(dir, next, ownThread, session) : runTurn(dir, next, args, ownThread, session);
                 });
                 if (!run)
                     break;
@@ -518,9 +570,23 @@ async function runInteractiveTurn(dir, entry, ownThread, session) {
                 rmSync(join(dir, "stop.json"), { force: true });
                 return request.turn_id === entry.id ? request.mode : undefined;
             }),
-            dispatch: send => locked(dir, () => {
+            dispatch: (send, turn) => locked(dir, () => {
                 if (existsSync(join(dir, "cancelled")))
                     throw unavailable("The CLI worker was cancelled before dispatch.");
+                // A separate CLI is unaware of Machiya's locks. It may have opened
+                // this rollout while our app-server was resuming the thread.
+                const state = stateAt(dir);
+                if (session && turn && (state.native_completion || state.recovered_turn_id)) {
+                    const settings = entry.job.interactive;
+                    const latest = readCodexSession(session, (entry.job.codex_account ?? settings.codex_account)?.home);
+                    if (!latest || hasRolloutWriter(latest.path, turn.pid) || latest.status === "running" ||
+                        (state.recovered_turn_id && latest.turnId !== state.recovered_turn_id) ||
+                        (state.native_completion && (state.native_completion !== completionProof(latest, state.transport) ||
+                            accessRequested(settings) || latest.approvalPolicy !== turn.policy.approvalPolicy ||
+                            !matchesCliSandbox(turn.policy.sandboxPolicy, latest.sandboxPolicy?.type, entry.job.cwd)))) {
+                        throw unavailable("The CLI writer, turn or permissions changed during resume. No prompt was sent.");
+                    }
+                }
                 if (!entry.job.quota_turn)
                     return send();
                 const dispatched = quotaDispatch(entry.job, send);

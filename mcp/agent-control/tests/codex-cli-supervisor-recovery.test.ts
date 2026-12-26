@@ -1,5 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { SqliteStore } from "../src/storage/sqlite-store.js";
+import { createController } from "../src/core/factory.js";
+import { ChatService } from "../src/activity/chat.js";
+import { ActivityMonitor, managed } from "../src/activity/monitor.js";
+import { GroupService } from "../src/groups.js";
+import { AgentDefinitionService } from "../src/agent-definitions.js";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,6 +13,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { codexOwnerKey } from "../src/adapters/codex-account.js";
 import { CodexCliAdapter } from "../src/adapters/codex-cli-adapter.js";
+import { releaseCliSessionLock, takeCliSessionLock } from "../src/adapters/codex-cli-session-lock.js";
+import { AgentAccessStore } from "../src/core/agent-access.js";
 import { enqueueCliJob, recoverCliSupervisor, writeState, type CliJob, type CliState } from "../src/adapters/codex-cli-runner.js";
 
 const requireFromTest = createRequire(import.meta.url);
@@ -21,20 +28,20 @@ describe.skipIf(process.platform === "win32")("managed Codex CLI supervisor reco
   let root = "", accountHome = "", dir = "";
   const children: ChildProcess[] = [];
 
-  function row(type: string, payload: unknown) {
-    return JSON.stringify({ type, payload, timestamp: new Date().toISOString() }) + "\n";
+  function row(type: string, payload: unknown, timestamp = new Date().toISOString()) {
+    return JSON.stringify({ type, payload, timestamp }) + "\n";
   }
 
   function sessionPath() {
     return join(accountHome, "sessions", `rollout-${threadId}.jsonl`);
   }
 
-  function writeRollout(terminalTurn = runtimeTurn) {
+  function writeRollout(terminalTurn = runtimeTurn, start?: string, network = false) {
     writeFileSync(sessionPath(), row("session_meta", {
       id: threadId, source: "exec", originator: "Codex Desktop", thread_source: "user", cwd: root,
       creator_user_id: "owner", creator_account_id: "work", model_provider: "openai"
-    }) + row("event_msg", { type: "task_started", turn_id: terminalTurn }) +
-      row("turn_context", { model, effort: "high", approval_policy: "never", sandbox_policy: { type: "read-only" } }) +
+    }) + row("event_msg", { type: "task_started", turn_id: terminalTurn }, start) +
+      row("turn_context", { model, effort: "high", approval_policy: "never", sandbox_policy: { type: "read-only", network_access: network } }) +
       row("event_msg", { type: "task_complete", turn_id: terminalTurn }));
   }
 
@@ -130,14 +137,33 @@ describe.skipIf(process.platform === "win32")("managed Codex CLI supervisor reco
     new SqliteStore(join(root, "state.sqlite")).close();
     writeFileSync(join(root, "codex"), `#!/usr/bin/env node
 const fs = require("node:fs");
+if (process.argv[2] === "exec") {
+  const args = process.argv.slice(2);
+  fs.appendFileSync("delivered", JSON.stringify({ args, text: fs.readFileSync(0, "utf8") }) + "\\n");
+  console.log(JSON.stringify({ type: "thread.started", thread_id: args[args.indexOf("resume") + 1] }));
+  console.log(JSON.stringify({ type: "turn.completed" }));
+  process.exit(0);
+}
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
   const { id, method, params } = JSON.parse(line);
   if (id == null) return;
   let result = {};
   if (method === "account/read") result = { account: { type: "chatgpt", planType: "team" }, userId: "owner",
     workspaceRouting: { chatgptAccountId: "work", backendOrigin: "https://chatgpt.com" } };
-  if (method === "thread/resume") result = { thread: { id: params.threadId }, model: "${model}",
-    modelProvider: "openai", sandbox: { type: "readOnly" }, approvalPolicy: "never" };
+  if (method === "thread/resume") {
+    fs.openSync(require("node:path").join(process.env.CODEX_HOME, "sessions", "rollout-" + params.threadId + ".jsonl"), "a");
+    result = { thread: { id: params.threadId }, model: "${model}",
+      modelProvider: "openai", sandbox: { type: "readOnly" }, approvalPolicy: "never" };
+    if (fs.existsSync("pause-resume")) {
+      fs.writeFileSync("resuming", "");
+      const timer = setInterval(() => {
+        if (fs.existsSync("pause-resume")) return;
+        clearInterval(timer);
+        console.log(JSON.stringify({ id, result }));
+      }, 20);
+      return;
+    }
+  }
   if (method === "turn/start") {
     fs.appendFileSync("delivered", JSON.stringify({ ...params, home: process.env.CODEX_HOME }) + "\\n");
     result = { turn: { id: "next", status: "completed" } };
@@ -149,6 +175,106 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
       executable: join(root, "codex"), codex_account: account(), access_db_path: join(root, "state.sqlite"), access_agent_id: "agent_test" };
     return { backend: "codex-cli" as const, id: "agent_test", data };
   }
+
+  async function continuedSession(transport: "exec" | "app-server" = "exec") {
+    const { data } = appServerFixture();
+    const { controller, store } = createController(data.access_db_path, { interactiveOnly: true });
+    const runId = store.createRun({ title: "Review" }).run_id;
+    const agentId = store.createAgent({ runId, backend: "codex-cli", role: "reviewer", title: "Review",
+      model, repoDir: root, status: "stopped" }).agent_id;
+    dir = join(root, "runs", runId, "agents", agentId, "codex-cli");
+    mkdirSync(join(dir, "queue"), { recursive: true });
+    const agent = store.updateAgent(agentId, { backendHandle: { ...data, dir, access_agent_id: agentId } });
+    store.createEvent({ runId, agentId, type: "agent.stopped", payload: { status: "stopped", data: { thread_id: threadId } } });
+    writeState(dir, { status: "stopped", thread_id: threadId, transport: transport === "exec" ? undefined : transport, updated_at: agent.updated_at });
+    const job = cliJob("");
+    job.interactive!.agent_id = agentId;
+    writeFileSync(join(dir, "queue", dispatchId + ".json"), JSON.stringify({ id: dispatchId, job, initial: true, status: "cancelled" }));
+    writeRollout(runtimeTurn, new Date(Date.parse(agent.updated_at) + 1).toISOString());
+    const groups = new GroupService(store, new AgentDefinitionService(controller));
+    const chat = new ChatService(store, controller, new ActivityMonitor(store), groups);
+    const item = managed(agent, Date.now());
+    item.parentId = "codex:requester";
+    item.state = "completed";
+    item.codexOwner = { accountId: account().id, home: accountHome, threadId, rolloutPath: sessionPath() };
+    return { check: () => chat.continuation(item), status: () => controller.getAgent(agentId).status,
+      changeAccess: () => new AgentAccessStore(store.db).requestAgentAccess(agentId, { sandbox: "workspace", approval_policy: "on-request" }, 0),
+      close: async () => { chat.close(); await groups.close(); await controller.dispose(); store.close(); } };
+  }
+
+  it.each(["exec", "app-server"] as const)("continues a later completed native turn on %s and preserves the cancelled job", async transport => {
+    const session = await continuedSession(transport);
+    try {
+      const route = await session.check();
+      expect(route.reason).toBeUndefined();
+      expect(session.status()).toBe("stopped");
+      expect(readState().status).toBe("stopped");
+      expect(await route.send!("New work", "request")).toMatchObject({ queued: true });
+      await vi.waitFor(() => expect(readState().status).toBe("completed"), { timeout: 8000 });
+      expect(readState().thread_id).toBe(threadId);
+      const delivered = readFileSync(join(root, "delivered"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+      if (transport === "exec") {
+        expect(delivered).toEqual([{ text: "New work", args: expect.arrayContaining(["resume", threadId, model, 'model_reasoning_effort="high"', "read-only"]) }]);
+      } else {
+        expect(delivered).toEqual([expect.objectContaining({ threadId, effort: "high", input: [{ type: "text", text: "New work" }] })]);
+      }
+      expect(queueEntries().map(entry => entry.status).sort()).toEqual(["cancelled", "completed"]);
+    } finally { await session.close(); }
+  }, 12000);
+
+  it("does not mistake a recently rewritten old rollout for a continuation", async () => {
+    const session = await continuedSession();
+    try {
+      writeRollout(runtimeTurn, "2024-01-01T00:00:00.000Z");
+      expect((await session.check()).send).toBeUndefined();
+      expect(session.status()).toBe("stopped");
+    } finally { await session.close(); }
+  });
+
+  it.each(["cancel", "different turn", "dispatch", "permissions"])("keeps a stopped worker fenced when %s wins after lookup", async change => {
+    const session = await continuedSession();
+    try {
+      const route = await session.check();
+      expect(route.reason).toBeUndefined();
+      if (change === "cancel") writeFileSync(join(dir, "cancelled"), "kill");
+      if (change === "different turn") writeRollout("another");
+      if (change === "permissions") writeRollout(runtimeTurn, undefined, true);
+      if (change === "dispatch") writeFileSync(join(dir, "queue", "other.json"), JSON.stringify({ status: "dispatched" }));
+      await expect(route.send!("Not safe", "request")).rejects.toThrow();
+      expect(session.status()).toBe("stopped");
+      expect(readState().status).toBe("stopped");
+      expect(existsSync(join(root, "delivered"))).toBe(false);
+    } finally { await session.close(); }
+  });
+
+  it("refuses a change of access between queue acceptance and dispatch", async () => {
+    const session = await continuedSession();
+    try {
+      const route = await session.check();
+      const receipt = route.send!("Not safe", "request");
+      const lock = takeCliSessionLock(threadId, account())!;
+      try {
+        expect(await receipt).toMatchObject({ queued: true });
+        session.changeAccess();
+      } finally { releaseCliSessionLock(lock); }
+      await vi.waitFor(() => expect(readState().status).toBe("blocked"), { timeout: 8000 });
+      expect(existsSync(join(root, "delivered"))).toBe(false);
+    } finally { await session.close(); }
+  }, 12000);
+
+  it("refuses another writer that arrives during app-server resume", async () => {
+    const session = await continuedSession("app-server");
+    try {
+      writeFileSync(join(root, "pause-resume"), "");
+      const route = await session.check();
+      await route.send!("Not safe", "request");
+      await vi.waitFor(() => expect(existsSync(join(root, "resuming"))).toBe(true), { timeout: 6000 });
+      await holdWriter(sessionPath());
+      rmSync(join(root, "pause-resume"));
+      await vi.waitFor(() => expect(["failed", "blocked"]).toContain(readState().status), { timeout: 5000 });
+      expect(existsSync(join(root, "delivered"))).toBe(false);
+    } finally { await session.close(); }
+  }, 14000);
 
   it("delivers a single app-server turn after the supervisor crashes, including concurrent retries", async () => {
     setupDispatched();

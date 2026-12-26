@@ -220,7 +220,7 @@ export async function runInteractiveCliTurn(job, control) {
                 ...(capabilityContext ? [{ type: "text", text: capabilityContext }] : []),
                 ...(job.attachments ?? []).map((path) => ({ type: "localImage", path }))
             ], ...expectedPolicy,
-            ...(job.reasoning_effort ? { effort: job.reasoning_effort } : {}) }))));
+            ...(job.reasoning_effort ? { effort: job.reasoning_effort } : {}) }), { pid: client.stdioPid, policy: expectedPolicy })));
         turnId = record(started.turn).id;
         if (typeof turnId !== "string")
             throw new Error("Codex did not confirm the interactive turn identity.");

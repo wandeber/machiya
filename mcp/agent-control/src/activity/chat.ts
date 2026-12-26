@@ -21,6 +21,7 @@ import type { GroupService } from "../groups.js";
 import type { SqliteStore } from "../storage/sqlite-store.js";
 import { chamberModels, chamberSession, sendChamberChat } from "./chamber-chat.js";
 import { codexChatOptions, originalPermissions, sendCodexChat } from "./codex-chat.js";
+import { laterCliTurn } from "./cli-continuation.js";
 import { PiChat } from "./pi-chat.js";
 import type { ChatLocation, ChatModel, ChatOptions, ChatProject, ChatReceipt, ChatTarget } from "./chat-types.js";
 import { defaultAgentName } from "../agent-names.js";
@@ -287,9 +288,12 @@ export class ChatService {
         data.agent_control_role === "orchestrator" || data.agent_control_role === "observer") {
       return unavailable("This conversation is controlled by its parent.");
     }
-    if (agent.status === "stopping" || agent.status === "stopped" || data.flow_instance_id || data.bridge_grant_id) {
+    if (agent.status === "stopping" || data.flow_instance_id || data.bridge_grant_id) {
       return unavailable("This agent cannot receive a direct message.");
     }
+    const reconcile = agent.status === "stopped" && managed(agent, Date.now()).id === item.id
+      ? await laterCliTurn(this.store, agent, item).catch(() => undefined) : undefined;
+    if (agent.status === "stopped" && !reconcile) return unavailable("This agent is stopped. Check its original conversation before continuing.");
     if (supervised) {
       const state = supervisorState(agent);
       if (!state || (!state.thread_id && !state.session_id && !["queued", "running"].includes(String(state.status)))) {
@@ -297,7 +301,7 @@ export class ChatService {
       }
     }
     let options: ChatOptions = { models: [], note: "Uses the agent’s saved configuration." };
-    if (!keepSettings && agent.backend === "codex-cli" && agent.role === "chat" && !data.snapshot_hash && !data.profile) {
+    if (!keepSettings && !reconcile && agent.backend === "codex-cli" && agent.role === "chat" && !data.snapshot_hash && !data.profile) {
       const account = boundAccount(data);
       const available = await readCodexChatCatalog(projectDir(agent.repo_dir), account && requireCodexExecutable(), account?.home);
       const models = choices(available.models).filter(m => m.provider === data.model_provider);
@@ -308,6 +312,7 @@ export class ChatService {
     }
     return { options, deliver: async input => {
       const selection = input.model ? selected(options.models, input) : undefined;
+      if (reconcile && !reconcile()) throw invalid("The original CLI session changed. Check its latest turn before sending.");
       const result = await this.controller.sendMessage(agent.agent_id, input.text, selection);
       return { id: item.id, agentId: agent.agent_id, queued: !result.delivered,
         ...(keepSettings && !result.delivered && result.message_id ? { messageId: result.message_id } : {}) };

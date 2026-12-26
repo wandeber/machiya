@@ -3,15 +3,27 @@ import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 import { ControllerError } from "../core/errors.js";
 const run = (bin, args) => execFileSync(bin, args, { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-export function hasRolloutWriter(path) {
+export function hasRolloutWriter(path, ownedPid) {
     if (process.platform === "win32")
         return true; // Writer ownership is unknown. Do not start a second writer.
-    const result = spawnSync("lsof", ["-nP", "-Fa", "--", path], { encoding: "utf8", timeout: 4000 });
+    const result = spawnSync("lsof", ["-nP", "-Fpa", "--", path], { encoding: "utf8", timeout: 4000 });
     if (result.error || result.signal || result.stderr?.trim())
         return true;
     if (result.status === 1 && !result.stdout.trim())
         return false;
-    return result.status !== 0 || !/^ar$/m.test(result.stdout) || /^a[wu ]$/m.test(result.stdout);
+    if (result.status !== 0)
+        return true;
+    let pid = 0, inspected = false;
+    for (const field of result.stdout.split("\n")) {
+        if (field.startsWith("p"))
+            pid = Number(field.slice(1));
+        if (!field.startsWith("a"))
+            continue;
+        inspected = true;
+        if (field !== "ar" && (!ownedPid || pid !== ownedPid))
+            return true;
+    }
+    return !inspected;
 }
 let writerSample;
 let readingWriters = false;
