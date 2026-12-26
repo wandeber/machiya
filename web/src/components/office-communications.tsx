@@ -6,12 +6,12 @@ import {
   Mail, MessageCircleQuestion, MessagesSquare, MoreHorizontal, Plus, Search, SendHorizontal, SquarePen, UserRound, UsersRound, X
 } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { activitySourceLabel, conversationKey, isCurrent, sourceNames, stateNames, type ActivityItem } from "@/lib/activity";
+import { activitySourceLabel, conversationFilter, conversationKey, isCurrent, sourceNames, stateNames, type ActivityItem } from "@/lib/activity";
 import { office, type Channel, type Company, type OfficePost, type ThreadSummary } from "@/lib/office";
 import { updateDraft, useDraft } from "./chat-composer";
 import { useReadingPosition } from "./reading-position";
 import { ConversationCache } from "./office-cache";
-import { ActivityConversation } from "./activity-shell";
+import { ActivityConversation, useConversationId } from "./activity-shell";
 import { AgentCharacter, useAgentAppearances } from "./agent-character";
 import styles from "./office-communications.module.css";
 
@@ -355,6 +355,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
   const appearances = useAgentAppearances().data;
   const selectedId = selectedItem && conversationKey(selectedItem);
   const current = items.find(item => conversationKey(item) === selectedId) ?? selectedItem;
+  const identity = useConversationId(current?.id, styles.close);
   const showInOffice = current && !current.withdrawnAt && locate?.(current);
   const company = companyChannels?.company;
   const activeChannel = current ? undefined
@@ -365,10 +366,8 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
   const visible = useMemo(() => {
     const sessions = new Map(items.map(item => [conversationKey(item), item]));
     if (current) sessions.set(conversationKey(current), current);
-    return [...sessions.values()].filter(item => {
-      const description = [activityName(item), item.model, item.project, activitySourceLabel(item), item.withdrawnAt ? "Dismissed" : stateNames[item.state]].join(" ").toLocaleLowerCase();
-      return keyword.split(/\s+/).every(word => description.includes(word));
-    }).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+    return [...sessions.values()].filter(conversationFilter(keyword))
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
   }, [items, current, keyword]);
   const active = visible.filter(item => isCurrent(item.state));
   const recent = visible.filter(item => !isCurrent(item.state));
@@ -436,7 +435,7 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
       {workspacePicker}
       <div className={styles.search}>
         <Search size={16} aria-hidden="true" />
-        <input ref={search} aria-label="Find a conversation" placeholder="Find a conversation…" value={filter}
+        <input ref={search} aria-label="Find a conversation" placeholder="Name, project, profile or ID" value={filter}
           onChange={event => setFilter(event.target.value)} />
         {filter && <button type="button" aria-label="Clear search" onClick={() => { setFilter(""); search.current?.focus(); }}>
           <X size={15} aria-hidden="true" />
@@ -479,7 +478,9 @@ export function OfficeConversations({ workspace, companyChannels, initialChannel
           {current ? <p>{[current.model, activitySourceLabel(current), current.withdrawnAt ? "Dismissed" : stateNames[current.state], current.project].filter(Boolean).join(" · ")}</p>
             : activeChannel && companyChannels && <p>{channelDescription(companyChannels, activeChannel)}</p>}
           {current && onUsage && <ConversationCache threadId={current.id} open={() => onUsage(current)} />}
+          {identity.fallback}
         </div>
+        {identity.button}
         {current && onUsage && <button type="button" className={styles.close} aria-label="Thread usage"
           title="Thread usage" onClick={() => onUsage(current)}>
           <ChartNoAxesColumn size={17} aria-hidden="true" />

@@ -1,6 +1,6 @@
 {
   "name": "machiya",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "Local agent control plane for reusable Pi and Codex agents, declarative flows, supervision, and live inspection through MCP, CLI, and a native console.",
   "author": {
     "name": "wandeber",

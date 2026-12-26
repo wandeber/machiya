@@ -22,6 +22,18 @@ export interface ActivityBranch {
 // draft and dialog when the first event supplies the permanent thread ID.
 export const conversationKey = (item: ActivityItem) => item.agentId ? "control:" + item.agentId : item.id;
 
+/** Activity and Conversations accept both the native ID copied from a chat
+ * and the stable key used in a managed conversation's window URL. */
+export function conversationFilter(search: string) {
+  const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return (item: ActivityItem) => {
+    if (!terms.length) return true;
+    const text = [item.id, conversationKey(item), item.name, item.project, item.model, item.source,
+      activitySourceLabel(item), item.withdrawnAt ? "Dismissed" : stateNames[item.state]].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  };
+}
+
 export function isCurrent(state: ActivityState) {
   return state === "quota" || state === "working" || state === "waiting" || state === "queued";
 }
@@ -32,7 +44,7 @@ export function activityTree(items: ActivityItem[], source: ActivitySource | nul
   const branches = new Map<string, ActivityBranch>();
   const visiting = new Set<string>();
   const roots: ActivityBranch[] = [];
-  const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches = conversationFilter(search);
   function include(item: ActivityItem): ActivityBranch {
     const existing = branches.get(item.id);
     if (existing) return existing;
@@ -49,10 +61,7 @@ export function activityTree(items: ActivityItem[], source: ActivitySource | nul
   for (const item of items) {
     if (!includeWithdrawn && item.withdrawnAt) continue;
     if ((source && item.source !== source) || (state && item.state !== state)) continue;
-    if (terms.length) {
-      const text = [item.id, item.agentId, item.name, item.project, item.model, item.source, activitySourceLabel(item)].join(" ").toLowerCase();
-      if (!terms.every(term => text.includes(term))) continue;
-    }
+    if (!matches(item)) continue;
     include(item).matches = true;
   }
   function summarize(group: ActivityBranch[]) {

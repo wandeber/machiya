@@ -246,6 +246,30 @@ function Branch({ branch, now, onOpen, compact, focus, appearances }: TeamProps)
   </li>;
 }
 
+export function useConversationId(id?: string, className?: string) {
+  const [copy, setCopy] = useState<{ id: string; ok: boolean }>();
+  const copied = copy?.id === id && copy?.ok;
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopy(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  async function copyId() {
+    if (!id) return;
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopy({ id, ok: true });
+    } catch { setCopy({ id, ok: false }); }
+  }
+  return {
+    button: id && <button type="button" className={className} onClick={copyId}
+      aria-label={copied ? "Conversation ID copied" : "Copy conversation ID"} title={copied ? "Copied" : "Copy conversation ID"}>
+      {copied ? <Check size={16}/> : <Copy size={16}/>}
+    </button>,
+    fallback: id && copy?.id === id && !copy.ok && <p role="status">Copy this ID manually <code style={{ userSelect: "all", overflowWrap: "anywhere" }}>{id}</code></p>
+  };
+}
+
 export function ActivityDetail({ item, onClose, onRun, permissions }: {
   item: ActivityItem;
   onClose: () => void;
@@ -254,19 +278,7 @@ export function ActivityDetail({ item, onClose, onRun, permissions }: {
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [copy, setCopy] = useState<{ id: string; ok: boolean }>();
-  const copied = copy?.id === item.id && copy.ok;
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopy(undefined), 1800);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  async function copyId() {
-    try {
-      await navigator.clipboard.writeText(item.id);
-      setCopy({ id: item.id, ok: true });
-    } catch { setCopy({ id: item.id, ok: false }); }
-  }
+  const identity = useConversationId(item.id);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -279,13 +291,10 @@ export function ActivityDetail({ item, onClose, onRun, permissions }: {
         <div>
           <h2 id={titleId}>{item.name}</h2>
           <p>{[item.model, activitySourceLabel(item), item.withdrawnAt ? "Dismissed from office" : stateNames[item.state], item.project].filter(Boolean).join(" · ")}</p>
-          {copy?.id === item.id && !copy.ok && <p role="status">Copy this ID manually <code style={{ userSelect: "all" }}>{item.id}</code></p>}
+          {identity.fallback}
         </div>
         <div className="activity-detail-actions">
-          <button type="button" onClick={copyId}
-            aria-label={copied ? "Conversation ID copied" : "Copy conversation ID"} title={copied ? "Copied" : "Copy conversation ID"}>
-            {copied ? <Check size={16}/> : <Copy size={16}/>}
-          </button>
+          {identity.button}
           {onRun && item.runId && item.agentId && <button type="button" onClick={onRun}
             aria-label="View run in Subagents" title="View run in Subagents"><MessageSquareText size={16}/></button>}
           <button type="button" onClick={onClose} aria-label="Close conversation"><X size={18} /></button>

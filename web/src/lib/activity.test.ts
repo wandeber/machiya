@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { activitySourceLabel, activityTree, type ActivityItem } from "./activity";
+import { activitySourceLabel, activityTree, conversationFilter, type ActivityItem } from "./activity";
 
 const root: ActivityItem = { id: "desktop", source: "codex", name: "Launch", project: "demo", updatedAt: 1, state: "completed" };
 const child: ActivityItem = { ...root, id: "child", source: "pi", parentId: root.id };
@@ -22,6 +22,14 @@ it("labels and finds a CLI conversation by its configured profile", () => {
   expect(activityTree([root, external], "codex-cli", "softec")).toMatchObject([{ item: external }]);
   expect(activityTree([root, external], null, "softec   external demo")).toMatchObject([{ item: external }]);
   expect(activityTree([root, external], null, "softec desktop")).toEqual([]);
+});
+
+it("finds the same managed conversation by its copied ID or its window key", () => {
+  const review = { ...root, id: "codex:team:thread", agentId: "agent_42", codexProfile: "Team" };
+  const duplicate = { ...root, id: "codex:other:thread", agentId: "agent_24" };
+  for (const search of ["codex:team:thread", "control:agent_42", "agent_42  Completed", "Team launch demo"]) {
+    expect([duplicate, review].filter(conversationFilter(search))).toEqual([review]);
+  }
 });
 
 it("filters withdrawn conversations from active views without hiding their descendants", () => {
