@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { activityConversationId } from "./activity/presence.js";
 const reference = z.string().trim().min(1).max(256);
 export const officeDestinationSchema = z.discriminatedUnion("view", [
     z.object({ view: z.literal("building"), company: reference.optional() }).strict(),
@@ -8,7 +9,28 @@ export const officeDestinationSchema = z.discriminatedUnion("view", [
 ]);
 const general = "company";
 const normalized = (name) => name.normalize("NFC").toLowerCase();
-const conversationId = (item) => item.agentId ? "control:" + item.agentId : item.id;
+/** Match the console's explicit room, assigned seat, run and parent precedence.
+ * A repository can belong to more than one company. Never infer a seat from its path. */
+export function conversationOffices(items, offices) {
+    const index = new Map(items.map(item => [item.id, item]));
+    const membership = offices.conversationLocations();
+    const companies = new Map(offices.list().companies.map(company => [company.id, company]));
+    return (item) => {
+        const visited = new Set();
+        for (let cursor = item; cursor && !visited.has(cursor.id); cursor = index.get(cursor.parentId ?? "")) {
+            visited.add(cursor.id);
+            const location = cursor.location ?? membership.agents.get(cursor.agentId ?? "") ?? membership.runs.get(cursor.runId ?? "");
+            if (!location)
+                continue;
+            const company = companies.get(location.companyId);
+            if (!company)
+                continue;
+            const department = company.departments.find(d => d.id === location.departmentId);
+            return { companyId: company.id, company: company.name, departmentId: department?.id, department: department?.name };
+        }
+        return { companyId: general, company: "General" };
+    };
+}
 function matches(items, ref, extraId) {
     const exact = items.filter(item => item.id === ref || extraId?.(item) === ref);
     return exact.length ? exact : items.filter(item => normalized(item.name) === normalized(ref));
@@ -40,24 +62,11 @@ export async function resolveOfficeDestination(input, { offices, activity, chat 
         return { target: { view: "department", companyId: found[0].companyId, departmentId: found[0].id } };
     }
     const { items } = chat.locate(await activity.snapshot());
-    const index = new Map(items.map(item => [item.id, item]));
-    const membership = offices.conversationCompanies();
-    const workspace = (item) => {
-        const visited = new Set();
-        for (let cursor = item; cursor && !visited.has(cursor.id); cursor = index.get(cursor.parentId ?? "")) {
-            visited.add(cursor.id);
-            const owner = cursor.location?.companyId ?? membership.agents.get(cursor.agentId ?? "") ?? membership.runs.get(cursor.runId ?? "");
-            if (owner && known.some(company => company.id === owner))
-                return owner;
-        }
-        return general;
-    };
+    const workspace = conversationOffices(items, offices);
     const candidates = items.map(item => ({
-        id: conversationId(item), nativeId: item.id, name: item.name, companyId: workspace(item), project: item.project, harness: item.source,
+        id: activityConversationId(item), nativeId: item.id, name: item.name, ...workspace(item), project: item.project, harness: item.source,
         agentId: item.agentId
-    })).filter(item => !companyId || item.companyId === companyId).map(item => ({
-        ...item, company: choices.find(company => company.id === item.companyId)?.name
-    }));
+    })).filter(item => !companyId || item.companyId === companyId);
     const lookup = candidates.filter(item => item.agentId === input.agent);
     const found = lookup.length ? lookup : matches(candidates, input.agent, item => item.nativeId);
     if (found.length !== 1)

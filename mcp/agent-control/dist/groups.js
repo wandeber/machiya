@@ -110,12 +110,13 @@ export class GroupService {
     sessions(id) {
         return this.store.db.prepare("select * from office_sessions where company_id=?").all(id);
     }
-    conversationCompanies() {
-        const seats = this.store.db.prepare("select company_id, agent_id from office_sessions").all();
-        const jobs = this.store.db.prepare("select company_id, json_extract(data, '$.runId') as run_id from office_jobs").all();
+    conversationLocations() {
+        const seats = this.store.db.prepare("select company_id, department_id, agent_id as id from office_sessions").all();
+        const jobs = this.store.db.prepare("select company_id, department_id, json_extract(data, '$.runId') as id from office_jobs").all();
+        const locations = (rows) => new Map(rows.map(row => [row.id, { companyId: row.company_id, departmentId: row.department_id }]));
         return {
-            agents: new Map(seats.map(seat => [seat.agent_id, seat.company_id])),
-            runs: new Map(jobs.map(job => [job.run_id, job.company_id]))
+            agents: locations(seats),
+            runs: locations(jobs)
         };
     }
     state(id) {

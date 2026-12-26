@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { defaultAgentName } from "../agent-names.js";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -620,7 +621,19 @@ export function codexInboxThread(id) {
         db?.close();
     }
 }
-export function codexActivity(now, since, registered, scope = { home: codexHome() }) {
+function conversationBranch(db, id) {
+    const rows = new Map();
+    for (let cursor = id; cursor && !rows.has(cursor);) {
+        const thread = indexedThreads(db, cursor)[0];
+        if (!thread)
+            break;
+        rows.set(thread.id, thread);
+        const parent = threadParent(thread);
+        cursor = typeof parent === "string" ? parent : "";
+    }
+    return [...rows.values()];
+}
+export async function codexActivity(now, since, registered, scope = { home: codexHome() }, only) {
     const { home, namespace = "" } = scope;
     const identity = (threadId) => `codex:${namespace}${threadId}`;
     const file = newest(home, "state");
@@ -638,7 +651,7 @@ export function codexActivity(now, since, registered, scope = { home: codexHome(
         catch { /* Use the rollout if the index is rotating. */ }
         const lastTurn = turnReader(turns);
         const pendingQuestion = questionReader(turns);
-        const indexed = indexedThreads(db);
+        const indexed = only ? conversationBranch(db, only) : indexedThreads(db);
         const rows = namespace ? cliAndExecThreads(indexed) : indexed;
         const threads = new Map(rows.map(row => [row.id, row]));
         const items = new Map();
@@ -657,7 +670,7 @@ export function codexActivity(now, since, registered, scope = { home: codexHome(
                 ...(scope.label ? { codexProfile: scope.label } : {}),
                 ...(namespace ? { codexOwner: { home, accountId: scope.accountId, threadId: thread.id, rolloutPath: thread.rollout_path } } : {}),
                 directory: thread.cwd, model: label(thread.model) || undefined, state, updatedAt, workRevision,
-                tasks: state === "working" || nativeQuestions.length || updatedAt >= now - 10 * 60_000 || registered.has(thread.id)
+                tasks: !only && (state === "working" || nativeQuestions.length || updatedAt >= now - 10 * 60_000 || registered.has(thread.id))
                     ? codexTasks(home, thread.rollout_path, thread.id) : undefined,
                 questionPending: nativeQuestions?.length ? true : undefined, nativeQuestions,
                 messages: (before, includeTools) => {
@@ -681,11 +694,18 @@ export function codexActivity(now, since, registered, scope = { home: codexHome(
         }
         // A controller poll can touch a months-old attachment today. Resolve its
         // actual turn before applying the time window so polling cannot revive it.
-        for (const thread of rows)
-            if (thread.updated_at * 1000 >= since || registered.has(thread.id))
-                visit(thread);
+        let deadline = performance.now() + 16;
+        for (const thread of rows) {
+            if (thread.updated_at * 1000 < since && !registered.has(thread.id))
+                continue;
+            visit(thread);
+            if (performance.now() >= deadline) {
+                await setImmediate();
+                deadline = performance.now() + 16;
+            }
+        }
         let deliveries = [];
-        if (turns) {
+        if (turns && !only) {
             try {
                 const recent = [...items.entries()].filter(([, item]) => item.updatedAt >= now - DELIVERY_WINDOW_MS || item.state === "working");
                 deliveries = codexDeliveries(turns, now, new Set(threads.keys()), recent.map(([id]) => id), namespace);

@@ -115,12 +115,14 @@ export class GroupService {
     return this.store.db.prepare("select * from office_sessions where company_id=?").all(id) as SessionRow[];
   }
 
-  conversationCompanies() {
-    const seats = this.store.db.prepare("select company_id, agent_id from office_sessions").all() as {company_id:string; agent_id:string}[];
-    const jobs = this.store.db.prepare("select company_id, json_extract(data, '$.runId') as run_id from office_jobs").all() as {company_id:string; run_id:string}[];
+  conversationLocations() {
+    type Location = { company_id: string; department_id: string; id: string };
+    const seats = this.store.db.prepare("select company_id, department_id, agent_id as id from office_sessions").all() as Location[];
+    const jobs = this.store.db.prepare("select company_id, department_id, json_extract(data, '$.runId') as id from office_jobs").all() as Location[];
+    const locations = (rows: Location[]) => new Map(rows.map(row => [row.id, { companyId: row.company_id, departmentId: row.department_id }]));
     return {
-      agents: new Map(seats.map(seat => [seat.agent_id, seat.company_id])),
-      runs: new Map(jobs.map(job => [job.run_id, job.company_id]))
+      agents: locations(seats),
+      runs: locations(jobs)
     };
   }
 

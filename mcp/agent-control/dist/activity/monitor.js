@@ -201,7 +201,7 @@ function mergeManaged(store, agents, items, voice, openCodeQuestions, now, since
             items.delete(id);
 }
 let moves;
-function movedProject(path) {
+function projectMoves() {
     const home = defaultControlHome();
     if (moves?.home !== home) {
         const byPath = new Map();
@@ -228,29 +228,28 @@ function movedProject(path) {
         }
         catch { /* Optional local mappings. Unknown paths keep their own identity. */ }
     }
-    return moves.byPath.get(path);
-}
-function displayDirectory(path) {
-    return movedProject(path)?.directory ?? path;
+    return moves.byPath;
 }
 // A label can change when a similarly named folder enters the history window.
 // Keep the identity stable across sources and never serialize the working path.
-export function projectKey(path) {
+export function projectKey(path, mappings = projectMoves()) {
     const absolute = resolve(path);
-    return createHash("sha256").update(movedProject(absolute)?.original ?? absolute).digest("hex").slice(0, 24);
+    return createHash("sha256").update(mappings.get(absolute)?.original ?? absolute).digest("hex").slice(0, 24);
 }
 function activityProjects(items) {
+    // Resolve the installation and its project moves once per snapshot.
+    const mappings = projectMoves();
     const projects = new Map();
     const counts = new Map();
     for (const item of items) {
         if (!item.directory || typeof item.directory !== "string")
             continue;
         item.directory = resolve(item.directory);
-        const path = displayDirectory(item.directory);
+        const path = mappings.get(item.directory)?.directory ?? item.directory;
         if (projects.has(path))
             continue;
         const project = basename(path) || path;
-        const projectId = projectKey(path);
+        const projectId = projectKey(path, mappings);
         projects.set(path, { project, projectId });
         for (const key of new Set([project, join(basename(dirname(path)), project)])) {
             counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -262,7 +261,7 @@ function activityProjects(items) {
         const longer = join(basename(dirname(path)), entry.project);
         entry.project = counts.get(longer) === 1 ? longer : longer + " · " + entry.projectId.slice(0, 5);
     }
-    return projects;
+    return (path) => path ? projects.get(mappings.get(path)?.directory ?? path) : undefined;
 }
 /** Local observation. No adapter polling, attachment, status writes or session resumes. */
 export class ActivityMonitor {
@@ -322,16 +321,46 @@ export class ActivityMonitor {
             return;
         return item;
     }
+    /** Refresh a single destination without replacing the console's current snapshot. */
+    async conversation(id) {
+        const now = Date.now();
+        const items = new Map();
+        try {
+            if (id.startsWith("codex:")) {
+                const native = id.slice(id.lastIndexOf(":") + 1);
+                const scope = (await codexActivityHomes()).find(s => id === `codex:${s.namespace ?? ""}${native}`);
+                if (scope && native) {
+                    const result = await codexActivity(now, 0, new Set(), scope, native);
+                    for (const item of result.items)
+                        items.set(item.id, item);
+                }
+            }
+            else if (id.startsWith("openchamber:") && id.length > "openchamber:".length) {
+                const result = await openChamberActivity(now, 0, id.slice("openchamber:".length));
+                for (const item of result.items)
+                    items.set(item.id, item);
+            }
+            else if (id.startsWith("pi:")) {
+                for (const item of piActivity(now, 0))
+                    if (item.id === id)
+                        items.set(id, item);
+            }
+        }
+        catch { /* A managed conversation may still have its own verified route. */ }
+        mergeManaged(this.store, this.store.listAgents(), items, activeCodexVoiceThreads(this.store.db, now), new Set(), now, 0);
+        return items.get(id);
+    }
     recentNames() {
         return Array.from(this.observed.get(false)?.values() ?? [])
             .filter(item => !this.withdrawnConversations.has(activityConversationId(item)))
             .map(item => item.name);
     }
     directories() {
+        const mappings = projectMoves();
         return [...this.observed.get(false)?.values() ?? []]
             .filter(item => !this.withdrawnConversations.has(activityConversationId(item)))
             .sort((a, b) => b.updatedAt - a.updatedAt)
-            .flatMap(item => item.directory ? [displayDirectory(item.directory)] : []);
+            .flatMap(item => item.directory ? [mappings.get(item.directory)?.directory ?? item.directory] : []);
     }
     messages(id, before, includeTools = false) {
         const read = this.find(id)?.messages;
@@ -378,7 +407,7 @@ export class ActivityMonitor {
                     const handle = agent.backend_handle;
                     return boundAccount(handle)?.home === scope.home && typeof handle?.thread_id === "string" ? [handle.thread_id] : [];
                 })) : attached;
-                const codex = codexActivity(now, since, registered, scope);
+                const codex = await codexActivity(now, since, registered, scope);
                 for (const item of codex.items)
                     items.set(item.id, item);
                 deliveries.push(...codex.deliveries);
@@ -434,7 +463,7 @@ export class ActivityMonitor {
                 item.goalActive = true;
         }
         const snapshot = { items: [], observedAt: now, sources };
-        const projects = activityProjects(items.values());
+        const project = activityProjects(items.values());
         for (const { messages, directory, deliveries: controllerDeliveries, nativeQuestions, codexOwner, ...item } of items.values()) {
             if (controllerDeliveries)
                 deliveries.push(...controllerDeliveries);
@@ -443,7 +472,7 @@ export class ActivityMonitor {
             if (messages) {
                 item.hasTranscript = true;
             }
-            snapshot.items.push({ ...item, ...(projects.get(directory ? displayDirectory(directory) : "") ?? { project: "" }) });
+            snapshot.items.push({ ...item, ...(project(directory) ?? { project: "" }) });
         }
         const visibleDeliveries = deliveries.filter(delivery => items.has(delivery.to));
         this.applyPresence(snapshot);

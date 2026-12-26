@@ -1,5 +1,6 @@
 import { defaultAgentName } from "../agent-names.js";
 import { homedir } from "node:os";
+import { setImmediate } from "node:timers/promises";
 import { join } from "node:path";
 import type { AgentRecord } from "../core/types.js";
 import { isPublic, jsonRecord, label, localDb, orderedMessages, publicMessage, recentSignal, record, type Observation } from "./local.js";
@@ -146,19 +147,20 @@ function persistedState(row: Session, latest: LastMessage | undefined, now: numb
   return latest ? recentSignal(latest.updated, now) : "unknown";
 }
 
-export async function openChamberActivity(now: number, since: number) {
+export async function openChamberActivity(now: number, since: number, only?: string) {
   const path = process.env.AGENT_CONTROL_OPENCODE_DB ??
     join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode", "opencode.db");
   const live = await liveSessions().catch(() => null);
   const items = new Map<string, Observation>();
   // The API can announce a new session before OpenCode commits its first row.
   for (const [id, status] of live ?? []) {
+    if (only && id !== only) continue;
     items.set(id, { id: `openchamber:${id}`, source: "openchamber", ...status, updatedAt: now,
       name: defaultAgentName(id) });
   }
   let deliveries: ActivityDelivery[] = [];
   try {
-    const indexed = indexedSessions(path, live, now, since);
+    const indexed = await indexedSessions(path, live, now, since, only);
     for (const [id, item] of indexed.items) items.set(id, item);
     deliveries = indexed.deliveries;
   } catch (error) {
@@ -172,7 +174,7 @@ export async function openChamberActivity(now: number, since: number) {
 const opencodeGoalPrefix = "plugin:" +
   Array.from("opencode.goal", char => char.charCodeAt(0).toString(16).padStart(4, "0")).join("") + ":session:";
 
-function indexedSessions(path: string, live: Map<string, LiveSession> | null, now: number, since: number) {
+async function indexedSessions(path: string, live: Map<string, LiveSession> | null, now: number, since: number, only?: string) {
   const db = localDb(path);
   try {
     const v2 = !!db.prepare("select 1 from sqlite_master where type='table' and name='session_v2'").get();
@@ -188,13 +190,14 @@ function indexedSessions(path: string, live: Map<string, LiveSession> | null, no
       ${v2 ? `time_idle, time_busy, time_suspended, idle_outcome,
         case when json_valid(metadata) then json_extract(metadata,'$.agentControlAgentId') end as agentId,
         case when json_valid(metadata) then json_extract(metadata,'$.agentControlRunId') end as runId` : "null as time_busy"}
-      from ${table} s where time_archived is null`).all(...(hasPluginStorage ? [opencodeGoalPrefix] : [])) as Session[];
+      from ${table} s where time_archived is null${only ? " and id=?" : ""}`)
+      .all(...(hasPluginStorage ? [opencodeGoalPrefix] : []), ...(only ? [only] : [])) as Session[];
     const last = db.prepare(v2
       ? `select json_extract(data,'$.outcome') as outcome, json_extract(data,'$.finish') as finish, json_extract(data,'$.error.type') as error,
           time_updated as updated from session_message where session_id=? and type in ('assistant','user','idle') order by seq desc limit 1`
       : `select json_extract(data,'$.finish') as finish, json_extract(data,'$.error.name') as error,
           time_updated as updated from message where session_id=? order by time_created desc, id desc limit 1`);
-    const readTasks = openCodeTaskReader(db, v2);
+    const readTasks = only ? undefined : openCodeTaskReader(db, v2);
     const sessions = new Map(rows.map(row => [row.id, row]));
     const items = new Map<string, Observation>();
     function visit(row: Session) {
@@ -214,8 +217,16 @@ function indexedSessions(path: string, live: Map<string, LiveSession> | null, no
       const parent = row.parent_id && sessions.get(row.parent_id);
       if (parent) visit(parent);
     }
-    for (const row of rows) if (row.time_updated >= since || live?.has(row.id)) visit(row);
-    const deliveries = v2 ? openChamberDeliveries(db, now) : legacyOpenCodeInputs(db, now, items.values());
+    let deadline = performance.now() + 16;
+    for (const row of rows) {
+      if (row.time_updated < since && !live?.has(row.id)) continue;
+      visit(row);
+      if (performance.now() >= deadline) {
+        await setImmediate();
+        deadline = performance.now() + 16;
+      }
+    }
+    const deliveries = only ? [] : v2 ? openChamberDeliveries(db, now) : legacyOpenCodeInputs(db, now, items.values());
     return { items, deliveries };
   } finally { db.close(); }
 }
