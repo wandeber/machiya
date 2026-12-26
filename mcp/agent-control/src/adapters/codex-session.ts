@@ -1,3 +1,4 @@
+import { observeSnapshot, readSnapshot, RolloutReader } from "./rollout-reader.js";
 import type { CodexQuotaFailure } from "../usage/codex-quota-policy.js";
 import { toolActivity } from "../core/tool-activity.js";
 import { cancelQueuedCliMessages, cliQueueState, ensureCliBridge, queueCliMessage, type CliContinuity, type DispatchFence } from "./attached-cli-bridge.js";
@@ -5,10 +6,10 @@ import { discoverCliWriter, hasRolloutWriter, interruptCliWriter } from "./cli-w
 import { CodexThreadAdapter } from "./codex-thread-adapter.js";
 import { controlExistingSession } from "./session-control.js";
 import Database from "../storage/database.js";
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { serviceCodexHome } from "../usage/codex-cli-profiles.js";
 import { boundAccount, codexOwnerKey, type CodexAccountBinding } from "./codex-account.js";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { ControllerError } from "../core/errors.js";
 import type { AgentAdapter, AgentHandle, AgentMessage, AgentMessageInput, AgentStatus, AgentUsageObservation, StopOptions } from "../core/types.js";
 
@@ -23,7 +24,6 @@ interface Session {
   events: Array<{ index: number; type: "agent.started" | "agent.failed" | "agent.completed" | "agent.stopped" | "agent.message"; turn_id?: string; text?: string }>;
   lastIndex: number;
 }
-const cache = new Map<string, { signature: string; session: Session }>();
 const count = (v: unknown): number | null => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
 const usageFields = ["input_tokens", "output_tokens", "total_tokens", "cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens"] as const;
 type SessionBaseline = AgentUsageObservation & { rollout_path?: string; rollout_usage_index?: number };
@@ -69,7 +69,7 @@ function sessionPath(home: string, threadId: string): string | undefined {
   const key = `${home}:${threadId}`, cached = resolutions.get(key);
   if (cached?.signature === signature && cached.expiresAt > Date.now() && (!cached.path || existsSync(cached.path))) return cached.path;
   const remember = (path: string | undefined) => {
-    if (resolutions.size >= 100 && !resolutions.has(key)) resolutions.delete(resolutions.keys().next().value!);
+    if (resolutions.size >= 512 && !resolutions.has(key)) resolutions.delete(resolutions.keys().next().value!);
     // A missing/unindexed session must not trigger a full recursive walk per
     // second. Indexed rotation invalidates immediately; fallback discovery is
     // bounded to five seconds, including files restored from an archive.
@@ -113,101 +113,128 @@ export function codexUsagePaths(threadId: string, baselinePath?: string, home = 
     const active = sessionPath(home, threadId), cached = usagePaths.get(key);
     // Resuming changes the indexed path. Avoid walking the session tree on every dashboard refresh.
     const paths = cached && cached.active === active && cached.paths.every(existsSync) ? cached.paths : sessionCandidates(home, threadId);
-    if (usagePaths.size >= 100 && !usagePaths.has(key)) usagePaths.delete(usagePaths.keys().next().value!);
+    if (usagePaths.size >= 512 && !usagePaths.has(key)) usagePaths.delete(usagePaths.keys().next().value!);
     usagePaths.set(key, { active, paths });
     return [...new Set([baselinePath, active, ...paths].filter((path): path is string => !!path && belongsToThread(path, home, threadId)).map(path => realpathSync(path)))];
   } catch { return []; }
 }
 
-/** Resolve only persisted sessions in the configured Codex home, never a caller-supplied log path. */
-export function readCodexSession(threadId: string, home = serviceCodexHome()): Session | null {
-  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(threadId)) return null;
-  const key = `${home}:${threadId}`;
-  try {
-    const path = sessionPath(home, threadId);
-    if (!path) return null;
-    const stat = statSync(path), signature = `${resolve(path)}:${stat.size}:${stat.mtimeMs}`;
-    if (cache.get(key)?.signature === signature) return cache.get(key)!.session;
-    const session: Session = { id: threadId, path, model: null, status: "unknown", updatedAt: stat.mtime.toISOString(), messages: [], usage: null, usageSamples: [], events: [], lastIndex: -1 };
-    let matched = false, bucket = "codex", quotaPlan: string | undefined;
-    const exhausted = new Map<string, number | undefined>();
-    for (const [index, line] of readFileSync(path, "utf8").split("\n").entries()) {
-      let row; try { row = JSON.parse(line); } catch { continue; }
-      const p = row.payload;
-      if (!p) continue;
-      session.lastIndex = index;
-      if (row.type === "session_meta") { if (p.id !== threadId) return null; matched = true; session.cwd = p.cwd; session.modelProvider = p.model_provider; session.source = p.source; session.originator = p.originator;
-        session.owner = codexOwnerKey(p.creator_account_id, p.creator_user_id);
-        session.threadSource = p.thread_source;
-      }
-      if (row.type === "turn_context" && typeof p.model === "string") { session.model = p.model; session.effort = p.effort; session.approvalPolicy = p.approval_policy; session.sandboxPolicy = p.sandbox_policy; }
-      if (row.type === "event_msg") {
-        if (p.thread_id && p.thread_id !== threadId) continue;
-        if (p.type === "task_started") {
-          session.status = "running"; session.turnId = p.turn_id; session.turnStartedAt = Date.parse(row.timestamp); session.quotaFailure = undefined;
-          exhausted.clear(); bucket = "codex"; quotaPlan = undefined;
-        }
-        if (p.type === "token_count" && p.rate_limits) {
-          const limit = p.rate_limits;
-          const id = typeof limit.limit_id === "string" && /^[\w-]{1,80}$/.test(limit.limit_id) ? limit.limit_id : "codex";
-          if (typeof limit.plan_type === "string" && /^[a-z0-9_]{1,32}$/.test(limit.plan_type)) quotaPlan = limit.plan_type;
-          if (limit.rate_limit_reached_type) bucket = id;
-          for (const window of ["primary", "secondary"]) {
-            if (typeof limit[window]?.used_percent === "number" && limit[window].used_percent >= 100) {
-              const time = limit[window]?.resets_at;
-              exhausted.set(id + "/" + window, Number.isSafeInteger(time) && time > 0 && time <= 8_640_000_000_000 ? time * 1000 : undefined);
-            }
-          }
-        }
-        if (p.type === "task_complete" || p.type === "turn_aborted") {
-          session.status = p.type === "turn_aborted" ? "stopped" : p.error ? "failed" : "completed";
-          session.quotaFailure = undefined;
-          const reason = p.error?.codex_error_info ?? p.error?.codexErrorInfo;
-          if (session.status === "failed" && typeof p.turn_id === "string" && p.turn_id === session.turnId &&
-              (reason === "usage_limit_exceeded" || reason === "usageLimitExceeded")) {
-            const resets = [...exhausted.values()];
-            const resetsAt = resets.length && resets.every((time): time is number => time !== undefined) ? Math.max(...resets) : undefined;
-            const at = Date.parse(row.timestamp);
-            if (Number.isFinite(at)) session.quotaFailure = {
-              turn: p.turn_id, at, bucket, exhaustedWindows: [...exhausted.keys()], resetsAt, plan: quotaPlan
-            };
-          }
-        }
-        const eventType = p.type === "task_started" ? "agent.started" : p.type === "task_complete"
-          ? p.error ? "agent.failed" : "agent.completed" : p.type === "turn_aborted" ? "agent.stopped" : undefined;
-        if (eventType) session.events.push({ index, type: eventType, turn_id: p.turn_id });
-        if (p.type === "token_count" && p.info?.total_token_usage) {
-          const u = p.info.total_token_usage;
-          session.usage = { input_tokens: count(u.input_tokens), output_tokens: count(u.output_tokens), total_tokens: count(u.total_tokens),
-            cached_input_tokens: count(u.cached_input_tokens), cache_write_input_tokens: count(u.cache_write_input_tokens),
-            reasoning_output_tokens: count(u.reasoning_output_tokens), context_used: null, context_limit: count(p.info.model_context_window),
-            source: "codex.rollout.token_count", model: session.model, captured_at: row.timestamp };
-          session.usageSamples.push(session.usage);
-        }
-      }
-      if (row.type === "response_item") {
-        const id = `rollout-${index}`, created_at = row.timestamp;
-        if (p.type === "message" && ["assistant", "user"].includes(p.role)) {
-          const text = (p.content ?? []).filter((c: { type: string }) => ["input_text", "output_text"].includes(c.type)).map((c: { text: string }) => c.text).join("\n");
-          if (text) session.messages.push({ id, role: p.role, text, created_at, metadata: { type: "text" } });
-          if (text && p.role === "assistant") session.events.push({ index, type: "agent.message", text: text.slice(0, 240) });
-        } else if (p.type === "reasoning") {
-          // Only the public summary, never encrypted/private reasoning payloads.
-          const text = (p.summary ?? []).map((c: { text?: string }) => c.text ?? "").join("\n");
-          if (text) session.messages.push({ id, role: "assistant", text, created_at, metadata: { type: "reasoning" } });
-        } else if (["function_call", "custom_tool_call"].includes(p.type)) {
-          session.messages.push({ id, role: "tool", text: `${p.name}\nInput: ${p.arguments ?? p.input ?? ""}`, created_at, metadata: { type: "tool", tool_activity: toolActivity({ ...p, arguments: p.arguments ?? p.input, status: "running" }, p.call_id ?? id) } });
-        } else if (["function_call_output", "custom_tool_call_output"].includes(p.type)) {
-          session.messages.push({ id, role: "tool", text: typeof p.output === "string" ? p.output : JSON.stringify(p.output), created_at, metadata: { type: "tool", tool_activity: toolActivity({ name: "Tool result", output: p.output, status: "completed" }, p.call_id ?? id) } });
+interface SessionState {
+  session: Session;
+  matched: boolean;
+  bucket: string;
+  quotaPlan?: string;
+  exhausted: Map<string, number | undefined>;
+}
+
+const sessions = new RolloutReader<SessionState>(128, state => ({
+  ...state, exhausted: new Map(state.exhausted),
+  session: { ...state.session, messages: state.session.messages.slice(-300),
+    usageSamples: state.session.usageSamples.slice(), events: state.session.events.slice() }
+}), (state, line, index) => {
+  const { session, exhausted } = state;
+  let row; try { row = JSON.parse(line); } catch { return; }
+  const p = row?.payload;
+  if (!p) return;
+  session.lastIndex = index;
+  if (row.type === "session_meta") {
+    if (p.id !== session.id) throw new Error("Incorrect session identity.");
+    state.matched = true;
+    session.cwd = p.cwd;
+    session.modelProvider = p.model_provider;
+    session.source = p.source;
+    session.originator = p.originator;
+    session.owner = codexOwnerKey(p.creator_account_id, p.creator_user_id);
+    session.threadSource = p.thread_source;
+  }
+  if (row.type === "turn_context" && typeof p.model === "string") {
+    session.model = p.model;
+    session.effort = p.effort;
+    session.approvalPolicy = p.approval_policy;
+    session.sandboxPolicy = p.sandbox_policy;
+  }
+  if (row.type === "event_msg") {
+    if (p.thread_id && p.thread_id !== session.id) return;
+    if (p.type === "task_started") {
+      session.status = "running"; session.turnId = p.turn_id; session.turnStartedAt = Date.parse(row.timestamp); session.quotaFailure = undefined;
+      exhausted.clear(); state.bucket = "codex"; state.quotaPlan = undefined;
+    }
+    if (p.type === "token_count" && p.rate_limits) {
+      const limit = p.rate_limits;
+      const id = typeof limit.limit_id === "string" && /^[\w-]{1,80}$/.test(limit.limit_id) ? limit.limit_id : "codex";
+      if (typeof limit.plan_type === "string" && /^[a-z0-9_]{1,32}$/.test(limit.plan_type)) state.quotaPlan = limit.plan_type;
+      if (limit.rate_limit_reached_type) state.bucket = id;
+      for (const window of ["primary", "secondary"]) {
+        if (typeof limit[window]?.used_percent === "number" && limit[window].used_percent >= 100) {
+          const time = limit[window]?.resets_at;
+          exhausted.set(id + "/" + window, Number.isSafeInteger(time) && time > 0 && time <= 8_640_000_000_000 ? time * 1000 : undefined);
         }
       }
     }
-    if (!matched) return null;
-    session.messages = session.messages.slice(-300);
-    if (cache.size >= 100 && !cache.has(key)) cache.delete(cache.keys().next().value!);
-    cache.set(key, { signature, session });
-    return session;
+    if (p.type === "task_complete" || p.type === "turn_aborted") {
+      session.status = p.type === "turn_aborted" ? "stopped" : p.error ? "failed" : "completed";
+      session.quotaFailure = undefined;
+      const reason = p.error?.codex_error_info ?? p.error?.codexErrorInfo;
+      if (session.status === "failed" && typeof p.turn_id === "string" && p.turn_id === session.turnId &&
+          (reason === "usage_limit_exceeded" || reason === "usageLimitExceeded")) {
+        const resets = [...exhausted.values()];
+        const resetsAt = resets.length && resets.every((time): time is number => time !== undefined) ? Math.max(...resets) : undefined;
+        const at = Date.parse(row.timestamp);
+        if (Number.isFinite(at)) session.quotaFailure = {
+          turn: p.turn_id, at, bucket: state.bucket, exhaustedWindows: [...exhausted.keys()], resetsAt, plan: state.quotaPlan
+        };
+      }
+    }
+    const eventType = p.type === "task_started" ? "agent.started" : p.type === "task_complete"
+      ? p.error ? "agent.failed" : "agent.completed" : p.type === "turn_aborted" ? "agent.stopped" : undefined;
+    if (eventType) session.events.push({ index, type: eventType, turn_id: p.turn_id });
+    if (p.type === "token_count" && p.info?.total_token_usage) {
+      const u = p.info.total_token_usage;
+      session.usage = { input_tokens: count(u.input_tokens), output_tokens: count(u.output_tokens), total_tokens: count(u.total_tokens),
+        cached_input_tokens: count(u.cached_input_tokens), cache_write_input_tokens: count(u.cache_write_input_tokens),
+        reasoning_output_tokens: count(u.reasoning_output_tokens), context_used: null, context_limit: count(p.info.model_context_window),
+        source: "codex.rollout.token_count", model: session.model, captured_at: row.timestamp };
+      session.usageSamples.push(session.usage);
+    }
+  }
+  if (row.type === "response_item") {
+    const id = `rollout-${index}`, created_at = row.timestamp;
+    if (p.type === "message" && ["assistant", "user"].includes(p.role)) {
+      const text = (p.content ?? []).filter((c: { type: string }) => ["input_text", "output_text"].includes(c.type)).map((c: { text: string }) => c.text).join("\n");
+      if (text) session.messages.push({ id, role: p.role, text, created_at, metadata: { type: "text" } });
+      if (text && p.role === "assistant") session.events.push({ index, type: "agent.message", text: text.slice(0, 240) });
+    } else if (p.type === "reasoning") {
+      // Only the public summary, never encrypted/private reasoning payloads.
+      const text = (p.summary ?? []).map((c: { text?: string }) => c.text ?? "").join("\n");
+      if (text) session.messages.push({ id, role: "assistant", text, created_at, metadata: { type: "reasoning" } });
+    } else if (["function_call", "custom_tool_call"].includes(p.type)) {
+      session.messages.push({ id, role: "tool", text: `${p.name}\nInput: ${p.arguments ?? p.input ?? ""}`, created_at, metadata: { type: "tool", tool_activity: toolActivity({ ...p, arguments: p.arguments ?? p.input, status: "running" }, p.call_id ?? id) } });
+    } else if (["function_call_output", "custom_tool_call_output"].includes(p.type)) {
+      session.messages.push({ id, role: "tool", text: typeof p.output === "string" ? p.output : JSON.stringify(p.output), created_at, metadata: { type: "tool", tool_activity: toolActivity({ name: "Tool result", output: p.output, status: "completed" }, p.call_id ?? id) } });
+    }
+  }
+  // Discard older tool payloads during the scan, including on the first cold read.
+  if (session.messages.length > 320) session.messages.splice(0, session.messages.length - 300);
+});
+
+/** Resolve only persisted sessions in the configured Codex home, never a caller-supplied log path. */
+function* scanSession(threadId: string, home = serviceCodexHome()): Generator<void, Session | null> {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(threadId)) return null;
+  try {
+    const path = sessionPath(home, threadId);
+    if (!path) return null;
+    const updatedAt = statSync(path).mtime.toISOString();
+    const { matched, session } = yield* sessions.scan(path, () => ({
+      matched: false, bucket: "codex", exhausted: new Map(),
+      session: { id: threadId, path, model: null, status: "unknown", updatedAt, messages: [], usage: null, usageSamples: [], events: [], lastIndex: -1 }
+    }));
+    if (!matched || session.id !== threadId) return null;
+    return { ...session, updatedAt, messages: session.messages.slice(-300) };
   } catch { return null; }
+}
+
+export function readCodexSession(threadId: string, home?: string): Session | null {
+  return readSnapshot(scanSession(threadId, home));
 }
 
 /** Desktop archives require their owning app-server, never a generic CLI resume. */
@@ -322,7 +349,7 @@ export class CodexSessionAdapter implements AgentAdapter {
       const result = await new CodexThreadAdapter().getStatus(handle);
       return { ...result, status: this.observedStatus(result.status, handle) };
     }
-    const session = readCodexSession(String(handle.data.thread_id), boundAccount(handle.data)?.home);
+    const session = await observeSnapshot(scanSession(String(handle.data.thread_id), boundAccount(handle.data)?.home));
     const queue = cliQueueState(String(handle.data.thread_id));
     if (queue.pending && isCliSession(session, boundAccount(handle.data))) ensureCliBridge(String(handle.data.thread_id));
     // Missing final evidence is unknown, never a fabricated completion or interruption.

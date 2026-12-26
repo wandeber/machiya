@@ -1,42 +1,35 @@
-import { readFileSync, statSync } from "node:fs";
+import { readSnapshot, RolloutReader } from "./rollout-reader.js";
 import { createHash } from "node:crypto";
 import { codexUsagePaths } from "./codex-session.js";
 const fields = ["input_tokens", "output_tokens", "total_tokens", "cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens"];
-const cache = new Map();
 const count = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
-function samplesFrom(path) {
-    const stat = statSync(path), signature = `${stat.size}:${stat.mtimeMs}`;
-    if (cache.get(path)?.signature === signature)
-        return cache.get(path).samples;
-    let model = null, createdAt = "";
-    const samples = [];
-    // Keep only metering records in this cache, never conversation content or tool payloads.
-    for (const line of readFileSync(path, "utf8").split("\n")) {
-        if (!line.includes('"session_meta"') && !line.includes('"turn_context"') && !line.includes('"token_count"'))
-            continue;
-        let row;
-        try {
-            row = JSON.parse(line);
-        }
-        catch {
-            continue;
-        }
-        const p = row.payload;
-        if (row.type === "session_meta")
-            createdAt = row.timestamp;
-        if (row.type === "turn_context" && typeof p?.model === "string")
-            model = p.model;
-        if (row.type !== "event_msg" || p?.type !== "token_count" || !p.info?.total_token_usage || !Number.isFinite(Date.parse(row.timestamp)))
-            continue;
-        const usage = p.info.total_token_usage, last = p.info.last_token_usage;
-        const counts = Object.fromEntries(fields.map(field => [field, count(usage[field])]));
-        samples.push({ counts, at: row.timestamp, model, path, ordinal: samples.length, createdAt, contextLimit: count(p.info.model_context_window),
-            fresh: Boolean(last && ["input_tokens", "output_tokens", "total_tokens"].every(field => count(last[field]) !== null && last[field] === usage[field])) });
+const metering = new RolloutReader(512, state => ({ ...state, samples: state.samples.slice() }), (state, line) => {
+    if (!line.includes('"session_meta"') && !line.includes('"turn_context"') && !line.includes('"token_count"'))
+        return;
+    let row;
+    try {
+        row = JSON.parse(line);
     }
-    if (cache.size >= 100 && !cache.has(path))
-        cache.delete(cache.keys().next().value);
-    cache.set(path, { signature, samples });
-    return samples;
+    catch {
+        return;
+    }
+    if (!row)
+        return;
+    const p = row.payload;
+    if (row.type === "session_meta")
+        state.createdAt = row.timestamp;
+    if (row.type === "turn_context" && typeof p?.model === "string")
+        state.model = p.model;
+    if (row.type !== "event_msg" || p?.type !== "token_count" || !p.info?.total_token_usage || !Number.isFinite(Date.parse(row.timestamp)))
+        return;
+    const usage = p.info.total_token_usage, last = p.info.last_token_usage;
+    const counts = Object.fromEntries(fields.map(field => [field, count(usage[field])]));
+    state.samples.push({ counts, at: row.timestamp, model: state.model, path: state.path, ordinal: state.samples.length, createdAt: state.createdAt,
+        contextLimit: count(p.info.model_context_window),
+        fresh: Boolean(last && ["input_tokens", "output_tokens", "total_tokens"].every(field => count(last[field]) !== null && last[field] === usage[field])) });
+});
+function samplesFrom(path) {
+    return readSnapshot(metering.scan(path, () => ({ path, model: null, createdAt: "", samples: [] }))).samples;
 }
 /** Measured deltas inside the run window, independent of the currently active rollout. */
 export function codexRunUsage(threadId, start, end, baselinePath, home) {

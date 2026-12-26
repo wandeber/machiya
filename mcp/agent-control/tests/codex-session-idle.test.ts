@@ -68,6 +68,28 @@ it("bounds missing-session tree scans and discovers a restored session on retry"
   writeFileSync(join(home, "sessions", `rollout-${missing}.jsonl`), row("session_meta", { id: missing }));
   await vi.advanceTimersByTimeAsync(5_001); expect(readCodexSession(missing)?.id).toBe(missing);
 });
+it("observes a split UTF-8 message and a final record without a newline exactly once across appends", async () => {
+  vi.useRealTimers();
+  const text = "a".repeat(540_000) + "大阪";
+  const message = Buffer.from(row("response_item", { type: "message", role: "assistant", content: [{ type: "output_text", text }] }));
+  const split = message.indexOf("大阪") + 1;
+  appendFileSync(path, row("event_msg", { type: "task_started", turn_id: "new" }));
+  appendFileSync(path, message.subarray(0, split));
+  const adapter = new CodexSessionAdapter();
+  expect((await adapter.getStatus(handle)).status).toBe("running");
+  expect(readCodexSession(thread)?.messages).toEqual([]);
+  appendFileSync(path, message.subarray(split, -1));
+  expect(readCodexSession(thread)?.messages.map(m => m.text)).toEqual([text]);
+  appendFileSync(path, "\n" + row("event_msg", { type: "task_complete", turn_id: "new" }));
+  expect(readCodexSession(thread)).toMatchObject({ status: "completed", lastIndex: 4, messages: [{ id: "rollout-3", text }] });
+});
+it("drops old events and counters when a rollout is rewritten in place and grows", () => {
+  appendFileSync(path, row("event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: 80 } } }));
+  expect(readCodexSession(thread)?.usage?.input_tokens).toBe(80);
+  writeFileSync(path, row("session_meta", { id: thread }) + row("event_msg", { type: "task_started", turn_id: "replacement" }) +
+    row("response_item", { type: "message", role: "user", content: [{ type: "input_text", text: "new".repeat(100) }] }));
+  expect(readCodexSession(thread)).toMatchObject({ status: "running", usage: null, events: [{ type: "agent.started", turn_id: "replacement" }] });
+});
 it("invalidates cached resolution immediately when the native index rotates a rollout", () => {
   const db = new Database(join(home, "state_5.sqlite"));
   try {
