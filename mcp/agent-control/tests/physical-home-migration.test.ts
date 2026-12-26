@@ -126,14 +126,16 @@ test.skipIf(process.platform !== "darwin")("preserves credential paths across de
   marker.authority.volumeUUID = "11111111-1111-1111-1111-111111111111";
   writeFileSync(path, JSON.stringify(marker));
   expect(() => installationHome()).toThrow("does not belong");
-  expect(() => bindPhysicalHomeVolume(home, volumeUUID, () => {})).toThrow("does not match");
+  expect(() => bindPhysicalHomeVolume(home, volumeUUID)).toThrow("does not match");
 });
 
 test.skipIf(process.platform !== "darwin")("requires independent confirmation and the original database to upgrade a stale device-only marker", () => {
   const { legacy, canonical } = installationHomes(home);
   mkdirSync(legacy, { mode: 0o700 });
   const db = join(legacy, "state.sqlite");
-  writeFileSync(db, "preserved");
+  const original = new SqliteStore(db);
+  const run = original.createRun({ title: "Preserved", repoDir: home });
+  original.close();
   const file = "physical-home-before-11111111-1111-4111-8111-111111111111.sqlite";
   mkdirSync(join(legacy, "identity-migration"), { mode: 0o700 });
   writeFileSync(join(legacy, "identity-migration", file), "backup", { mode: 0o600 });
@@ -147,13 +149,17 @@ test.skipIf(process.platform !== "darwin")("requires independent confirmation an
   marker.authority.device = "0";
   writeFileSync(path, JSON.stringify(marker));
   expect(() => installationHome()).toThrow("bind-volume");
-  expect(() => bindPhysicalHomeVolume(home, "11111111-1111-1111-1111-111111111111", () => {})).toThrow("does not match");
+  expect(() => bindPhysicalHomeVolume(home, "11111111-1111-1111-1111-111111111111")).toThrow("does not match");
+  expect(() => bindPhysicalHomeVolume(home, volumeUUID)).toThrow("not a database");
+  writeFileSync(join(legacy, "identity-migration", file), readFileSync(db));
   renameSync(db, db + ".original");
   writeFileSync(db, "different");
-  expect(() => bindPhysicalHomeVolume(home, volumeUUID, () => {})).toThrow("original Machiya database");
+  expect(() => bindPhysicalHomeVolume(home, volumeUUID)).toThrow("original Machiya database");
   expect(readFileSync(path, "utf8")).toBe(JSON.stringify(marker));
   renameSync(db + ".original", db);
-  expect(bindPhysicalHomeVolume(home, volumeUUID, () => {}).status).toBe("migrated");
+  expect(bindPhysicalHomeVolume(home, volumeUUID).status).toBe("migrated");
   expect(credentialIdentityPath(credentialsRoot())).toBe(join(legacy, "credentials"));
-  expect(readFileSync(db, "utf8")).toBe("preserved");
+  const restored = new SqliteStore(defaultStatePath());
+  try { expect(restored.getRun(run.run_id)?.title).toBe("Preserved"); }
+  finally { restored.close(); }
 });

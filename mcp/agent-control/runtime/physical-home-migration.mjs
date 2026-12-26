@@ -34,6 +34,9 @@ async function changePhysicalHome(userHome, direction, { useBundledRuntime = fal
     const version = databaseVersion(plan.authority);
     let backupFile = plan.backupFile;
     const repairAliasOnly = plan.status === "interrupted" && !plan.pending && plan.authority === plan.canonical;
+    if (direction === "migrate" && plan.backupFile && version.startsWith("absent|")) {
+      throw new Error("The original Machiya SQLite database is missing. Restore it before resuming the migration.");
+    }
     if (direction === "migrate" && !repairAliasOnly && lstatSync(join(plan.authority, "state.sqlite"), { throwIfNoEntry: false })) {
       // Create a distinct backup of the current committed WAL state. On an
       // interrupted transaction, reuse its verified recorded backup; the
@@ -64,7 +67,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       throw new Error("Usage: physical-home-migration.mjs plan|migrate|rollback|bind-volume <verified-volume-uuid>");
     }
     const result = command === "bind-volume"
-      ? await withLock(join(userHome, ".machiya-physical-migration.lock"), () => bindPhysicalHomeVolume(userHome, process.argv[3].toUpperCase()))
+      ? await withLock(join(userHome, ".machiya-physical-migration.lock"), async () =>
+        bindPhysicalHomeVolume(userHome, process.argv[3].toUpperCase(), await ensureRuntime()))
       : command === "plan" ? planPhysicalHomeMigration(userHome) : command === "migrate" ? await migratePhysicalHome(userHome) : await rollbackPhysicalHome(userHome);
     console.log(JSON.stringify(result));
   } catch (error) {

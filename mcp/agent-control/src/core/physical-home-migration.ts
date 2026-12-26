@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fchmodSync, fsyncSync, lstatSync, openSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
   CREDENTIAL_IDENTITY_FILE, PHYSICAL_MIGRATION_JOURNAL, installationHomes, physicalHomeIdentity,
@@ -123,7 +124,7 @@ function syncDirectory(path: string) {
 /** Explicit maintenance only, under the same lock as relocation. A v1 marker
  * cannot prove a volume change by itself. Require the operator's independently
  * verified volume and the original SQLite inode and private backup as well. */
-export function bindPhysicalHomeVolume(userHome: string, trustedUUID: string, assertQuiescent = assertPhysicalHomeQuiescent) {
+export function bindPhysicalHomeVolume(userHome: string, trustedUUID: string, nativeBinding?: string) {
   const { canonical, legacy } = installationHomes(userHome);
   const path = join(canonical, CREDENTIAL_IDENTITY_FILE);
   const verify = () => {
@@ -152,7 +153,20 @@ export function bindPhysicalHomeVolume(userHome: string, trustedUUID: string, as
     return { marker, current };
   };
   const before = verify();
-  assertQuiescent(canonical);
+  if (!before.marker.authority.volumeUUID && before.marker.authority.device !== before.current.device) {
+    // Load the addon only for explicit repair. Ordinary migration planning
+    // must also work before the runtime dependencies have been installed.
+    const Database = createRequire(import.meta.url)("better-sqlite3") as typeof import("better-sqlite3");
+    const saved = join(canonical, "identity-migration", before.marker.physicalBackup!);
+    for (const file of [saved, join(canonical, "state.sqlite")]) {
+      const db = new Database(file, { readonly: true, fileMustExist: true, ...(nativeBinding ? { nativeBinding } : {}) });
+      try {
+        db.prepare("SELECT agent_id FROM agents LIMIT 1").get();
+        if (db.pragma("quick_check", { simple: true }) !== "ok") throw new Error("Machiya SQLite integrity check failed.");
+      } finally { db.close(); }
+    }
+  }
+  assertPhysicalHomeQuiescent(canonical);
   const { marker, current } = verify();
   if (!sameMarker(before.marker, marker) || !sameAuthority(before.current, current)) throw new Error("Machiya state changed during verification.");
   if (!marker.authority.volumeUUID || marker.authority.device !== current.device) {

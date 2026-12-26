@@ -186,10 +186,16 @@ node "$plugin_root/mcp/agent-control/runtime/physical-home-migration.mjs" bind-v
 ```
 
 The helper checks the directory, alias and owner. If the device number
-changed, it also requires the recorded SQLite inode and private backup.
+changed, it also requires the recorded SQLite inode and checks the schema
+and integrity of both the original database and its private backup.
 It updates only the private marker, atomically. It refuses to replace a
 different recorded UUID or to intervene during a pending migration.
 Restart the service and verify an existing agent with `machiya agent get`.
+
+An interrupted legacy migration that recorded only a device number cannot
+establish volume continuity after renumbering. Keep the journal and backups
+intact and restore the complete verified pre-migration installation before
+retrying the move. Do not edit the journal to match the current mount.
 
 ## Desktop release checks
 

@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { mkdirSync, mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -32,6 +32,12 @@ test.skipIf(process.platform !== "darwin")("resumes a verified journal after ren
     ...identity, physicalBackupVersion: identity.physicalBackupVersion.replace(`:${stat.size}:`, ":0:")
   } }), { mode: 0o600 });
   await expect(resume()).rejects.toThrow("SQLite state changed");
+  writeFileSync(journal, JSON.stringify({ version: 1, direction: "migrate", identity }));
+  renameSync(source, source + ".saved");
+  await expect(resume()).rejects.toThrow("database is missing");
+  renameSync(source + ".saved", source);
+  // Renaming the original file changes ctime, independently of its contents.
+  identity.physicalBackupVersion = identity.physicalBackupVersion.replace(`:${stat.ctimeNs}|`, `:${statSync(source, { bigint: true }).ctimeNs}|`);
   writeFileSync(journal, JSON.stringify({ version: 1, direction: "migrate", identity }));
   await expect(resume()).resolves.toMatchObject({ status: "migrated", backupFile: saved });
 });
