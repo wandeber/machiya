@@ -20,7 +20,7 @@ import { ControllerError } from "../core/errors.js";
 import { agentRuntimeDir, defaultControlHome } from "../core/paths.js";
 import { credentialIdentityPath, installationPath } from "../core/machiya-identity.js";
 import type { AgentUsageObservation, AgentAdapter, AgentHandle, AgentMessage, AgentMessageInput, AgentStatusSnapshot, StartAgentInput, ReadLatestOptions, StopOptions, StopResult } from "../core/types.js";
-import { enqueueCliJob, requestCliStop, type CliJob, type CliState } from "./codex-cli-runner.js";
+import { claimQueuedRestart, enqueueCliJob, recoverCliSupervisor, requestCliStop, type CliJob, type CliState } from "./codex-cli-runner.js";
 import {
   compiledSnapshotHash,
   type CompiledAgentConfiguration
@@ -181,7 +181,7 @@ export class CodexCliAdapter implements AgentAdapter {
     if (!existsSync(path)) throw unsupported("A persisted Codex profile file is required for managed CLI continuity.");
     return createHash("sha256").update(readFileSync(path)).digest("hex");
   }
-  private async launch(data: Data, prompt: string, initial: boolean, agentToken?: string, attachments: string[] = [], flowStart = false, recovery?: QuotaContinuation): Promise<string> {
+  private async launch(data: Data, prompt: string, initial: boolean, agentToken?: string, attachments: string[] = [], flowStart = false, recovery?: QuotaContinuation, recoveryTurn?: string): Promise<string> {
     if (data.profile && this.profileHash(data.profile, data.codex_account?.home) !== data.profile_hash) throw unsupported("Codex profile changed since launch; review its model/provider before continuing.");
     const args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", data.sandbox, "-c", 'approval_policy="never"'];
     if (data.flow_writable_root && data.sandbox === "workspace-write") args.push("--add-dir", data.flow_writable_root);
@@ -212,15 +212,8 @@ export class CodexCliAdapter implements AgentAdapter {
         sandbox: data.sandbox === "read-only" ? "read_only" as const : "workspace" as const, approval_policy: data.approval_policy,
         ...(data.flow_instance_id ? { flow_instance_id: data.flow_instance_id, flow_writable_root: data.flow_writable_root } : {}),
         attachments, snapshot_path: snapshotPath, snapshot_hash: data.snapshot_hash } } : {}) };
-    const messageId = enqueueCliJob(data.dir, job, initial);
-    // Each contender uses a process-owned lock. Enqueue and dispatch share a
-    // separate short lock, so a finishing supervisor cannot lose a new message.
-    const bundledRunner = fileURLToPath(new URL("./codex-cli-runner.js", import.meta.url));
-    const runner = existsSync(bundledRunner) ? bundledRunner : fileURLToPath(new URL("../../dist/adapters/codex-cli-runner.js", import.meta.url));
-    const env: NodeJS.ProcessEnv = { ...process.env, AGENT_CONTROL_HOME: defaultControlHome() };
-    delete env.AGENT_CONTROL_TOKEN; delete env.AGENT_CONTROL_ADMIN_KEY;
-    if (existsSync(join(data.dir, "credential"))) env.AGENT_CONTROL_TOKEN = readFileSync(join(data.dir, "credential"), "utf8");
-    await spawnDetachedSupervisor(runner, ["--supervise", data.dir], { cwd: data.dir, env, logFile: join(data.dir, "supervisor.log") });
+    const messageId = enqueueCliJob(data.dir, job, initial, recoveryTurn);
+    await this.startSupervisor(data);
     if (initial) {
       for (let i = 0; i < 100; i++) {
         if (existsSync(join(data.dir, "ready"))) return messageId;
@@ -230,24 +223,40 @@ export class CodexCliAdapter implements AgentAdapter {
     }
     return messageId;
   }
+  private async startSupervisor(data: Data) {
+    // Each contender uses a process-owned lock. Enqueue and dispatch share a
+    // separate short lock, so a finishing supervisor cannot lose a new message.
+    const bundledRunner = fileURLToPath(new URL("./codex-cli-runner.js", import.meta.url));
+    const runner = existsSync(bundledRunner) ? bundledRunner : fileURLToPath(new URL("../../dist/adapters/codex-cli-runner.js", import.meta.url));
+    const env: NodeJS.ProcessEnv = { ...process.env, AGENT_CONTROL_HOME: defaultControlHome() };
+    delete env.AGENT_CONTROL_TOKEN; delete env.AGENT_CONTROL_ADMIN_KEY;
+    if (existsSync(join(data.dir, "credential"))) env.AGENT_CONTROL_TOKEN = readFileSync(join(data.dir, "credential"), "utf8");
+    await spawnDetachedSupervisor(runner, ["--supervise", data.dir], { cwd: data.dir, env, logFile: join(data.dir, "supervisor.log") });
+  }
   async sendMessage(handle: AgentHandle, message: AgentMessageInput): Promise<void> {
     await this.sendMessageWithReceipt(handle, message);
   }
   async sendMessageWithReceipt(handle: AgentHandle, message: AgentMessageInput) {
     const data = handle.data as unknown as Data;
-    this.state(data); // Reject a stale active supervisor before accepting more work.
+    const observed = this.state(data); // Keep the recovery scope across asynchronous account verification.
     const recovery = message.metadata?.quota_recovery as QuotaContinuation | undefined;
     const job = recovery ? { ...data, codex_account: recovery.account, model: recovery.model, reasoning_effort: recovery.effort } : data;
-    const messageId = await this.launch(job, message.message, false, undefined, [], false, recovery);
+    const messageId = await this.launch(job, message.message, false, undefined, [], false, recovery, observed.recovered_turn_id);
     return { delivered: false as const, queued: true, message_id: messageId, orchestrator_action: null };
   }
   private state(data: Data): CliState {
-    const state: CliState = JSON.parse(readFileSync(join(data.dir, "state.json"), "utf8"));
-    if (state.status === "running" && Date.now() - Date.parse(state.updated_at) > 30_000) throw new ControllerError("CLI supervisor heartbeat is temporarily unavailable.", "backend_unavailable");
+    let state: CliState = JSON.parse(readFileSync(join(data.dir, "state.json"), "utf8"));
+    if (state.status === "blocked" || (state.status === "running" && Date.now() - Date.parse(state.updated_at) > 30_000)) {
+      state = recoverCliSupervisor(data.dir) ?? state;
+      if (state.status === "running" && Date.now() - Date.parse(state.updated_at) > 30_000) throw new ControllerError("CLI supervisor heartbeat is temporarily unavailable.", "backend_unavailable");
+    }
     return state;
   }
   async getStatus(handle: AgentHandle): Promise<AgentStatusSnapshot> {
     const data = handle.data as unknown as Data, state = this.state(data);
+    // A follow-up already accepted before the crash must not depend on
+    // another user message to restart its supervisor.
+    if (claimQueuedRestart(data.dir, state)) await this.startSupervisor(data);
     let permissionId: string | undefined;
     if (state.status === "running" && data.access_db_path && data.access_agent_id) {
       const db = new Database(installationPath(data.access_db_path));

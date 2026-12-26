@@ -161,6 +161,22 @@ int main(int argc, char **argv) {
     expect(JSON.parse(readFileSync(join(dir, "attached-cli", thread, `${id}.json`), "utf8")).state).toBe("completed");
     expect(readFileSync(join(dir, "capture"), "utf8").trim().split("\n")).toHaveLength(1);
   }, 10000);
+  it.each(["state.sqlite", "custom.sqlite"])("rejects a managed conversation before creating an attached receipt (%s)", filename => {
+    const continuity = resolveCliContinuity(thread, "fixture");
+    const store = new SqliteStore(join(dir, filename));
+    try {
+      const { run_id: runId } = store.createRun({ title: "Owner" });
+      store.createAgent({ runId, backend: "codex-cli", title: "Not started", status: "planned" });
+      const { agent_id: agentId } = store.createAgent({ runId, backend: "codex-cli", title: "Original" });
+      const runtime = join(dir, "runs", runId, "agents", agentId, "codex-cli");
+      mkdirSync(runtime, { recursive: true });
+      store.updateAgent(agentId, { backendHandle: { dir: runtime } });
+      writeFileSync(join(runtime, "state.json"), JSON.stringify({ thread_id: thread, status: "running" }));
+      const fence = filename === "state.sqlite" ? undefined : { database: store.db.name, agent_id: "attached", run_id: runId };
+      expect(() => queueCliMessage(continuity, "Never duplicate", fence)).toThrow(agentId);
+      expect(cliQueueState(thread).pending).toBe(0);
+    } finally { store.close(); }
+  });
   it("fences late attached messages against a durable cancellation before dispatch", async () => {
     appendFileSync(rollout, row("event_msg", { type: "task_complete" }));
     const continuity = resolveCliContinuity(thread, "fixture");

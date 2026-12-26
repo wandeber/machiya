@@ -14,6 +14,7 @@ import { installationPath } from "../core/machiya-identity.js";
 import { ControllerError } from "../core/errors.js";
 import { readCodexSession, isCliSession } from "./codex-session.js";
 import { hasRolloutWriter, discoverCliWriter, type CliWriter } from "./cli-writer.js";
+import { takeCliSessionLock, releaseCliSessionLock, managedCliOwner } from "./codex-cli-session-lock.js";
 import { spawnDetachedSupervisor } from "../core/detached-supervisor.js";
 
 export interface CliContinuity { codex_account?: CodexAccountBinding; quota_turn?: string; quota_policy?: { database: string; since: number; revision: number; allowCredits: boolean }; thread_id: string; cwd: string; model: string; profile?: string; fingerprint: string; executable: string; effort?: string; approval_policy?: string; sandbox_policy?: Record<string, unknown> }
@@ -78,6 +79,8 @@ export function queueCliMessage(continuity: CliContinuity, prompt: string, fence
   const current = readCodexSession(continuity.thread_id, continuity.codex_account?.home);
   if (!isCliSession(current, continuity.codex_account) || (continuity.quota_turn && current?.quotaFailure?.turn !== continuity.quota_turn)) throw new ControllerError("CLI continuation cannot control this session. Reattach through its owning app-server.", "unsupported_operation");
   if (config(continuity.profile, continuity.codex_account?.home).fingerprint !== continuity.fingerprint) throw new ControllerError("Codex configuration changed since attachment; reattach after reviewing the same model/provider.", "unsupported_operation");
+  const owner = managedCliOwner(continuity.thread_id, continuity.codex_account, fence?.database ?? continuity.quota_policy?.database);
+  if (owner) throw new ControllerError(`This conversation is owned by managed agent ${owner}. Continue it through Machiya instead of creating an attached CLI receipt.`, "unsupported_operation");
   const dir = bridgeDir(continuity.thread_id); mkdirSync(dir, { recursive: true, mode: 0o700 });
   const id = `${Date.now()}-${process.hrtime.bigint().toString().padStart(24, "0")}-${randomUUID()}`;
   save(join(dir, `${id}.json`), { id, continuity, prompt, state: "pending", ...(fence ? { dispatch_fence: fence } : {}) });
@@ -169,11 +172,35 @@ export async function superviseAttachedCli(threadId: string) {
       const files = readdirSync(dir).filter(f => f.endsWith(".json")).sort();
       const entry = files.map(file => ({ path: join(dir, file), value: JSON.parse(readFileSync(join(dir, file), "utf8")) as QueuedMessage })).find(e => ["pending", "dispatched"].includes(e.value.state));
       if (!entry) break;
-      const { path, value } = entry;
-      const account = value.continuity.codex_account;
+      const { path } = entry;
+      const account = entry.value.continuity.codex_account;
+      let value = entry.value;
+      let sessionLock: Database.Database | null = takeCliSessionLock(threadId, account);
+      const unlock = () => { if (sessionLock) { releaseCliSessionLock(sessionLock); sessionLock = null; } };
+      if (!sessionLock) { await pause(); continue; }
+      try {
+      const revalidated = JSON.parse(readFileSync(path, "utf8")) as QueuedMessage;
+      if (!["pending", "dispatched"].includes(revalidated.state)) continue;
+      value = revalidated;
       if (value.state === "dispatched") {
         // A crash after the dispatch fence has uncertain acceptance. Never resend it.
-        value.state = "uncertain"; value.error = "The previous supervisor stopped after dispatch; inspect the exact session before retrying."; save(path, value); break;
+        mutateQueue(dir, () => {
+          const current = JSON.parse(readFileSync(path, "utf8")) as QueuedMessage;
+          if (current.state !== "dispatched") return;
+          current.state = "uncertain"; current.error = "The previous supervisor stopped after dispatch; inspect the exact session before retrying."; save(path, current);
+        });
+        break;
+      }
+      const managed = managedCliOwner(threadId, account, value.dispatch_fence?.database ?? value.continuity.quota_policy?.database);
+      if (managed) {
+        mutateQueue(dir, () => {
+          const current = JSON.parse(readFileSync(path, "utf8")) as QueuedMessage;
+          if (current.state !== "pending") return;
+          current.state = "failed"; current.prompt = "";
+          current.error = `This conversation is owned by managed agent ${managed}. Continue it through Machiya instead of attached CLI exec.`;
+          save(path, current);
+        });
+        continue;
       }
       const session = readCodexSession(threadId, account?.home);
       if (session && (!isCliSession(session, account) || !discoverCliWriter(session.path) && hasRolloutWriter(session.path))) {
@@ -189,7 +216,7 @@ export async function superviseAttachedCli(threadId: string) {
         }
         continue;
       }
-      if (!session || !["completed", "stopped", "failed"].includes(session.status) || hasRolloutWriter(session.path)) { await pause(); continue; }
+      if (!session || !["completed", "stopped", "failed"].includes(session.status) || hasRolloutWriter(session.path)) { unlock(); await pause(); continue; }
       if (account) {
         const verified = value.continuity.quota_policy
           ? session.quotaFailure && await verifyQuotaBeforeDispatch(account, session.quotaFailure, value.continuity.quota_policy.allowCredits) && account
@@ -251,10 +278,11 @@ export async function superviseAttachedCli(threadId: string) {
         if (!accepted) { value.state = "cancelled"; value.prompt = ""; save(path, value); }
         return accepted;
       }); } catch (error) {
-        if (error instanceof ControllerError && error.reason === "backend_unavailable") { await pause(); continue; }
+        if (error instanceof ControllerError && error.reason === "backend_unavailable") { unlock(); await pause(); continue; }
         throw error;
       }
       await dispatched;
+      } finally { unlock(); }
     }
   } finally { rmSync(lock, { recursive: true, force: true }); releaseLock(supervisorLock); }
 }

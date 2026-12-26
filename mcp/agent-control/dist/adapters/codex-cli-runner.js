@@ -1,5 +1,6 @@
 import { readCodexSession } from "./codex-session.js";
 import { hasRolloutWriter } from "./cli-writer.js";
+import { takeCliSessionLock, releaseCliSessionLock } from "./codex-cli-session-lock.js";
 import { cliEnvironment } from "../usage/codex-cli-profiles.js";
 import { verifyCodexAccount } from "./codex-account.js";
 import { requireCodexExecutable } from "../core/executables.js";
@@ -41,26 +42,208 @@ function locked(dir, action) {
     }
 }
 const unavailable = (message) => new ControllerError(message, "unsupported_operation");
-export function enqueueCliJob(dir, job, initial) {
+function takeSupervisorExclusion(dir) {
+    const owner = new Database(join(dir, "supervisor-lock.sqlite"));
+    try {
+        owner.pragma("busy_timeout = 0");
+        owner.exec("BEGIN IMMEDIATE");
+        return owner;
+    }
+    catch {
+        owner.close();
+        return null;
+    }
+}
+function releaseSupervisorExclusion(owner) {
+    try {
+        owner.exec("ROLLBACK");
+    }
+    finally {
+        owner.close();
+    }
+}
+function blockRecovery(dir, state, message) {
+    if (state.status === "blocked" && state.error)
+        return { state, outcome: "blocked" };
+    const next = { ...state, status: "blocked", error: workerError(new ControllerError(message, "backend_unavailable")), updated_at: new Date().toISOString() };
+    writeState(dir, next);
+    return { state: next, outcome: "blocked" };
+}
+function recoveryKey(turn, prompt) {
+    return JSON.stringify(["recovery", turn, createHash("sha256").update(prompt).digest("hex")]);
+}
+function fingerprintOf(job) {
+    return createHash("sha256").update(JSON.stringify(job)).digest("hex");
+}
+function reconcileDispatched(dir) {
+    const state = stateAt(dir);
+    const all = existsSync(join(dir, "queue")) ? jobs(dir) : [];
+    const dispatched = all.filter(entry => entry.status === "dispatched");
+    // The runner commits a job's outcome before publishing the next state.
+    // Recover that narrow crash window without ever launching the old job.
+    const recorded = state.turn_id && all.find(entry => entry.id === state.turn_id);
+    if (!dispatched.length && recorded && ["completed", "failed", "interrupted"].includes(recorded.status) &&
+        state.transport === "app-server" && state.runtime_turn_id)
+        dispatched.push(recorded);
+    if (!dispatched.length)
+        return { state, outcome: "none" };
+    if (existsSync(join(dir, "cancelled"))) {
+        for (const entry of dispatched) {
+            entry.status = "cancelled";
+            entry.job.prompt = "";
+            saveJob(dir, entry);
+        }
+        const next = { ...state, status: "stopped", turn_id: undefined, runtime_turn_id: undefined, error: undefined, exit_code: null, updated_at: new Date().toISOString() };
+        writeState(dir, next);
+        return { state: next, outcome: "cancelled" };
+    }
+    const fail = (message) => blockRecovery(dir, state, message);
+    if (!["running", "blocked"].includes(state.status) || dispatched.length !== 1 || !state.turn_id || dispatched[0].id !== state.turn_id)
+        return fail("CLI supervisor recovery cannot prove the accepted turn identity; inspect the exact session before retrying.");
+    const entry = dispatched[0], job = entry.job, interactive = job.interactive;
+    if (state.transport !== "app-server" || !state.thread_id || !state.runtime_turn_id || !interactive)
+        return fail("CLI supervisor recovery requires the original app-server transport, thread and turn evidence.");
+    const account = job.codex_account ?? interactive.codex_account;
+    if (!account?.id || !account.home || !account.owner)
+        return fail("CLI supervisor recovery could not verify the original Codex account.");
+    if (job.profile_path && (!job.profile_hash || !existsSync(job.profile_path) ||
+        createHash("sha256").update(readFileSync(job.profile_path)).digest("hex") !== job.profile_hash))
+        return fail("The Codex profile changed before supervisor recovery.");
+    const session = readCodexSession(state.thread_id, account.home);
+    if (!session || session.id !== state.thread_id || session.cwd !== job.cwd || session.owner !== account.owner ||
+        !session.model || (interactive.model && session.model !== interactive.model) ||
+        (interactive.model_provider && session.modelProvider !== interactive.model_provider) ||
+        (interactive.reasoning_effort && session.effort !== interactive.reasoning_effort))
+        return fail("CLI supervisor recovery cannot verify the original session settings. Check the account, model and profile.");
+    if (hasRolloutWriter(session.path))
+        return fail("The original Codex session may still have a writer. Wait for its owning client to release it, then check status.");
+    const terminal = [...session.events].reverse().find(event => ["agent.completed", "agent.stopped", "agent.failed"].includes(event.type));
+    if (!terminal || terminal.turn_id !== state.runtime_turn_id || session.turnId !== state.runtime_turn_id ||
+        !["completed", "failed", "stopped"].includes(session.status))
+        return fail("CLI supervisor recovery has no terminal rollout evidence for the dispatched turn; inspect the exact session before retrying.");
+    const outcome = terminal.type === "agent.completed" ? "completed" : terminal.type === "agent.failed" ? "failed" : "interrupted";
+    if (entry.status !== "dispatched" && entry.status !== outcome)
+        return fail("The saved job and Codex terminal event disagree. Inspect the original turn.");
+    entry.status = outcome;
+    entry.job.prompt = "";
+    saveJob(dir, entry);
+    const status = terminal.type === "agent.completed" ? "completed" : terminal.type === "agent.failed" ? "failed" : "waiting_for_input";
+    // Adopt receipts that predate the crash, before publishing recovery.
+    // Never create a second job for a retry of an already accepted message.
+    const waiting = all.filter(item => item.status === "pending");
+    for (const item of waiting) {
+        // A second crash advances the recovery scope for work still waiting.
+        // Flow and quota receipts have their own durable identities.
+        if (item.job.idempotency_key && !item.job.idempotency_key.startsWith('["recovery",'))
+            continue;
+        item.job.idempotency_key = recoveryKey(state.runtime_turn_id, item.job.prompt);
+        item.fingerprint = fingerprintOf(item.job);
+        saveJob(dir, item);
+    }
+    const pending = waiting.length > 0;
+    const next = { ...state, status: pending ? "queued" : status, transport: "app-server", thread_id: state.thread_id,
+        recovered_turn_id: state.runtime_turn_id, restart_pending: pending || undefined, turn_id: undefined, runtime_turn_id: undefined, error: undefined,
+        exit_code: status === "completed" ? 0 : null, updated_at: new Date().toISOString() };
+    writeState(dir, next);
+    appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.turn_finished", status, recovered: true }) + "\n", { mode: 0o600 });
+    return { state: next, outcome: "recovered" };
+}
+export function recoverCliSupervisor(dir) {
+    if (!existsSync(join(dir, "state.json")))
+        return undefined;
+    const observed = stateAt(dir);
+    if (!["blocked", "running"].includes(observed.status))
+        return observed;
+    const pending = existsSync(join(dir, "queue")) ? jobs(dir) : [];
+    const dispatched = pending.find(entry => entry.id === observed.turn_id);
+    const account = dispatched?.job.codex_account ?? dispatched?.job.interactive?.codex_account;
+    const sessionLock = observed.thread_id ? takeCliSessionLock(observed.thread_id, account) : null;
+    if (observed.thread_id && !sessionLock)
+        return undefined;
+    try {
+        const exclusion = takeSupervisorExclusion(dir);
+        if (!exclusion)
+            return undefined;
+        try {
+            return locked(dir, () => {
+                const current = stateAt(dir);
+                if (current.thread_id !== observed.thread_id || current.turn_id !== observed.turn_id)
+                    return current;
+                return reconcileDispatched(dir).state;
+            });
+        }
+        finally {
+            releaseSupervisorExclusion(exclusion);
+        }
+    }
+    finally {
+        if (sessionLock)
+            releaseCliSessionLock(sessionLock);
+    }
+}
+// Reserve a restart only while the previous supervisor is absent. If this
+// controller dies before spawning, a later status check can retry the claim.
+export function claimQueuedRestart(dir, observed) {
+    const due = (state) => state.status === "queued" &&
+        (state.restart_pending || Date.now() - Date.parse(state.updated_at) > 30_000);
+    if (!due(observed))
+        return false;
+    const owner = takeSupervisorExclusion(dir);
+    if (!owner)
+        return false;
+    try {
+        return locked(dir, () => {
+            const current = stateAt(dir);
+            if (!due(current) || existsSync(join(dir, "cancelled")))
+                return false;
+            const all = jobs(dir);
+            if (all.some(entry => entry.status === "dispatched")) {
+                blockRecovery(dir, current, "A dispatch was interrupted before its turn identity was saved. Inspect the original session.");
+                return false;
+            }
+            if (!all.some(entry => entry.status === "pending"))
+                return false;
+            writeState(dir, { ...current, restart_pending: undefined, updated_at: new Date().toISOString() });
+            return true;
+        });
+    }
+    finally {
+        releaseSupervisorExclusion(owner);
+    }
+}
+export function enqueueCliJob(dir, job, initial, recoveryTurn) {
     mkdirSync(join(dir, "queue"), { recursive: true, mode: 0o700 });
+    if (!initial)
+        recoverCliSupervisor(dir);
     return locked(dir, () => {
         if (existsSync(join(dir, "cancelled")))
             throw unavailable("CLI worker was cancelled; no new work may be queued.");
         const exists = existsSync(join(dir, "state.json"));
         if (initial && exists)
             throw unavailable("This CLI worker already has an execution; continue its existing session instead.");
-        const fingerprint = createHash("sha256").update(JSON.stringify(job)).digest("hex");
+        const observed = exists ? stateAt(dir) : undefined;
+        if (observed?.status === "blocked" && (observed.turn_id || jobs(dir).some(entry => entry.status === "dispatched"))) {
+            throw new ControllerError(observed.error?.message ?? "CLI supervisor recovery is blocked with a dispatched turn; inspect the exact session before retrying.", "backend_unavailable");
+        }
+        // Two concurrent recoverers can present the same follow-up before
+        // either receives the queue receipt. Scope retries to this recovery only.
+        const scope = observed?.recovered_turn_id ?? recoveryTurn;
+        if (scope && !job.idempotency_key)
+            job = { ...job, idempotency_key: recoveryKey(scope, job.prompt) };
+        const fingerprint = fingerprintOf(job);
         // Keep the fingerprint after clearing terminal prompts so a retried phase
         // can recover its receipt without redispatching or accepting changed input.
         if (job.idempotency_key) {
             const previous = jobs(dir).find(entry => entry.job.idempotency_key === job.idempotency_key);
             if (previous) {
+                if (scope && ["failed", "cancelled", "interrupted"].includes(previous.status))
+                    throw unavailable("The previous continuation did not complete. Inspect its receipt before retrying.");
                 if (previous.fingerprint !== fingerprint)
                     throw unavailable("This CLI continuation was already queued with different input.");
                 return previous.id;
             }
         }
-        const state = exists ? stateAt(dir) : { status: "queued", updated_at: new Date().toISOString() };
+        const state = observed ?? { status: "queued", updated_at: new Date().toISOString() };
         if (job.quota_turn && (state.status !== "failed" || !job.codex_account || !state.thread_id ||
             readCodexSession(state.thread_id, job.codex_account.home)?.quotaFailure?.turn !== job.quota_turn)) {
             throw unavailable("The quota failure has already been superseded.");
@@ -71,7 +254,7 @@ export function enqueueCliJob(dir, job, initial) {
             throw unavailable("This turn belongs to an older CLI supervisor; wait for it to finish before continuing.");
         const id = `${Date.now()}-${process.hrtime.bigint().toString().padStart(24, "0")}-${randomUUID()}`;
         saveJob(dir, { id, job, fingerprint, initial, status: "pending" });
-        writeState(dir, { ...state, error: state.status === "running" ? state.error : undefined, status: state.status === "running" ? "running" : "queued", updated_at: new Date().toISOString() });
+        writeState(dir, { ...state, restart_pending: undefined, error: state.status === "running" ? state.error : undefined, status: state.status === "running" ? "running" : "queued", updated_at: new Date().toISOString() });
         return id;
     });
 }
@@ -132,20 +315,13 @@ export function requestCliStop(dir, mode) {
     });
 }
 export async function supervise(dir) {
-    const owner = new Database(join(dir, "supervisor-lock.sqlite"));
-    try {
-        owner.pragma("busy_timeout = 0");
-        owner.exec("BEGIN IMMEDIATE");
-    }
-    catch {
-        owner.close();
+    const owner = takeSupervisorExclusion(dir);
+    if (!owner)
         return;
-    }
     let released = false;
     const release = () => { if (!released) {
         released = true;
-        owner.exec("ROLLBACK");
-        owner.close();
+        releaseSupervisorExclusion(owner);
     } };
     try {
         writeFileSync(join(dir, "ready"), "ready", { mode: 0o600 });
@@ -153,120 +329,162 @@ export async function supervise(dir) {
             // A detached supervisor may outlive its login or pick up a queued job
             // from another client. Revalidate outside the cancellation lock.
             const candidate = jobs(dir).find(entry => entry.status === "pending");
-            const account = candidate?.job.codex_account;
-            const failedThread = candidate?.job.quota_turn && stateAt(dir).thread_id;
-            const failure = account && failedThread ? readCodexSession(failedThread, account.home)?.quotaFailure : undefined;
-            const verified = !account || (candidate?.job.quota_turn
-                ? failure && await verifyQuotaBeforeDispatch(account, failure, !!candidate.job.quota_fence?.allowCredits)
-                : await verifyCodexAccount(account.id, account).catch(() => false));
-            let run;
-            locked(dir, () => {
-                const all = jobs(dir);
-                if (all.some(entry => entry.status === "dispatched")) {
-                    // An abandoned invocation may still own a child. Never replay or start
-                    // a competing turn based only on an expired MCP/supervisor lifetime.
-                    writeState(dir, { ...stateAt(dir), status: "blocked", updated_at: new Date().toISOString() });
-                    release();
-                    return;
-                }
-                const next = all.find(entry => entry.status === "pending");
-                if (!next || existsSync(join(dir, "cancelled"))) {
-                    release();
-                    return;
-                }
-                const state = stateAt(dir);
-                const session = next.initial ? undefined : state.thread_id;
-                if (candidate?.id !== next.id) {
-                    run = Promise.resolve();
-                    return;
-                }
-                if (next.job.codex_account && !verified) {
-                    next.status = "failed";
-                    next.job.prompt = "";
-                    saveJob(dir, next);
-                    writeState(dir, { ...state, status: next.job.quota_turn ? "failed" : "blocked", quota_intervention: next.job.quota_turn ? true : undefined,
-                        error: workerError(unavailable("Codex account changed before dispatch.")), updated_at: new Date().toISOString() });
-                    release();
-                    return;
-                }
-                const profileValid = !next.job.profile_path || (existsSync(next.job.profile_path) && createHash("sha256").update(readFileSync(next.job.profile_path)).digest("hex") === next.job.profile_hash);
-                if ((!next.initial && !session) || !profileValid) {
-                    next.status = "failed";
-                    next.job.prompt = "";
-                    saveJob(dir, next);
-                    appendFileSync(join(dir, "stderr.log"), !profileValid ? "Codex profile changed before queued continuation.\n" : "No persisted session ID for queued continuation.\n", { mode: 0o600 });
-                    writeState(dir, { ...state, status: "blocked", updated_at: new Date().toISOString() });
-                    release();
-                    return;
-                }
-                const claim = () => {
-                    next.status = "dispatched";
-                    saveJob(dir, next);
-                    writeState(dir, { ...state, error: undefined, quota_intervention: undefined, status: "running",
-                        turn_id: next.id, runtime_turn_id: undefined, updated_at: new Date().toISOString() });
-                };
-                if (next.job.quota_turn) {
-                    const latest = session && account ? readCodexSession(session, account.home) : null;
-                    if (!latest || latest.quotaFailure?.turn !== next.job.quota_turn || latest.owner !== account?.owner ||
-                        hasRolloutWriter(latest.path) || all.some(job => job.id !== next.id && job.status === "pending") ||
-                        latest.model !== next.job.quota_fence?.model || latest.cwd !== next.job.cwd ||
-                        !quotaDispatch(next.job, claim, session).allowed) {
-                        next.status = "cancelled";
-                        next.job.prompt = "";
-                        saveJob(dir, next);
-                        if (all.some(job => job.status === "pending")) {
-                            run = Promise.resolve();
-                            return;
-                        }
-                        writeState(dir, { ...state, status: "failed", quota_intervention: true, updated_at: new Date().toISOString() });
+            const account = candidate?.job.codex_account ?? candidate?.job.interactive?.codex_account;
+            const continuation = candidate && !candidate.initial ? stateAt(dir).thread_id : undefined;
+            let sessionLock = continuation ? takeCliSessionLock(continuation, account) : null;
+            if (continuation && !sessionLock) {
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                continue;
+            }
+            const ownThread = (id) => {
+                if (continuation && id !== continuation)
+                    throw unavailable("Codex returned a different session.");
+                sessionLock ??= takeCliSessionLock(id, account);
+                if (!sessionLock)
+                    throw unavailable("Another Machiya worker owns this Codex session.");
+            };
+            try {
+                const failedThread = candidate?.job.quota_turn && stateAt(dir).thread_id;
+                const failure = account && failedThread ? readCodexSession(failedThread, account.home)?.quotaFailure : undefined;
+                const verified = !account || (candidate?.job.quota_turn
+                    ? failure && await verifyQuotaBeforeDispatch(account, failure, !!candidate.job.quota_fence?.allowCredits)
+                    : await verifyCodexAccount(account.id, account).catch(() => false));
+                let run;
+                locked(dir, () => {
+                    const all = jobs(dir);
+                    if (all.some(entry => entry.status === "dispatched")) {
+                        // An abandoned invocation may still own a child. Never replay or start
+                        // a competing turn based only on an expired MCP/supervisor lifetime.
+                        const current = stateAt(dir);
+                        if (current.status !== "blocked" || !current.error)
+                            writeState(dir, { ...current, status: "blocked", updated_at: new Date().toISOString() });
                         release();
                         return;
                     }
-                }
-                else
-                    claim();
-                const args = [...next.job.args.map((argument, index) => next.job.args[index - 1] === "--add-dir" ? installationPath(argument) : argument),
-                    ...(session ? ["resume", session] : []), "-"];
-                appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.prompt", text: next.job.prompt, created_at: new Date().toISOString() }) + "\n", { mode: 0o600 });
-                let interactive = state.transport === "app-server" || Boolean(next.job.interactive?.approval_policy || next.job.interactive?.snapshot_path);
-                if (next.job.interactive) {
-                    const accessDb = new Database(installationPath(next.job.interactive.db_path));
-                    try {
-                        interactive ||= Boolean(new AgentAccessStore(accessDb).getAgentAccess(next.job.interactive.agent_id).requested);
+                    const next = all.find(entry => entry.status === "pending");
+                    if (!next || existsSync(join(dir, "cancelled"))) {
+                        release();
+                        return;
                     }
-                    finally {
-                        accessDb.close();
+                    const state = stateAt(dir);
+                    const session = next.initial ? undefined : state.thread_id;
+                    if (candidate?.id !== next.id) {
+                        run = Promise.resolve();
+                        return;
                     }
-                }
-                if (interactive && !next.job.interactive)
-                    throw unavailable("The interactive worker binding is unavailable; do not replace its transport.");
-                if (interactive)
-                    writeState(dir, { ...stateAt(dir), transport: "app-server" });
-                if (process.platform === "win32" && !interactive) {
-                    try {
-                        next.job.executable = requireCodexExecutable(next.job.executable === "codex" ? undefined : next.job.executable);
-                    }
-                    catch (error) {
+                    const rejectBeforeDispatch = () => {
+                        // No prompt crossed the dispatch fence. A corrected retry may
+                        // claim a new receipt without reporting a failed one as queued.
+                        if (state.recovered_turn_id && next.job.idempotency_key === recoveryKey(state.recovered_turn_id, next.job.prompt))
+                            delete next.job.idempotency_key;
                         next.status = "failed";
                         next.job.prompt = "";
                         saveJob(dir, next);
-                        writeState(dir, { ...stateAt(dir), status: "failed", error: workerError(error) });
+                    };
+                    if (account && !verified) {
+                        rejectBeforeDispatch();
+                        writeState(dir, { ...state, status: next.job.quota_turn ? "failed" : "blocked", quota_intervention: next.job.quota_turn ? true : undefined,
+                            error: workerError(unavailable("Codex account changed before dispatch.")), updated_at: new Date().toISOString() });
                         release();
                         return;
                     }
-                }
-                run = interactive ? runInteractiveTurn(dir, next, session) : runTurn(dir, next, args, session);
-            });
-            if (!run)
-                break;
-            await run;
+                    const profileValid = !next.job.profile_path || (existsSync(next.job.profile_path) && createHash("sha256").update(readFileSync(next.job.profile_path)).digest("hex") === next.job.profile_hash);
+                    if ((!next.initial && !session) || !profileValid) {
+                        rejectBeforeDispatch();
+                        appendFileSync(join(dir, "stderr.log"), !profileValid ? "Codex profile changed before queued continuation.\n" : "No persisted session ID for queued continuation.\n", { mode: 0o600 });
+                        writeState(dir, { ...state, status: "blocked", updated_at: new Date().toISOString() });
+                        release();
+                        return;
+                    }
+                    const jobAccount = next.job.codex_account ?? next.job.interactive?.codex_account;
+                    const latest = session ? readCodexSession(session, jobAccount?.home) : null;
+                    const settings = next.job.interactive;
+                    const changed = state.recovered_turn_id && (!latest || !jobAccount || !settings ||
+                        state.transport !== "app-server" || latest.turnId !== state.recovered_turn_id ||
+                        !["completed", "stopped", "failed"].includes(latest.status) ||
+                        latest.cwd !== next.job.cwd || (settings.model && latest.model !== settings.model) ||
+                        (settings.model_provider && latest.modelProvider !== settings.model_provider) ||
+                        (settings.reasoning_effort && latest.effort !== settings.reasoning_effort));
+                    if (changed || (latest && ((jobAccount && latest.owner !== jobAccount.owner) || latest.id !== session ||
+                        (process.platform !== "win32" && hasRolloutWriter(latest.path))))) {
+                        rejectBeforeDispatch();
+                        writeState(dir, { ...state, status: "blocked", error: workerError(unavailable("The original session, settings or exclusive writer could not be verified before dispatch. Check its latest turn.")), updated_at: new Date().toISOString() });
+                        release();
+                        return;
+                    }
+                    const claim = () => {
+                        next.status = "dispatched";
+                        saveJob(dir, next);
+                        writeState(dir, { ...state, error: undefined, quota_intervention: undefined, status: "running",
+                            turn_id: next.id, runtime_turn_id: undefined, updated_at: new Date().toISOString() });
+                    };
+                    if (next.job.quota_turn) {
+                        const latest = session && account ? readCodexSession(session, account.home) : null;
+                        if (!latest || latest.quotaFailure?.turn !== next.job.quota_turn || latest.owner !== account?.owner ||
+                            hasRolloutWriter(latest.path) || all.some(job => job.id !== next.id && job.status === "pending") ||
+                            latest.model !== next.job.quota_fence?.model || latest.cwd !== next.job.cwd ||
+                            !quotaDispatch(next.job, claim, session).allowed) {
+                            next.status = "cancelled";
+                            next.job.prompt = "";
+                            saveJob(dir, next);
+                            if (all.some(job => job.status === "pending")) {
+                                run = Promise.resolve();
+                                return;
+                            }
+                            writeState(dir, { ...state, status: "failed", quota_intervention: true, updated_at: new Date().toISOString() });
+                            release();
+                            return;
+                        }
+                    }
+                    else
+                        claim();
+                    const args = [...next.job.args.map((argument, index) => next.job.args[index - 1] === "--add-dir" ? installationPath(argument) : argument),
+                        ...(session ? ["resume", session] : []), "-"];
+                    appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "agent_control.prompt", text: next.job.prompt, created_at: new Date().toISOString() }) + "\n", { mode: 0o600 });
+                    let interactive = state.transport === "app-server" || Boolean(next.job.interactive?.approval_policy || next.job.interactive?.snapshot_path);
+                    if (next.job.interactive) {
+                        const accessDb = new Database(installationPath(next.job.interactive.db_path));
+                        try {
+                            interactive ||= Boolean(new AgentAccessStore(accessDb).getAgentAccess(next.job.interactive.agent_id).requested);
+                        }
+                        finally {
+                            accessDb.close();
+                        }
+                    }
+                    if (interactive && !next.job.interactive)
+                        throw unavailable("The interactive worker binding is unavailable; do not replace its transport.");
+                    if (interactive)
+                        writeState(dir, { ...stateAt(dir), transport: "app-server" });
+                    if (process.platform === "win32" && !interactive) {
+                        try {
+                            next.job.executable = requireCodexExecutable(next.job.executable === "codex" ? undefined : next.job.executable);
+                        }
+                        catch (error) {
+                            next.status = "failed";
+                            next.job.prompt = "";
+                            saveJob(dir, next);
+                            writeState(dir, { ...stateAt(dir), status: "failed", error: workerError(error) });
+                            release();
+                            return;
+                        }
+                    }
+                    run = interactive ? runInteractiveTurn(dir, next, ownThread, session) : runTurn(dir, next, args, ownThread, session);
+                });
+                if (!run)
+                    break;
+                await run;
+            }
+            finally {
+                if (sessionLock)
+                    releaseCliSessionLock(sessionLock);
+            }
         }
     }
     finally {
         release();
     }
 }
-async function runInteractiveTurn(dir, entry, session) {
+async function runInteractiveTurn(dir, entry, ownThread, session) {
     const terminate = () => { requestCliStop(dir, "kill"); };
     process.on("SIGTERM", terminate);
     process.on("SIGINT", terminate);
@@ -285,7 +503,10 @@ async function runInteractiveTurn(dir, entry, session) {
     try {
         const result = await runInteractiveCliTurn({ ...entry.job, ...entry.job.interactive }, {
             session, event,
-            thread: id => locked(dir, () => writeState(dir, { ...stateAt(dir), thread_id: id, updated_at: new Date().toISOString() })),
+            thread: id => locked(dir, () => {
+                ownThread(id);
+                writeState(dir, { ...stateAt(dir), thread_id: id, updated_at: new Date().toISOString() });
+            }),
             turn: id => locked(dir, () => writeState(dir, { ...stateAt(dir), runtime_turn_id: id, updated_at: new Date().toISOString() })),
             heartbeat,
             stop: () => locked(dir, () => {
@@ -333,7 +554,7 @@ async function runInteractiveTurn(dir, entry, session) {
         process.off("SIGINT", terminate);
     }
 }
-function runTurn(dir, entry, args, session) {
+function runTurn(dir, entry, args, ownThread, session) {
     return new Promise(resolve => {
         const child = spawn(entry.job.executable, args, { cwd: entry.job.cwd, env: { ...process.env, ...cliEnvironment(entry.job.codex_account?.home) }, detached: process.platform !== "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
         let threadId = session, completed = false, failed = false, interrupted = false, cancelled = false, buffer = "";
@@ -383,6 +604,14 @@ function runTurn(dir, entry, args, session) {
                             signalOwnedProcess("SIGKILL");
                         }
                         else {
+                            try {
+                                ownThread(event.thread_id);
+                            }
+                            catch {
+                                failed = true;
+                                signalOwnedProcess("SIGKILL");
+                                continue;
+                            }
                             threadId = event.thread_id;
                             locked(dir, () => writeState(dir, { ...stateAt(dir), thread_id: threadId, updated_at: new Date().toISOString() }));
                         }

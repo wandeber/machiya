@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 import { ControllerError } from "../core/errors.js";
@@ -6,12 +6,12 @@ const run = (bin, args) => execFileSync(bin, args, { encoding: "utf8", timeout: 
 export function hasRolloutWriter(path) {
     if (process.platform === "win32")
         return true; // Writer ownership is unknown. Do not start a second writer.
-    try {
-        return run("lsof", ["-nP", "-Fa", "--", path]).split("\n").some(row => /^a[wu]$/.test(row));
-    }
-    catch (error) {
-        return error.status !== 1;
-    }
+    const result = spawnSync("lsof", ["-nP", "-Fa", "--", path], { encoding: "utf8", timeout: 4000 });
+    if (result.error || result.signal || result.stderr?.trim())
+        return true;
+    if (result.status === 1 && !result.stdout.trim())
+        return false;
+    return result.status !== 0 || !/^ar$/m.test(result.stdout) || /^a[wu ]$/m.test(result.stdout);
 }
 let writerSample;
 let readingWriters = false;
