@@ -1,12 +1,40 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, rmSync, statSync, truncateSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { backupLegacyState } from "../runtime/state-backup.mjs";
+import { migratePhysicalHome } from "../runtime/physical-home-migration.mjs";
+import { PHYSICAL_MIGRATION_JOURNAL, physicalHomeIdentity } from "../src/core/machiya-identity.js";
 
 let home: string;
 afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+test.skipIf(process.platform !== "darwin")("resumes a verified journal after renumbering but still detects a modified database", async () => {
+  home = mkdtempSync(join(tmpdir(), "machiya-journal-"));
+  const legacy = join(home, ".agent-control");
+  mkdirSync(legacy, { mode: 0o700 });
+  const source = join(legacy, "state.sqlite");
+  const db = new Database(source);
+  db.exec("CREATE TABLE records(value TEXT)");
+  db.close();
+  const saved = "physical-home-before-11111111-1111-4111-8111-111111111111.sqlite";
+  await backupLegacyState(legacy, undefined, saved);
+  const stat = statSync(source, { bigint: true });
+  const identity = {
+    version: 1, previousHome: legacy, originalCanonicalAlias: false, physicalBackup: saved,
+    physicalBackupVersion: `0:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}|absent`,
+    authority: { ...physicalHomeIdentity(legacy), device: "0" }
+  };
+  const journal = join(home, PHYSICAL_MIGRATION_JOURNAL);
+  const resume = () => migratePhysicalHome(home, { useBundledRuntime: true });
+  writeFileSync(journal, JSON.stringify({ version: 1, direction: "migrate", identity: {
+    ...identity, physicalBackupVersion: identity.physicalBackupVersion.replace(`:${stat.size}:`, ":0:")
+  } }), { mode: 0o600 });
+  await expect(resume()).rejects.toThrow("SQLite state changed");
+  writeFileSync(journal, JSON.stringify({ version: 1, direction: "migrate", identity }));
+  await expect(resume()).resolves.toMatchObject({ status: "migrated", backupFile: saved });
+});
 
 test("backs up committed WAL data while the legacy database stays open and never replaces that backup", async () => {
   home = mkdtempSync(join(tmpdir(), "machiya-state-backup-"));

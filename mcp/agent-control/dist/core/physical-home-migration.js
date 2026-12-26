@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { closeSync, constants, fchmodSync, fsyncSync, lstatSync, openSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { CREDENTIAL_IDENTITY_FILE, PHYSICAL_MIGRATION_JOURNAL, installationHomes, physicalHomeIdentity, readCredentialIdentity, readPrivateIdentityRecord, sameInstallationAlias, validateCredentialIdentity } from "./machiya-identity.js";
+import { CREDENTIAL_IDENTITY_FILE, PHYSICAL_MIGRATION_JOURNAL, installationHomes, physicalHomeIdentity, matchesPhysicalHome, readCredentialIdentity, readPrivateIdentityRecord, sameInstallationAlias, validateCredentialIdentity } from "./machiya-identity.js";
 function entry(path) { return lstatSync(path, { throwIfNoEntry: false }); }
 function sameAuthority(left, right) {
-    return left.device === right.device && left.inode === right.inode;
+    return left.volumeUUID === right.volumeUUID && matchesPhysicalHome(left, right);
 }
 function sameMarker(left, right) {
     return left.previousHome === right.previousHome && left.originalCanonicalAlias === right.originalCanonicalAlias && left.physicalBackup === right.physicalBackup && left.physicalBackupVersion === right.physicalBackupVersion && sameAuthority(left.authority, right.authority);
@@ -43,7 +43,7 @@ function inspect(userHome) {
     const marker = readCredentialIdentity(authority, userHome);
     if (journal) {
         requirePrivateHome(authority);
-        if (!sameAuthority(journal.identity.authority, physicalHomeIdentity(authority)) || (marker && !sameMarker(marker, journal.identity)) || (authority === canonical && !marker)) {
+        if (!matchesPhysicalHome(journal.identity.authority, physicalHomeIdentity(authority)) || (marker && !sameMarker(marker, journal.identity)) || (authority === canonical && !marker)) {
             throw new Error("Interrupted Machiya migration no longer matches its recorded authority.");
         }
         return { status: "interrupted", canonical, legacy, authority, alias: entry(alias) ? alias : undefined, marker, journal };
@@ -66,6 +66,7 @@ export function planPhysicalHomeMigration(userHome = homedir()) {
     return {
         status: layout.status, canonical: layout.canonical, legacy: layout.legacy, authority: layout.authority,
         alias: layout.alias, pending: layout.journal?.direction,
+        backupAuthority: layout.journal?.identity.authority,
         previousCredentialHome: layout.marker?.previousHome ?? layout.journal?.identity.previousHome,
         backupFile: layout.marker?.physicalBackup ?? layout.journal?.identity.physicalBackup,
         backupVersion: layout.marker?.physicalBackupVersion ?? layout.journal?.identity.physicalBackupVersion
@@ -121,6 +122,48 @@ function syncDirectory(path) {
     finally {
         closeSync(fd);
     }
+}
+/** Explicit maintenance only, under the same lock as relocation. A v1 marker
+ * cannot prove a volume change by itself. Require the operator's independently
+ * verified volume and the original SQLite inode and private backup as well. */
+export function bindPhysicalHomeVolume(userHome, trustedUUID, assertQuiescent = assertPhysicalHomeQuiescent) {
+    const { canonical, legacy } = installationHomes(userHome);
+    const path = join(canonical, CREDENTIAL_IDENTITY_FILE);
+    const verify = () => {
+        if (process.platform !== "darwin" || readJournal(userHome) || !sameInstallationAlias(legacy, canonical)) {
+            throw new Error("Binding requires a completed macOS migration and its original legacy alias.");
+        }
+        requirePrivateHome(canonical);
+        const marker = validateCredentialIdentity(readPrivateIdentityRecord(path), userHome);
+        const current = physicalHomeIdentity(canonical);
+        if (!current.volumeUUID || current.volumeUUID !== trustedUUID || marker.authority.inode !== current.inode ||
+            (marker.authority.volumeUUID && marker.authority.volumeUUID !== current.volumeUUID)) {
+            throw new Error("The confirmed volume or directory does not match the Machiya installation.");
+        }
+        if (!marker.authority.volumeUUID && marker.authority.device !== current.device) {
+            const backupDir = join(canonical, "identity-migration");
+            requirePrivateHome(backupDir);
+            const backup = marker.physicalBackup && lstatSync(join(backupDir, marker.physicalBackup), { bigint: true });
+            const db = lstatSync(join(canonical, "state.sqlite"), { bigint: true });
+            if (!backup || !backup.isFile() || backup.nlink !== 1n || backup.size === 0n || (backup.mode & 511n) !== 384n ||
+                backup.uid !== BigInt(process.getuid()) || backup.dev !== db.dev || !db.isFile() || db.nlink !== 1n ||
+                db.uid !== backup.uid || String(db.dev) !== current.device ||
+                !marker.physicalBackupVersion?.startsWith(`${marker.authority.device}:${db.ino}:`)) {
+                throw new Error("Cannot verify the original Machiya database and migration backup. Restore the original installation.");
+            }
+        }
+        return { marker, current };
+    };
+    const before = verify();
+    assertQuiescent(canonical);
+    const { marker, current } = verify();
+    if (!sameMarker(before.marker, marker) || !sameAuthority(before.current, current))
+        throw new Error("Machiya state changed during verification.");
+    if (!marker.authority.volumeUUID || marker.authority.device !== current.device) {
+        writeRecord(path, { ...marker, authority: current }, true);
+        syncDirectory(canonical);
+    }
+    return planPhysicalHomeMigration(userHome);
 }
 function removeTrustedAlias(alias, authority) {
     if (!entry(alias))

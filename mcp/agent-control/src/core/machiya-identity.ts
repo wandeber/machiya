@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -15,7 +16,7 @@ export interface CredentialIdentity {
   originalCanonicalAlias: boolean;
   physicalBackup?: string;
   physicalBackupVersion?: string;
-  authority: { device: string; inode: string };
+  authority: { device: string; inode: string; volumeUUID?: string };
 }
 
 export function installationHomes(userHome = homedir()) {
@@ -42,10 +43,44 @@ function requirePhysicalHome(path: string) {
   return path;
 }
 
+const volumeFormat = /^[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}$/;
+let volumeCache: { key: string; uuid: string } | undefined;
+
+// macOS can assign a different st_dev on the next boot. Foundation queries
+// the mounted volume directly, including inside the Codex sandbox where
+// diskutil cannot connect to Disk Arbitration. Pass the path only as data.
+function volumeIdentity(path: string, key: string): string {
+  if (volumeCache?.key === key) return volumeCache.uuid;
+  const query = `ObjC.import("Foundation")
+    function run(argv) {
+      const url = $.NSURL.fileURLWithPath(argv[0]), value = Ref()
+      if (url.getResourceValueForKeyError(value, $.NSURLVolumeUUIDStringKey, null)) return ObjC.unwrap(value[0])
+    }`;
+  try {
+    const uuid = execFileSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", query, path],
+      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim().toUpperCase();
+    if (volumeFormat.test(uuid)) {
+      volumeCache = { key, uuid };
+      return uuid;
+    }
+  } catch { /* Do not expose subprocess diagnostics or fall back to a device number. */ }
+  throw new Error("Cannot verify the Machiya state volume UUID. Mount the original volume and check local filesystem access.");
+}
+
 export function physicalHomeIdentity(path: string): CredentialIdentity["authority"] {
   const stat = lstatSync(path, { bigint: true });
   if (!stat.isDirectory()) throw new Error("Machiya state must have a physical authority directory before migrating.");
-  return { device: String(stat.dev), inode: String(stat.ino) };
+  const authority = { device: String(stat.dev), inode: String(stat.ino) };
+  if (process.platform !== "darwin") return authority;
+  const volumeUUID = volumeIdentity(path, `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`);
+  const after = lstatSync(path, { bigint: true });
+  if (!after.isDirectory() || after.dev !== stat.dev || after.ino !== stat.ino) throw new Error("Machiya state directory changed during volume verification.");
+  return { ...authority, volumeUUID };
+}
+
+export function matchesPhysicalHome(recorded: CredentialIdentity["authority"], current: CredentialIdentity["authority"]) {
+  return recorded.inode === current.inode && (recorded.volumeUUID !== undefined
+    ? recorded.volumeUUID === current.volumeUUID : recorded.device === current.device);
 }
 
 /** Credentials and transition records must be private, regular, unlinked files. */
@@ -73,6 +108,7 @@ export function validateCredentialIdentity(value: unknown, userHome: string): Cr
         typeof record.physicalBackupVersion !== "string" || !/^[0-9:|absent]{1,512}$/.test(record.physicalBackupVersion))) ||
       (record.physicalBackup === undefined && record.physicalBackupVersion !== undefined) || !record.authority ||
       typeof record.authority.device !== "string" || !/^\d+$/.test(record.authority.device) ||
+      (record.authority.volumeUUID !== undefined && (typeof record.authority.volumeUUID !== "string" || !volumeFormat.test(record.authority.volumeUUID))) ||
       typeof record.authority.inode !== "string" || !/^\d+$/.test(record.authority.inode)) {
     throw new Error("Invalid Machiya credential identity record.");
   }
@@ -87,8 +123,12 @@ export function readCredentialIdentity(physical: string, userHome: string): Cred
       (process.getuid && stat.uid !== process.getuid())) throw new Error("Machiya credential identity requires its original private state directory.");
   const marker = validateCredentialIdentity(value, userHome);
   const current = physicalHomeIdentity(physical);
-  if (marker.authority.device !== current.device || marker.authority.inode !== current.inode) {
-    throw new Error("Machiya credential identity does not belong to this state directory.");
+  if (!matchesPhysicalHome(marker.authority, current)) {
+    const legacy = process.platform === "darwin" && !marker.authority.volumeUUID && marker.authority.inode === current.inode;
+    throw new Error("Machiya credential identity does not belong to this state directory. " +
+      "Check MACHIYA_HOME, MACHIYA_DB and the ~/.agent-control alias. " +
+      (legacy ? "The legacy device number changed. Verify the original volume and backup before using physical-home-migration.mjs bind-volume (docs/machiya-migration.md)."
+        : "Restore the original private directory and marker together. Do not copy or delete the marker."));
   }
   return marker;
 }

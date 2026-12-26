@@ -162,6 +162,35 @@ To restore the previous physical layout, stop all state clients again and use
 older binaries. Preserve the old directory alias and immutable plugin cache
 for historical execution identities.
 
+### macOS volume identity and recovery
+
+Machiya checks the original directory inode and the macOS volume UUID.
+The device number can change after a restart. Older records without a UUID
+still require their original device number on ordinary reads. A mismatch
+never creates a new database or silently changes the credential namespace.
+
+Check `MACHIYA_HOME`, `MACHIYA_DB`, their legacy equivalents and the
+`~/.agent-control` link first. If the original volume is unavailable or
+the directory was replaced, restore the original installation as a unit.
+Never delete or copy a marker to make an unrelated directory open.
+
+To upgrade an old device-only record, stop state clients as for physical
+relocation. Make a private SQLite backup and save the original marker.
+Verify the volume UUID against a trusted inventory or backup and check
+the original database and migration backup. Do not rely on the current
+mount alone to identify the original volume. Then run the installed helper
+with that verified UUID.
+
+```bash
+node "$plugin_root/mcp/agent-control/runtime/physical-home-migration.mjs" bind-volume "$verified_volume_uuid"
+```
+
+The helper checks the directory, alias and owner. If the device number
+changed, it also requires the recorded SQLite inode and private backup.
+It updates only the private marker, atomically. It refuses to replace a
+different recorded UUID or to intervene during a pending migration.
+Restart the service and verify an existing agent with `machiya agent get`.
+
 ## Desktop release checks
 
 The desktop service queries GitHub Releases for `wandeber/machiya` on launch
