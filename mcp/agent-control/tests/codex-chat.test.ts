@@ -26,7 +26,7 @@ const directThread = { id, cwd: desktop.directory, source: "vscode", originator:
   model: "current", reasoningEffort: "low", status: { type: "idle" }, canAcceptDirectInput: true };
 const nextModel = { id: "picker-id", model: "next", displayName: "Next", defaultReasoningEffort: "high",
   supportedReasoningEfforts: [{ reasoningEffort: "high" }, { reasoningEffort: "medium" }] };
-const writes = () => rpc.mock.calls.filter(([method]) => method === "thread/resume" || method === "turn/start");
+const writes = () => rpc.mock.calls.filter(([method]) => ["thread/resume", "turn/start", "turn/steer", "thread/queue/add", "thread/queue/start"].includes(method));
 
 function server({ thread = directThread, afterCatalog = thread, sandbox = { type: "readOnly", networkAccess: false }, turnStatus = "completed" } = {}) {
   let listed = false;
@@ -71,6 +71,15 @@ function secondaryCli() {
   return { item, socket, thread: { ...directThread, source: "cli", originator: "codex_cli", path } };
 }
 
+function desktopRollout() {
+  const path = join(home, "sessions", "desktop.jsonl");
+  mkdirSync(join(home, "sessions"));
+  writeFileSync(path, JSON.stringify({ type: "session_meta", payload: { id, source: "vscode", originator: "Codex Desktop" } }) + "\n");
+  mkdirSync(join(home, "app-server-control"));
+  writeFileSync(defaultCodexControlSocket(home), "Mock transport");
+  return path;
+}
+
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "codex-chat-"));
   vi.stubEnv("CODEX_HOME", home);
@@ -92,17 +101,81 @@ describe("standalone Codex chat", () => {
       input: [{ type: "text", text: "Follow up", text_elements: [] }], model: "next", effort: "medium" }]]);
   });
 
-  it("leaves an unloaded Desktop thread read-only", async () => {
+  it("keeps an unloaded Desktop thread read-only without local Desktop evidence", async () => {
     server({ thread: { ...directThread, status: { type: "notLoaded" }, canAcceptDirectInput: false } });
     await expect(codexChatOptions(desktop)).resolves.toMatchObject({ models: [], reason: expect.stringContaining("Codex Desktop") });
     await expect(sendCodexChat(desktop, { text: "Follow up" })).rejects.toThrow("Codex Desktop");
     expect(writes()).toEqual([]);
   });
 
+  it("sends to the active Desktop turn with an exact turn precondition and keeps approvals separate", async () => {
+    const path = desktopRollout();
+    const item = { ...desktop, desktopThreadId: id, state: "working" as const, workRevision: "live:inProgress" };
+    const activeFlags: string[] = [];
+    const thread = { ...directThread, path, status: { type: "active", activeFlags } };
+    rpc.mockImplementation((method, params) => {
+      if (method === "thread/read") return { thread };
+      if (method === "thread/turns/list") return { data: [{ id: "live", status: "inProgress" }] };
+      if (method === "turn/steer") return { turnId: params.expectedTurnId };
+      throw new Error(method);
+    });
+    const send = (target: Observation) => sendCodexChat(target, { text: "One detail" }, { desktopChat: true });
+    await expect(send({ ...item, workRevision: "other:inProgress" })).rejects.toThrow("busy");
+    await expect(send(item)).resolves.toMatchObject({ id: item.id, turnId: "live" });
+    activeFlags.push("waitingOnApproval");
+    await expect(send(item)).rejects.toThrow("busy");
+    expect(writes()).toEqual([["turn/steer", { threadId: id, expectedTurnId: "live", clientUserMessageId: expect.any(String),
+      input: [{ type: "text", text: "One detail", text_elements: [] }] }]]);
+  });
+
+  it("does not replay a queued message if the queue returns an unrelated receipt", async () => {
+    const thread = { ...directThread, path: desktopRollout(), status: { type: "notLoaded" }, canAcceptDirectInput: null };
+    rpc.mockImplementation((method, params) => {
+      if (method === "thread/read") return { thread };
+      if (method === "thread/queue/list") return { data: [] };
+      if (method === "thread/queue/add") return { queuedSubmission: { id: "previous", input: params.input, clientUserMessageId: "other" } };
+      throw new Error(method);
+    });
+    await expect(sendCodexChat({ ...desktop, desktopThreadId: id }, { text: "Once" }, { desktopChat: true }))
+      .rejects.toThrow("did not confirm");
+    expect(writes().map(([method]) => method)).toEqual(["thread/queue/add"]);
+  });
+
+  it("keeps a follow-up behind pending Desktop input even if an office-linked thread becomes idle", async () => {
+    const item = { ...desktop, parentId: "control:office", desktopThreadId: id };
+    const thread = { ...directThread, path: desktopRollout() };
+    rpc.mockImplementation((method, params) => {
+      if (method === "thread/read") return { thread };
+      if (method === "thread/queue/list") return { data: [{ id: "first" }] };
+      if (method === "thread/queue/add") return { queuedSubmission: { ...params, id: "second" } };
+      throw new Error(method);
+    });
+    const route = { desktopChat: true };
+    await expect(codexChatOptions(item, route)).resolves.toMatchObject({ queued: true, models: [] });
+    await expect(sendCodexChat(item, { text: "Next" }, route)).resolves.toMatchObject({ queued: true });
+    expect(writes().map(([method]) => method)).toEqual(["thread/queue/add"]);
+  });
+
   it("rejects a server thread with another working directory", async () => {
     server({ thread: { ...directThread, cwd: "/different-workspace" } });
     await expect(sendCodexChat(desktop, { text: "Follow up" })).rejects.toThrow("identity and working directory");
     expect(writes()).toEqual([]);
+  });
+
+  it("rechecks an unloaded daemon's stale working directory using a queue-only client before dispatch", async () => {
+    vi.stubEnv("AGENT_CONTROL_CODEX_CLI_BIN", process.execPath);
+    const item = { ...desktop, desktopThreadId: id };
+    const thread = { ...directThread, path: desktopRollout(), status: { type: "notLoaded" }, canAcceptDirectInput: null };
+    rpc.mockImplementation((method, params) => {
+      if (method === "thread/read") return { thread: connected.mock.calls.at(-1)?.[0] === "stdio://" ? thread : { ...thread, cwd: "/old" } };
+      if (method === "thread/queue/list") return { data: [] };
+      if (method === "thread/queue/add") return { queuedSubmission: { ...params, id: "queued" } };
+      throw new Error(method);
+    });
+    await expect(sendCodexChat(item, { text: "Hello" }, { desktopChat: true })).resolves.toMatchObject({ queued: true });
+    await expect(sendCodexChat({ ...item, directory: "/unrelated" }, { text: "Rejected" }, { desktopChat: true }))
+      .rejects.toThrow("identity and working directory");
+    expect(writes().map(([method]) => method)).toEqual(["thread/queue/add"]);
   });
 
   it.each([{ model: "unknown" }, { model: "next", effort: "unsupported" }])("rejects unlisted overrides %o at send time", async overrides => {

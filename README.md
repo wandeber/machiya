@@ -292,10 +292,10 @@ load the new MCP process and schemas. An already loaded older server can reject
 new catalog fields even while the updated `machiya` reads them successfully.
 Do not remove saved agent overrides to work around an older server.
 
-Desktop sessions require their owning app-server or native Codex messaging.
-They cannot be continued through a generic CLI archive. Attachment reports
-control as unavailable when that owner cannot be reached; queued messages retain
-their delivery ID and are not proof of delivery or an active model turn.
+Desktop sessions use their owning app-server or native Codex messaging.
+The [local chat](#chat-and-dictation) can use the Desktop queue even when a
+generic CLI attachment has no control. A queue receipt only confirms that
+Codex stored the message. Keep Desktop open to process it.
 
 ## Codex Marketplace
 
@@ -667,10 +667,20 @@ in memory per conversation. A rejected send leaves the text editable.
   provider on a later turn. Managed workers use their existing queues.
   Configured agents and managed Pi sessions keep their saved model.
 - An independent CLI thread can resume when its identity, completed turn,
-  writer availability and permissions can be verified. Codex Desktop can
-  accept a turn only when the owning local app server reports that the exact
-  thread is idle and accepts direct input. Other threads show a reason for
-  read-only access. Machiya never edits the history to simulate a turn.
+  writer availability and permissions can be verified.
+- In **Conversations** or **Activity**, open an existing local Codex Desktop
+  thread and send your message. Machiya keeps the thread's account, model,
+  effort and permissions. If the owner accepts input on the current turn,
+  Machiya targets that exact turn. Otherwise a compatible Desktop queue can
+  hold the message until Desktop is open and the thread is free. Older idle
+  owners that lack the queue can still accept direct input. Check the original
+  thread if delivery is uncertain. Machiya never starts another writer to
+  drain the queue.
+- On a verified asynchronous Desktop question, **Use** puts a suggestion into
+  your editable draft. You can also type or dictate. **Send as message** quotes
+  the question above your answer in the same conversation. Acknowledgement
+  retires only that local alert. This leaves the native form separate. Complete
+  blocking questions and approvals in their original client.
 - For a standalone Pi session on macOS, close interactive Pi first. Replies
   reopen its exact session in a text-only sandbox. Start a managed Pi chat
   for tool use.
@@ -1886,7 +1896,8 @@ machiya canvas positions set --run RUN_ID --revision 0 --file positions.json
 - `inbox_view` inspects the open card in the focused or only visible console. Pass `console: "desktop"` for the desktop app. Reuse its console, `view_id` and `question_id` with `inbox_play` to play a review's audio, with `inbox_select` and the exact `item_id` and `option_id` to mark a choice, or with `inbox_dictate` and the exact managed `item_id` to start local microphone dictation into that draft. Start dictation only on explicit request. The console records one draft at a time and returns neither audio nor draft text. The user can edit the transcript before sending it. Playback requires observable progress. A selection leaves the request pending. The view ID expires on changing the card, file or document, or closing the panel. These actions also cancel dictation.
 - `inbox_reply` relays a user's explicit choice from another personal thread, including a voice conversation. Match the sender and subject or short reference first, then pass the exact full `question_id`. Supply `option_id`, `text` or both for a single question. Machiya preserves the exact text, including annotations on choices. Dictating or writing a draft does not authorize sending it. Use the `answers` map for multiple questions or multiple selections. Identical replies are safe to retry. A conflicting reply cannot change the first one.
 
-- For public native Codex questions, users can write or dictate a local draft and copy it to the original client if that question supports a custom response. With a verified identity, `inbox_native_record` stores the user's explicit option or text literally in the local database and retires only that alert. `inbox_native_deliveries` recovers pending answers and exact targets, or retrieves any saved receipt by `native_id`. Delivery still requires the original Codex form. `inbox_native_confirm` checks for the same answer in the original turn's structured reply or blocking tool output. An unavailable projection, missing turn boundary, ambiguous response or ordinary chat message leaves delivery pending. A confirmed receipt does not prove that the model used the answer.
+- Public native Codex questions support local drafts. Eligible Desktop questions also offer [Send as message](#chat-and-dictation) in the console. An uncertain message receipt blocks automatic resubmission, including after a restart. The operator can inspect the original conversation before deciding how to proceed.
+- For structured native delivery, `inbox_native_record` stores the user's explicit option or text in the local database and retires only that alert. `inbox_native_deliveries` recovers pending answers and exact targets, or retrieves a saved receipt by `native_id`. Delivery still requires the original Codex form. `inbox_native_confirm` checks the original turn's structured reply or blocking tool output. An ordinary message never counts as native confirmation. A confirmed receipt does not prove that the model used the answer.
 
 The [Office skill](skills/agent-office/SKILL.md) includes sample requests and a local MCP helper for existing threads with an older tool list. For Machiya requests, an answer is available to the original `question_wait` or `question_get`. It never starts another turn.
 

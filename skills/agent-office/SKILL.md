@@ -79,7 +79,9 @@ Use `inbox_list` in the user's personal Codex thread. Only pending requests are 
 
 ### Native Codex questions
 
-Machiya can copy a local draft for a native form. Submission still requires the original Codex client. Explain that the user may paste it into the original question only if that client accepts a custom response, and do not imply the listed choices are exhaustive. Only when the user explicitly gives their answer, use `inbox_native_record` with `activity_id`, `native_id` (the native question's `id` in `inbox_view` or `nativeId` in `inbox_list`) and exactly one of `option_id` or `text`, preserving the exact text. Missing identity means display only. Saving removes just that local alert. Tell the user that delivery to Codex is pending.
+For a verified asynchronous Desktop question, the user can choose **Send as message** in Machiya's inbox or chat. This quotes the question and sends their draft to the same conversation. Queued messages wait until Desktop is open and the turn finishes. A chat receipt leaves the native form separate. Blocking requests and approvals still require their original client. Never retry a message with uncertain delivery.
+
+The user may copy a local draft into the original form if that client accepts a custom response. For native delivery, only when the user explicitly gives their answer, use `inbox_native_record` with `activity_id`, `native_id` (the native question's `id` in `inbox_view` or `nativeId` in `inbox_list`) and exactly one of `option_id` or `text`, preserving the exact text. Missing identity means display only. Saving removes just that local alert. Tell the user that delivery to Codex is pending.
 
 Use `inbox_native_deliveries` to recover pending answers, or pass `native_id` for one receipt including an already confirmed one. Match the original thread, turn, call and question in `target` before using the owning client's native answer channel. If that channel is unavailable, leave the receipt pending. Never send a fabricated reply envelope, open another turn, or treat a plain thread message as a native response.
 

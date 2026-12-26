@@ -19,9 +19,9 @@ export function optionKey(target: ChatTarget) {
 export const options = (key: string, signal: AbortSignal) =>
   agentDefinitionHttp<ChatOptions>(base + "options?" + key, { signal, cache: "no-store" });
 
-export function send(target: ChatTarget, text: string, model?: string, effort?: string) {
+export function send(target: ChatTarget, text: string, options: { model?: string; effort?: string; replyTo?: string } = {}) {
   return agentDefinitionHttp<ChatReceipt>(base + "send", {
-    method: "POST", body: JSON.stringify({ target, text, model, effort })
+    method: "POST", body: JSON.stringify({ target, text, ...options })
   });
 }
 

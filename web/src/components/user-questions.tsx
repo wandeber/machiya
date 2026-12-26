@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { Expand, X, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Inbox, Link2, LoaderCircle, MessageCircleQuestion, Mic, Package, Square } from "lucide-react";
+import { Expand, X, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Inbox, Link2, LoaderCircle, MessageCircleQuestion, Mic, Package, Send, Square } from "lucide-react";
 import { answerUserQuestion, reviewMediaUrl } from "@/lib/api";
-import { readDictation, transcribe as transcribeAudio } from "@/lib/chat";
+import { readDictation, send, transcribe as transcribeAudio } from "@/lib/chat";
 import { useConsoleSelection } from "./console-selection";
 import { useInboxCard, type InboxControl } from "./office-inbox-control";
 import { useChatDictation, type DictationRequest } from "./use-chat-dictation";
@@ -177,12 +177,15 @@ function NativeCard({ group, active = true, control }: { group: NativeQuestionGr
   const root = useRef<HTMLElement>(null);
   const [marked, setMarked] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState<string>();
+  const [sent, setSent] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState<{ id: string; message: string }>();
   const [copied, setCopied] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
   const draftFields = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const cancelDictation = useRef<() => void>(() => undefined);
   const dictation = useQuestionDictation({
-    form: root, disabled: !active,
+    form: root, disabled: !active || !!sending,
     insert: (itemId, text) => setDrafts(previous => {
       const draft = previous[itemId] ?? "";
       const separator = draft && !/\s$/u.test(draft) ? "\n" : "";
@@ -208,6 +211,18 @@ function NativeCard({ group, active = true, control }: { group: NativeQuestionGr
     }
   });
   const client = { "codex-cli": "Codex CLI", codex: "Codex Desktop", openchamber: "OpenChamber / OpenCode" }[group.source];
+  const hasMessageReply = group.source === "codex" && group.questions.some(q => q.messageReply && q.nativeId && q.prompt);
+  async function sendMessage(id: string) {
+    if (sending || sent[id] || !active || dictation.phase !== "idle" || !drafts[id]?.trim()) return;
+    setSending(id);
+    setFailure(undefined);
+    try {
+      const receipt = await send({ id: group.activityId }, drafts[id], { replyTo: id });
+      setSent(previous => ({ ...previous, [id]: receipt.queued ? "Queued for Codex Desktop" : "Sent as a message" }));
+    } catch (error) {
+      setFailure({ id, message: error instanceof Error ? error.message : "Check Codex Desktop before sending again." });
+    } finally { setSending(undefined); }
+  }
   async function copyDraft(itemId: string) {
     setCopyError(null);
     try {
@@ -225,33 +240,53 @@ function NativeCard({ group, active = true, control }: { group: NativeQuestionGr
       <QuestionBadge count={1}/><strong>{group.name}</strong>
       <span title={group.project}>{group.project}</span>
     </div>
-    {group.questions.map(({ prompt, options, nativeId }, index) => {
+    {group.questions.map(({ prompt, options, nativeId, messageReply }, index) => {
       const draftKey = draftKeys[index];
+      const canReply = hasMessageReply && !!nativeId && !!prompt && messageReply === "available";
+      const locked = sending === draftKey || !!sent[draftKey] || messageReply === "uncertain";
       return <section key={draftKey || index}>
       <h3 dir="auto">{prompt ? <span {...selectable}>{prompt}</span> : "Question pending"}</h3>
       {options?.length ? <ol>{options.map((option, order) => <li key={order}
         data-item-id={nativeId} data-option-id={option.id} data-marked={nativeId && option.id && marked[nativeId] === option.id || undefined}>
         <span aria-hidden="true">{control && nativeId && order < 26 ? String.fromCharCode(65 + order) : order + 1}</span>
         <div {...selectable} dir="auto">{option.label}{option.description && <small>{option.description}</small>}</div>
+        {canReply && <button type="button" className="native-use" disabled={locked || dictation.phase !== "idle"}
+          aria-label={`Use “${option.label}” as draft`} onClick={() => {
+            setCopied(null);
+            setDrafts(previous => {
+              const current = previous[draftKey] || "";
+              const selected = options.find(choice => current === choice.label || current.startsWith(choice.label + "\n"));
+              const detail = selected ? current.slice(selected.label.length) : current.trim() ? "\n" + current : "";
+              return { ...previous, [draftKey]: option.label + detail };
+            });
+            draftFields.current[draftKey]?.focus();
+          }}>Use</button>}
       </li>)}</ol> : null}
       {nativeId && marked[nativeId] && <small role="status">Selected locally · Not sent to Codex</small>}
       {draftKey ? <div className="native-draft">
-        <textarea ref={node => { draftFields.current[draftKey] = node; }} rows={3} maxLength={8000} dir="auto" aria-label="Custom answer draft" placeholder="Write or dictate a custom answer…"
+        <textarea ref={node => { draftFields.current[draftKey] = node; }} rows={3} maxLength={8000} dir="auto" readOnly={locked} aria-label="Custom answer draft" placeholder="Write or dictate a custom answer…"
           value={drafts[draftKey] ?? ""} onChange={event => { setCopied(null); setDrafts(previous => ({ ...previous, [draftKey]: event.target.value })); }} />
-        {active && <DictationControls voice={dictation} itemId={draftKey} />}
+        {active && !locked && <DictationControls voice={dictation} itemId={draftKey} />}
         <div>
           <button type="button" disabled={!drafts[draftKey] || !drafts[draftKey].trim()} onClick={() => void copyDraft(draftKey)}>
             {copied === draftKey ? <><Check size={14} aria-hidden="true"/>Copied</> : <><Copy size={14} aria-hidden="true"/>Copy draft</>}
           </button>
-          <small>Draft only · Not sent to {client}</small>
+          {sent[draftKey] ? <small role="status">{sent[draftKey]}</small> : canReply ?
+            <button type="button" className="native-send" onClick={() => void sendMessage(draftKey)}
+              disabled={!active || !!sending || !drafts[draftKey]?.trim() || dictation.phase !== "idle"}>
+              {sending === draftKey ? <><LoaderCircle size={14} aria-hidden="true"/>Sending…</> : <><Send size={14} aria-hidden="true"/>Send as message</>}
+            </button> : messageReply !== "uncertain" && <small>Draft only · Not sent to {client}</small>}
         </div>
+        {messageReply === "uncertain" && <small role="alert">Delivery unconfirmed. Check the original thread in Codex Desktop before sending again.</small>}
+        {failure?.id === draftKey && messageReply !== "uncertain" && <small role="alert">{failure.message}</small>}
         {copyError && <small role="alert">{copyError}</small>}
       </div> : null}
     </section>;
     })}
     {dictation.error && <p role="alert" className="question-error">{dictation.error}</p>}
-    <p>Answer in {client}. Machiya cannot submit this draft to {client}.
-      If the original question allows a different answer, copy your draft there.</p>
+    {hasMessageReply ? <p>Your message quotes the question in the same thread. Queued replies wait for the current turn to finish.
+      Only Codex Desktop can submit the form.</p> : <p>Answer in {client}. Machiya cannot submit this draft to {client}.
+      If the original question allows a different answer, copy your draft there.</p>}
   </article>;
 }
 

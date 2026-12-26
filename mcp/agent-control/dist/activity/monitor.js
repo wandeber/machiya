@@ -274,6 +274,19 @@ function activityProjects(items) {
     }
     return (path) => path ? projects.get(mappings.get(path)?.directory ?? path) : undefined;
 }
+/** The native index sets desktopThreadId only for local, independent Desktop
+ * threads. Office grouping can add a display parent later without changing that owner. */
+export function desktopChatTarget(item, agent) {
+    if (!item.desktopThreadId || item.id !== "codex:" + item.desktopThreadId || item.source !== "codex" || item.codexOwner)
+        return false;
+    if (!agent)
+        return !item.agentId;
+    const handle = agent.backend_handle;
+    return (!item.agentId || agent.agent_id === item.agentId) && !agent.unregistered_at &&
+        (agent.backend === "codex-session" || (agent.backend === "codex-thread" && (agent.role === "observer" || agent.role === "orchestrator"))) &&
+        handle?.thread_id === item.desktopThreadId && !handle.cancel_requested && !remoteSession(handle) &&
+        !boundAccount(handle) && !handle.cli_continuity && !handle.prefer_app_server;
+}
 /** Local observation. No adapter polling, attachment, status writes or session resumes. */
 export class ActivityMonitor {
     store;
@@ -406,11 +419,24 @@ export class ActivityMonitor {
         const observed = this.observed.get(false);
         const recorded = this.recordedNativeIds(observed?.values() ?? []);
         const result = [];
-        for (const { id, agentId, source, name, project, questionPending } of snapshot.items) {
+        for (const { id, agentId, source, name, project, questionPending, state, voiceActive } of snapshot.items) {
             if (!questionPending || (activityId && id !== activityId) || (source !== "codex" && source !== "codex-cli" && source !== "openchamber"))
                 continue;
-            const questions = observed?.get(id)?.nativeQuestions?.filter(question => !question.nativeId || !recorded.has(question.nativeId));
-            if (questions?.length)
+            const item = observed?.get(id);
+            if (!item?.nativeQuestions?.length)
+                continue;
+            const canReply = !voiceActive && state === "working" && !!item.desktopThreadId &&
+                desktopChatTarget(item, agentId ? this.store.getAgent(agentId) : undefined);
+            const questions = item.nativeQuestions.filter(question => !question.nativeId || !recorded.has(question.nativeId))
+                .map(question => {
+                if (!question.messageReply || !question.nativeId)
+                    return question;
+                if (!canReply)
+                    return { ...question, messageReply: undefined };
+                return this.nativeInbox.messageStatus(question.nativeId) === "uncertain"
+                    ? { ...question, messageReply: "uncertain" } : question;
+            });
+            if (questions.length)
                 result.push({ activityId: id, agentId, source, name, project, questions });
         }
         return result;

@@ -54,15 +54,51 @@ export class NativeInbox {
     return this.store.db.prepare("select * from codex_native_answer_receipts where native_id=?").get(nativeId) as Row | undefined;
   }
 
+  messageStatus(nativeId: string) {
+    return this.store.db.prepare("select status from codex_question_messages where native_id=?").pluck().get(nativeId) as
+      "uncertain" | "queued" | "sent" | undefined;
+  }
+
+  // A chat message is neither a structured answer nor evidence that a native form closed.
+  // Reserve the exact question across windows and restarts immediately before dispatch.
+  reserveMessage(activityId: string, nativeId: string, answer: string, messageId: string, expectedTurnId?: string) {
+    return this.store.immediateTransaction(() => {
+      const threadId = sourceThread(activityId);
+      if (!threadId || !nativeQuestionId.test(nativeId) || !answer.trim() || answer.length > 8000) {
+        throw new ControllerError("Choose a question and enter an answer of up to 8,000 characters.", "validation");
+      }
+      if (this.get(nativeId) || this.messageStatus(nativeId)) {
+        throw new ControllerError("An answer was already recorded or attempted. Check the original thread before sending again.", "conflict");
+      }
+      const pending = codexPendingQuestion(threadId, nativeId);
+      if (!pending?.question.prompt || pending.ref.kind !== "async" || pending.state !== "working" ||
+          (expectedTurnId && pending.ref.turnId !== expectedTurnId)) {
+        throw new ControllerError("This question changed or needs a native answer. Check Codex Desktop.", "conflict");
+      }
+      const text = pending.question.prompt.split(/\r\n?|\n/).map(line => "> " + line).join("\n") + "\n\n" + answer.trim();
+      if (text.length > 64_000) throw new ControllerError("The quoted message is too long. Reply in Codex Desktop.", "validation");
+      this.store.db.prepare("insert into codex_question_messages (native_id,message_id,status,created_at) values (?,?,'uncertain',?)")
+        .run(nativeId, messageId, nowIso());
+      return text;
+    });
+  }
+
+  acknowledgeMessage(messageId: string, queued: boolean) {
+    this.store.db.prepare("update codex_question_messages set status=? where message_id=? and status='uncertain'")
+      .run(queued ? "queued" : "sent", messageId);
+  }
+
   isPending(activityId: string, nativeId: string): boolean {
     const threadId = sourceThread(activityId);
-    return Boolean(threadId && nativeQuestionId.test(nativeId) && !this.get(nativeId) && codexPendingQuestion(threadId, nativeId));
+    return Boolean(threadId && nativeQuestionId.test(nativeId) && !this.get(nativeId) && !this.messageStatus(nativeId) && codexPendingQuestion(threadId, nativeId));
   }
 
   recordedIds(ids: string[]): Set<string> {
     if (!ids.length) return new Set();
-    return new Set(this.store.db.prepare(`select native_id from codex_native_answer_receipts
-      where native_id in (select value from json_each(?))`).pluck().all(JSON.stringify(ids)) as string[]);
+    return new Set(this.store.db.prepare(`with ids as (select value from json_each(?))
+      select native_id from codex_native_answer_receipts where native_id in ids
+      union all select native_id from codex_question_messages where native_id in ids and status<>'uncertain'`)
+      .pluck().all(JSON.stringify(ids)) as string[]);
   }
 
   record(input: NativeInboxRecordInput): NativeInboxDelivery {
@@ -84,6 +120,7 @@ export class NativeInbox {
         return previous;
       }
 
+      if (this.messageStatus(native_id)) throw new ControllerError("Check the chat message already sent for this question.", "conflict");
       const pending = codexPendingQuestion(threadId, native_id);
       if (!pending?.question.prompt) throw new ControllerError("This native question is no longer pending or its exact identity is unavailable. Refresh the inbox.", "tool_error");
       const option = option_id ? pending.question.options?.find(value => value.id === option_id) : undefined;

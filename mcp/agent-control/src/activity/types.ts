@@ -10,6 +10,8 @@ export interface ActivityTask {
 // An opaque ID permits a local record for the exact question, never a native reply.
 export interface NativeQuestion {
   nativeId?: string;
+  /** Ordinary text in the original Desktop thread, independent of form resolution. */
+  messageReply?: "available" | "uncertain";
   prompt?: string;
   options?: { id?: string; label: string; description?: string }[];
 }

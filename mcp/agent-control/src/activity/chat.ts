@@ -14,6 +14,7 @@ import type { AgentController } from "../core/controller.js";
 import { readCodexChatCatalog } from "../core/agent-definition-inventory.js";
 import { supervisorState } from "../core/agent-conversation-identity.js";
 import { ControllerError } from "../core/errors.js";
+import { NativeInbox, nativeQuestionId } from "../core/native-inbox.js";
 import { discoverHarnessRuntime } from "../core/harnesses.js";
 import { readPiModels, type PiModelInventory } from "../core/pi-inventory.js";
 import type { AgentRecord } from "../core/types.js";
@@ -26,13 +27,13 @@ import { PiChat } from "./pi-chat.js";
 import type { ChatLocation, ChatModel, ChatOptions, ChatProject, ChatReceipt, ChatTarget } from "./chat-types.js";
 import { defaultAgentName } from "../agent-names.js";
 import type { Observation } from "./local.js";
-import { ActivityMonitor, managed, projectKey } from "./monitor.js";
+import { ActivityMonitor, desktopChatTarget, managed, projectKey } from "./monitor.js";
 import type { ActivitySnapshot } from "./types.js";
 
 const key = z.string().min(1).max(512);
 const targetSchema = z.union([
   z.object({ id: key }).strict(),
-  z.object({ agentId: key }).strict(),
+  z.object({ agentId: key, id: key.optional() }).strict(),
   z.object({
     codexAccount: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).optional(),
     harness: z.enum(["pi", "codex-cli", "openchamber"]), directory: z.string().min(1).max(4096),
@@ -42,10 +43,10 @@ const targetSchema = z.union([
 ]);
 const messageSchema = z.object({
   target: targetSchema, text: z.string().trim().min(1).max(64_000),
-  model: key.optional(), effort: key.optional()
+  model: key.optional(), effort: key.optional(), replyTo: z.string().regex(nativeQuestionId).optional()
 }).strict();
-type Message = Pick<z.infer<typeof messageSchema>, "text" | "model" | "effort">;
-type Route = { options: ChatOptions; deliver?: (input: Message, requestId?: string) => Promise<ChatReceipt> };
+type Message = Omit<z.infer<typeof messageSchema>, "target">;
+type Route = { options: ChatOptions; desktopChat?: boolean; deliver?: (input: Message, requestId?: string) => Promise<ChatReceipt> };
 const unavailable = (reason: string): Route => ({ options: { models: [], reason } });
 const invalid = (message: string) => new ControllerError(message, "validation");
 
@@ -133,6 +134,9 @@ export class ChatService {
     const parsed = messageSchema.safeParse(body);
     if (!parsed.success) throw invalid("Choose a conversation and enter a message of up to 64,000 characters.");
     const { target, ...input } = parsed.data;
+    if (input.replyTo && (!("id" in target) || !target.id || input.model || input.effort || input.text.length > 8000)) {
+      throw invalid("Reply to the original question using its existing thread and settings.");
+    }
     const owner = "agentId" in target ? target.agentId : "id" in target ? this.activity.find(target.id)?.agentId : undefined;
     const identity = owner ? "control:" + owner : "id" in target ? target.id : undefined;
     if (identity && this.sending.has(identity)) throw invalid("A message is already being sent.");
@@ -140,8 +144,9 @@ export class ChatService {
     try {
       // Resolve again at dispatch. Never trust a browser-supplied executable,
       // credential, session path, permission policy or stale model list.
-      const { options, deliver } = await this.route(target, true);
+      const { options, deliver, desktopChat } = await this.route(target, true);
       if (options.reason || !deliver) throw invalid(options.reason || "This conversation is read-only.");
+      if (input.replyTo && !desktopChat) throw invalid("Check the original question in Codex Desktop.");
       const model = options.models.find(m => m.id === input.model);
       if (input.model && !model) throw invalid("The selected model is no longer available.");
       if (input.effort && !model?.efforts?.includes(input.effort)) throw invalid("Invalid effort for this model.");
@@ -185,7 +190,15 @@ export class ChatService {
     if ("agentId" in target) {
       agent = this.controller.getAgent(target.agentId);
       item = managed(agent, Date.now());
-      if (item.id.startsWith("codex:")) item = this.activity.find(item.id) ?? item;
+      if (target.id && target.id !== item.id) return unavailable("This agent changed conversations. Refresh the chat.");
+      if (item.id.startsWith("codex:")) {
+        const observed = fresh ? await this.activity.conversation(item.id) : this.activity.find(item.id) ?? await this.activity.conversation(item.id);
+        if (observed?.agentId && observed.agentId !== agent.agent_id) return unavailable("The conversation owner changed. Refresh the chat.");
+        item = observed ?? item;
+      }
+    } else if (target.id.startsWith("codex:") && !target.id.startsWith("codex:remote:")) {
+      item = fresh ? await this.activity.conversation(target.id) : this.activity.find(target.id) ?? await this.activity.conversation(target.id);
+      if (item?.agentId) agent = this.controller.getAgent(item.agentId);
     } else {
       if (fresh || !this.activity.find(target.id)) await this.activity.snapshot();
       item = this.activity.find(target.id);
@@ -237,9 +250,14 @@ export class ChatService {
           } };
         } catch { return unavailable("Check the original Codex CLI account and session."); }
       }
-      return { options: await codexChatOptions(item, !keepSettings), deliver: async (input, requestId) => {
-        const turnId = await sendCodexChat(item, input, requestId);
-        return { id: item.id, ...(requestId ? { turnId, messageId: requestId } : {}) };
+      const desktopChat = !keepSettings && desktopChatTarget(item, agent);
+      return { options: await codexChatOptions(item, { includeCatalog: !keepSettings, desktopChat }), desktopChat, deliver: async (input, requestId) => {
+        const nativeId = input.replyTo;
+        const inbox = nativeId ? new NativeInbox(this.store) : undefined;
+        const receipt = await sendCodexChat(item, input, { requestId, desktopChat, reply: nativeId && inbox ?
+          (messageId, turnId) => inbox.reserveMessage(item.id, nativeId, input.text, messageId, turnId) : undefined });
+        if (inbox && receipt.messageId) inbox.acknowledgeMessage(receipt.messageId, !!receipt.queued);
+        return receipt;
       } };
     }
     if (item.id.startsWith("openchamber:")) {

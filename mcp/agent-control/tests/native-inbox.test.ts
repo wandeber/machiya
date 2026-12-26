@@ -110,6 +110,32 @@ it("persists one explicit answer by its public question identity and hides only 
   } finally { history.close(); }
 });
 
+it("keeps an unacknowledged message visible across a restart without allowing a second dispatch", async () => {
+  const thread = "01a00000-0000-7000-8000-000000000001";
+  const id = "codex:" + thread;
+  index.exec("alter table threads add column originator text");
+  index.prepare("insert into threads values (?, 'vscode', '/repo', '', unixepoch(), 0, 'Codex Desktop')").run(thread);
+  const history = new Database(join(home, "thread_history_1.sqlite"));
+  history.exec(`create table thread_turns(thread_id, turn_id, status, started_at, completed_at, rollout_ordinal);
+    create table thread_items(thread_id, turn_id, item_type, item_id, item_json, rollout_ordinal)`);
+  history.prepare("insert into thread_turns values (?, 'turn', 'inProgress', unixepoch(), null, 1)").run(thread);
+  history.prepare("insert into thread_items values (?, 'turn', 'agentMessage', 'card', ?, 2)").run(thread,
+    JSON.stringify({ delivery: "async", questions: [{ title: prompt }] }));
+  history.close();
+  const question = (await new ActivityMonitor(store).nativeQuestions(id))[0].questions[0];
+  const nativeId = question.nativeId!;
+  const inbox = new NativeInbox(store);
+  expect(() => inbox.reserveMessage(id, nativeId, "Dry", "wrong", "stale")).toThrow("changed");
+  inbox.reserveMessage(id, nativeId, "Dry", "first", "turn");
+  store.close();
+  store = new SqliteStore();
+  const reopened = new NativeInbox(store);
+  expect((await new ActivityMonitor(store).nativeQuestions(id))[0].questions[0].messageReply).toBe("uncertain");
+  expect(() => reopened.reserveMessage(id, nativeId, "Dry", "retry")).toThrow("already recorded or attempted");
+  expect(() => reopened.record({ activity_id: id, native_id: nativeId, text: "Dry" })).toThrow("chat message");
+  expect(reopened.deliveries()).toEqual([]);
+});
+
 it("requires a matching response from the original native blocking call", async () => {
   mkdirSync(join(home, "sessions"));
   const path = join(home, "sessions", "rollout.jsonl");
@@ -124,6 +150,7 @@ it("requires a matching response from the original native blocking call", async 
   const monitor = new ActivityMonitor(store);
   const inbox = new NativeInbox(store);
   const native_id = (await monitor.nativeQuestions(activity))[0].questions[0].nativeId!;
+  expect(() => inbox.reserveMessage(activity, native_id, "Written reply", "message")).toThrow("needs a native answer");
   const written = "  Use the custom mix\n";
   const recorded = inbox.record({ activity_id: activity, native_id, text: written });
   expect(recorded.answer).toEqual({ kind: "text", text: written });

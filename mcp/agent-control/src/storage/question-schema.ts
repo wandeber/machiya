@@ -35,5 +35,9 @@ export function initializeQuestionSchema(db: Database.Database): void {
     recorded_at text not null, confirmed_at text
   );
   create index if not exists codex_native_answer_receipts_pending on codex_native_answer_receipts(recorded_at)
-    where confirmed_at is null;`);
+    where confirmed_at is null;
+  create table if not exists codex_question_messages (
+    native_id text primary key, message_id text unique not null,
+    status text not null check(status in ('uncertain','queued','sent')), created_at text not null
+  );`);
 }

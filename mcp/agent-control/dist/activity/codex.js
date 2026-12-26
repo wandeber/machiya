@@ -479,10 +479,10 @@ export function codexPendingQuestion(threadId, nativeId) {
             db = openThreadHistory(home);
         }
         catch { /* Use the rollout if the index is rotating. */ }
-        const { inputs } = threadQuestionState(home, thread, Date.now(), turnReader(db), questionReader(db));
+        const { inputs, state } = threadQuestionState(home, thread, Date.now(), turnReader(db), questionReader(db));
         const input = inputs.find(value => value.question.nativeId === nativeId);
         if (input?.ref)
-            return { question: input.question, ref: input.ref };
+            return { question: input.question, ref: input.ref, state };
     }
     catch { /* Do not record from a stale or unreadable source. */ }
     finally {
@@ -689,13 +689,20 @@ export async function codexActivity(now, since, registered, scope = { home: code
             const { inputs, state, updatedAt, pending, workRevision } = threadQuestionState(home, thread, now, lastTurn, pendingQuestion);
             // Receipts with raw native IDs are scoped to the service home. Other
             // profiles can surface the question without advertising that binding.
-            const nativeQuestions = inputs.map(({ question }) => namespace ? { ...question, nativeId: undefined } : question);
+            const desktopThreadId = !namespace && !parent && thread.thread_source !== "subagent" && thread.source === "vscode" &&
+                thread.originator === "Codex Desktop" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(thread.id) ? thread.id : undefined;
+            const nativeQuestions = inputs.map(({ question, ref }) => {
+                if (namespace)
+                    return { ...question, nativeId: undefined };
+                if (desktopThreadId && ref?.kind === "async" && state === "working")
+                    return { ...question, messageReply: "available" };
+                return question;
+            });
             const item = {
                 id: identity(thread.id), source: isCliSession(thread) || (thread.source === "exec" && thread.thread_source === "user") ? "codex-cli" : "codex",
                 name: threadName(thread),
                 codexAccountId: scope.accountId,
-                desktopThreadId: !namespace && !parent && thread.thread_source !== "subagent" && thread.source === "vscode" &&
-                    thread.originator === "Codex Desktop" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(thread.id) ? thread.id : undefined,
+                desktopThreadId,
                 ...(scope.label ? { codexProfile: scope.label } : {}),
                 ...(namespace ? { codexOwner: { home, accountId: scope.accountId, threadId: thread.id, rolloutPath: thread.rollout_path } } : {}),
                 directory: thread.cwd, model: label(thread.model) || undefined, state, updatedAt, workRevision,

@@ -1924,6 +1924,8 @@ select {
 .native-question ol { list-style: none; display: grid; gap: 5px; }
 .native-question li { display: flex; align-items: baseline; gap: 9px; font-size: 12px; padding: 8px 10px; border-radius: 7px; background: color-mix(in srgb, currentColor 5%, transparent); }
 .native-question li > span { flex: none; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--chat-soft, var(--muted)); }
+.native-use { margin-inline-start: auto; padding: 3px 7px; border: 1px solid currentColor; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.native-use:enabled:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 .native-question small { display: block; font-size: .9em; margin-top: 2px; color: var(--chat-soft, var(--muted)); }
 .native-question > p { margin-top: 12px; color: var(--chat-soft, var(--muted)); font-size: 11px; }
 .question-card fieldset { min-width: 0; margin: 0 0 12px; }
@@ -1961,6 +1963,8 @@ select {
 .question-waveform i { width: 2px; height: calc(4px + var(--signal, 0) * 9px); min-height: 3px; border-radius: 2px; background: currentColor; }
 .native-draft { display: grid; gap: 6px; margin-top: 10px; }
 .native-draft > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.native-draft > div > button.native-send { background: #0f766e; color: #fff; border-color: transparent; }
+.native-draft > div > button.native-send:hover:enabled { background: #115e59; }
 .native-draft small { margin: 0; font-size: 10px; }
 .question-card textarea { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; max-height: 150px; border: 1px solid var(--line); border-radius: 7px; padding: 8px; font: inherit; font-size: 12px; background: var(--panel-solid, white); color: inherit; }
 .question-card textarea:focus { outline: 2px solid #5eead4; outline-offset: 1px; }

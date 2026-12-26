@@ -40,6 +40,18 @@ it("shows native choices with a local draft and no managed answer form", () => {
   expect(anonymous).not.toContain("Send answer");
   expect(chat).not.toMatch(/<form|Send answer/);
 });
+it("offers explicit quoted replies only for verified Desktop questions and never resubmits an uncertain reply", () => {
+  const native = [{ activityId: "codex:thread", source: "codex" as const, name: "Mira", project: "Studio",
+    questions: [
+      { nativeId: "first", prompt: "Which mix?", options: [{ id: "1", label: "Dry" }], messageReply: "available" as const },
+      { nativeId: "second", prompt: "Next?", messageReply: "uncertain" as const }
+    ] }];
+  const chat = renderToStaticMarkup(<QuestionCards requests={[]} native={native}/>);
+  expect(chat).toContain("Use “Dry” as draft");
+  expect(chat.match(/Send as message/g)).toHaveLength(1);
+  expect(chat).toContain("Delivery unconfirmed");
+  expect(chat).not.toContain("Send answer");
+});
 it("offers copy and accept for existing notices and keeps reply fields only on questions", () => {
   const notice = {
     ...question("Mira"), question_id: "inbox_abcdef12345678901234", notice: true, title: "Ready to review",

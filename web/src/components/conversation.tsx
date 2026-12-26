@@ -87,7 +87,7 @@ function Compose({ target, draftKey, onSent, autoFocus, onSending }: {
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ["chat-options", key], queryFn: ({ signal }) => options(key, signal), enabled: ready,
     retry: false, networkMode: "always", staleTime: 10_000, gcTime: 60_000,
-    refetchInterval: query => !isNew && query.state.data?.reason ? 12_000 : false
+    refetchInterval: query => !isNew && query.state.data?.queued ? 4_000 : !isNew && query.state.data?.reason ? 12_000 : false
   });
   const { data: dictation } = useQuery({
     queryKey: ["chat-dictation-capability"], queryFn: ({ signal }) => dictationCapability(signal),
@@ -97,7 +97,7 @@ function Compose({ target, draftKey, onSent, autoFocus, onSending }: {
   const model = data?.models.find(m => m.id === selected?.model);
   const effort = model?.efforts?.includes(selected?.effort ?? "") ? selected?.effort : model?.defaultEffort;
   const reason = error?.message || data?.reason;
-  const needsModel = !!data?.models.length && !model && (isNew || !("id" in target && target.id.startsWith("codex:")));
+  const needsModel = !!data?.models.length && !model && (isNew || !("id" in target && target.id?.startsWith("codex:")));
   const localModel = dictation?.localModel;
   const dictationUnavailable = voice.mode === "local" && localModel === null;
   const voiceLabel = voice.mode === "external" ? voice.model + " · shared"
@@ -126,7 +126,7 @@ function Compose({ target, draftKey, onSent, autoFocus, onSending }: {
       onSend={async text => {
         onSending?.(true);
         try {
-          const receipt = await send(target, text, model?.id, effort);
+          const receipt = await send(target, text, { model: model?.id, effort });
           setStatus(receipt.queued ? "Message queued" : "Message sent");
           onSent?.(receipt);
           void cache.invalidateQueries({ queryKey: ["activity"] });
@@ -144,7 +144,7 @@ function Compose({ target, draftKey, onSent, autoFocus, onSending }: {
 export function ReplyBox({ id, agentId, onSent }: { id?: string; agentId?: string; onSent?: () => void }) {
   const draftKey = agentId ? "control:" + agentId : id!;
   return <div className={styles.reply}>
-    <Compose key={draftKey} target={agentId ? { agentId } : { id: id! }} draftKey={draftKey} onSent={onSent}/>
+    <Compose key={draftKey} target={agentId ? { agentId, ...(id?.startsWith("codex:") ? { id } : {}) } : { id: id! }} draftKey={draftKey} onSent={onSent}/>
   </div>;
 }
 
