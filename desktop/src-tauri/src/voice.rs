@@ -12,6 +12,8 @@ unsafe extern "C" {
     fn mi_voice_select_input();
     fn mi_voice_select_output();
     fn mi_voice_start_physical();
+    fn mi_voice_start_and_resume();
+    fn mi_voice_resume_if_enabled();
     fn mi_voice_start_virtual();
     fn mi_voice_stop();
     fn mi_voice_mute();
@@ -49,6 +51,13 @@ pub fn install<R: Runtime>(
     bar: &tauri::menu::Menu<R>,
     tray: &Menu<R>,
 ) -> tauri::Result<()> {
+    // Only the installed profile can opt in to resuming the selected microphone.
+    let installed = std::env::var_os("MACHIYA_DESKTOP_BUNDLE_ID").is_some()
+        && std::env::var_os("AGENT_CONTROL_HOME").is_none()
+        && std::env::var_os("AGENT_CONTROL_DB").is_none();
+    if installed {
+        unsafe { mi_voice_resume_if_enabled() };
+    }
     let status_item = MenuItem::with_id(app, "voice-status", status(), false, None::<&str>)?;
     let choose_input = MenuItem::with_id(
         app,
@@ -62,6 +71,13 @@ pub fn install<R: Runtime>(
         "voice-start-physical",
         "Start AirPods Mute for all apps using that mic",
         true,
+        None::<&str>,
+    )?;
+    let start_and_resume = MenuItem::with_id(
+        app,
+        "voice-start-and-resume",
+        "Start AirPods Mute and Resume on Launch",
+        installed,
         None::<&str>,
     )?;
     let stop = MenuItem::with_id(app, "voice-stop", "Stop Voice Input", true, None::<&str>)?;
@@ -78,6 +94,7 @@ pub fn install<R: Runtime>(
             &status_item,
             &choose_input,
             &start_physical,
+            &start_and_resume,
             &control_separator,
             &stop,
             &mute,
@@ -90,6 +107,7 @@ pub fn install<R: Runtime>(
     tray.append(&status_item)?;
     tray.append(&choose_input)?;
     tray.append(&start_physical)?;
+    tray.append(&start_and_resume)?;
     tray.append(&tauri::menu::PredefinedMenuItem::separator(app)?)?;
     tray.append(&stop)?;
     tray.append(&mute)?;
@@ -114,6 +132,7 @@ pub fn action(id: &str) {
         "voice-choose-input" => unsafe { mi_voice_select_input() },
         "voice-choose-output" if VIRTUAL_INPUT_ENABLED => unsafe { mi_voice_select_output() },
         "voice-start-physical" => unsafe { mi_voice_start_physical() },
+        "voice-start-and-resume" => unsafe { mi_voice_start_and_resume() },
         "voice-start-virtual" | "voice-start" if VIRTUAL_INPUT_ENABLED => unsafe {
             mi_voice_start_virtual()
         },

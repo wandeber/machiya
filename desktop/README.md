@@ -40,21 +40,29 @@ recorded, saved, or sent.
 
 ### Recovery, Stop, and limits
 
-- **Start AirPods Mute for all apps using that mic** arms only the chosen stable
-  UID until Stop or quit. Nothing is captured merely because the GUI starts.
+- Machiya remembers the microphone you select, even if you only wear one
+  AirPod. **Start AirPods Mute for all apps using that mic** arms it for this
+  session. The first start opens the chooser if no microphone is saved.
+- **Start AirPods Mute and Resume on Launch** opts in to restarting that same
+  input with the installed app. This takes effect only after a successful
+  start and requires existing microphone permission on the next launch.
+  **Stop Voice Input** cancels the opt-in. A normal quit preserves it.
 - Once per second, the controller requires the UID to be in the live HAL device
   list and to still match. If it is missing, the controller waits for that same
   UID; a different microphone is never substituted.
-- Helper crash, interruption, or no `READY` within 35 seconds triggers recovery
-  with exponential backoff capped at 30 seconds. A live helper that loses its
-  UID is terminated without writing through the stale HAL object.
-- **Stop Voice Input** and quit cancel the timer and pending retry. They restore
-  the initial mute only through a live owned helper and preserve external mute
-  changes; an absent UID is not modified.
-- Denied or pending microphone permission remains visible without repeated
-  modal alerts or retry storms. Granting permission externally resumes the
-  armed controller. Reconnecting under a renamed stable UID, and real hardware
-  disconnect/crash behavior, still require validation.
+- A helper crash, persistent interruption, or no `READY` within 35 seconds
+  triggers recovery with exponential backoff capped at 30 seconds. The
+  timeout starts after consent. Losing the device or the parent process
+  leaves hardware mute untouched.
+- **Stop Voice Input** cancels recovery and restores the previous mute only
+  for changes the live helper still owns. Quitting leaves mute untouched.
+  Changes made in other apps are reflected in the menu and preserved on Stop.
+- The app waits for macOS microphone permission before launching the helper.
+  Allow Machiya under **System Settings → Privacy & Security → Microphone**
+  if previously denied. Stop cancels a pending start.
+- **Diagnostics** reports microphone mute from CoreAudio readback. An
+  application mute notification alone cannot confirm a hardware change.
+  Check the mute control assigned to the AirPods in macOS when testing.
 
 Virtual Input remains dormant and unavailable in the menu, tray, and settings.
 
@@ -69,9 +77,9 @@ cargo check --manifest-path desktop/src-tauri/Cargo.toml --locked
 The synthetic test also covers deterministic physical-controller decisions:
 waiting for the chosen UID, accepting its return, interruption and capped
 backoff timing, Stop/quit cancellation, permanent permission failure, and
-abandoning a different or absent microphone. It uses no real audio, UI, or
-wall-clock sleeps. Real hardware interruption, permission, and app behavior
-still require device validation; the full debug app build remains
+abandoning a different or absent microphone. The macOS test also covers
+preferences across launches and delayed readback without opening an audio
+device. Physical gestures still require device validation. The full debug build is
 `pnpm --dir desktop build:debug`.
 
 ## Build and open

@@ -35,9 +35,10 @@ MachiyaVoicePhysicalAction machiya_voice_physical_decide(const MachiyaVoicePhysi
             return MACHIYA_VOICE_PHYSICAL_RECOVER_LIVE;
         return MACHIYA_VOICE_PHYSICAL_RUN;
     }
-    if (!state->permission_granted && state->permission_waiting)
-        return MACHIYA_VOICE_PHYSICAL_WAIT_FOR_PERMISSION;
     if (!state->chosen_uid_present) return MACHIYA_VOICE_PHYSICAL_WAIT_FOR_UID;
+    if (!state->permission_granted)
+        return state->permission_waiting ? MACHIYA_VOICE_PHYSICAL_WAIT_FOR_PERMISSION
+                                         : MACHIYA_VOICE_PHYSICAL_REQUEST_PERMISSION;
     if (state->retry_pending && state->retry_elapsed_ms < state->retry_delay_ms)
         return MACHIYA_VOICE_PHYSICAL_WAIT_FOR_BACKOFF;
     return MACHIYA_VOICE_PHYSICAL_START;

@@ -101,13 +101,19 @@ int main(void) {
     // Physical recovery remains armed while the exact chosen UID is absent.
     MachiyaVoicePhysicalState physical = {0};
     physical.armed = true;
-    physical.permission_granted = true;
     assert(machiya_voice_physical_decide(&physical) == MACHIYA_VOICE_PHYSICAL_WAIT_FOR_UID);
     physical.chosen_uid_present = true;
+    // The consent dialog can stay open longer than the helper startup timeout.
+    assert(machiya_voice_physical_decide(&physical) == MACHIYA_VOICE_PHYSICAL_REQUEST_PERMISSION);
+    physical.permission_waiting = true;
+    physical.helper_elapsed_ms = MACHIYA_VOICE_PHYSICAL_READY_TIMEOUT_MS + 1;
+    assert(machiya_voice_physical_decide(&physical) == MACHIYA_VOICE_PHYSICAL_WAIT_FOR_PERMISSION);
+    physical.permission_granted = true;
     assert(machiya_voice_physical_decide(&physical) == MACHIYA_VOICE_PHYSICAL_START);
 
     // A running helper is accepted until READY times out at exactly 35 seconds.
     physical.helper_running = true;
+    physical.helper_elapsed_ms = 0;
     assert(machiya_voice_physical_decide(&physical) == MACHIYA_VOICE_PHYSICAL_RUN);
     physical.helper_elapsed_ms = MACHIYA_VOICE_PHYSICAL_READY_TIMEOUT_MS - 1;
     assert(machiya_voice_physical_decide(&physical) == MACHIYA_VOICE_PHYSICAL_RUN);
@@ -124,6 +130,7 @@ int main(void) {
     MachiyaVoicePhysicalState retry = {0};
     retry.armed = true;
     retry.chosen_uid_present = true;
+    retry.permission_granted = true;
     retry.retry_pending = true;
     retry.retry_delay_ms = machiya_voice_physical_retry_delay_ms(0);
     retry.retry_elapsed_ms = retry.retry_delay_ms - 1;
@@ -136,6 +143,7 @@ int main(void) {
     assert(machiya_voice_physical_retry_delay_ms(99) == MACHIYA_VOICE_PHYSICAL_BACKOFF_CAP_MS);
 
     // Permission wait is stable and permanent failure never schedules a retry.
+    retry.permission_granted = false;
     retry.permission_waiting = true;
     retry.retry_pending = false;
     assert(machiya_voice_physical_decide(&retry) == MACHIYA_VOICE_PHYSICAL_WAIT_FOR_PERMISSION);

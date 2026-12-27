@@ -44,10 +44,11 @@ version. A private source record beside the frozen marketplace preserves the
 original location and Git ref for retries after a network failure. Custom
 OpenCode launchers stay untouched.
 
-Stop AirPods Mute before quitting so the helper can restore the previous
-hardware mute setting. After launch, reselect the intended input and start
-AirPods Mute explicitly. Verify the stem gesture and reconnection on that
-same device. A new launch never starts recording automatically.
+Stop AirPods Mute before migration so the helper can restore the previous
+hardware mute setting. After migration, select the intended input, start
+AirPods Mute and allow microphone access for the new app identity. Verify
+the gesture and reconnection on that same device. The installed app remembers
+the selection. Automatic resumption requires a separate opt-in.
 
 The macOS bundle identifier changes its designated signing requirement.
 Use a build signed by the previous Developer ID team, keep the prior signed
@@ -154,8 +155,9 @@ Afterward, run the new package's `service.mjs install`, reopen the canonical
 app and OpenCode, verify the state and a read-only MCP request, and authorize
 Telegram's new Keychain service if requested. The native authorization copies
 and verifies the legacy registration without removing it; the current storage
-scope and Telegram session data remain intact. AirPods Mute never starts
-recording automatically after the app restarts.
+scope and Telegram session data remain intact. AirPods Mute stays off at launch
+unless you chose **Start AirPods Mute and Resume on Launch** for this identity
+and microphone permission is still granted.
 
 To restore the previous physical layout, stop all state clients again and use
 `physical-home-migration.mjs rollback` from the new runtime before starting

@@ -876,6 +876,7 @@ static AVCaptureSession *gPhysicalSession;
 static MIVoicePhysicalCaptureDelegate *gPhysicalCaptureDelegate;
 static id<NSObject> gPhysicalObserver;
 static id<NSObject> gPhysicalInterruptionObserver;
+static id<NSObject> gPhysicalResumptionObserver;
 static dispatch_source_t gPhysicalWatchdogTimer;
 static BOOL gPhysicalInterrupted;
 static NSUInteger gPhysicalWatchdogFailures;
@@ -885,6 +886,8 @@ static BOOL gPhysicalOriginalMuted;
 static BOOL gPhysicalChangedMute;
 static BOOL gPhysicalLastWrittenMuted;
 static BOOL gPhysicalFinished;
+typedef enum { MIPhysicalSystemRequest, MIPhysicalAppSync, MIPhysicalManualRequest } MIPhysicalOrigin;
+static _Atomic(MIPhysicalOrigin) gPhysicalOrigin;
 
 static BOOL miPhysicalDeviceMatchesUID(AudioDeviceID device, NSString *uid) {
     AudioObjectPropertyAddress address = {
@@ -938,6 +941,32 @@ static BOOL miPhysicalReadMuted(AudioDeviceID device, BOOL *muted) {
     return YES;
 }
 
+typedef enum { MIPhysicalLostDevice, MIPhysicalRetryRead, MIPhysicalReadOK } MIPhysicalReadResult;
+
+// A successful HAL write may return before the device reports the new value.
+// Read again for up to 60 ms without repeating the write.
+static BOOL miPhysicalConfirmMute(BOOL requested, BOOL *actual, MIPhysicalReadResult (^readMute)(BOOL *)) {
+    for (unsigned attempt = 0; attempt <= 12; attempt++) {
+        if (attempt) usleep(5000);
+        MIPhysicalReadResult result = readMute(actual);
+        if (result == MIPhysicalLostDevice) return NO;
+        if (result == MIPhysicalReadOK && *actual == requested) return YES;
+    }
+    return NO;
+}
+
+static BOOL miPhysicalSetAndConfirm(BOOL muted, BOOL *actual, OSStatus *status) {
+    AudioObjectPropertyAddress address = {
+        kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, kAudioObjectPropertyElementMain
+    };
+    UInt32 value = muted ? 1 : 0;
+    *status = AudioObjectSetPropertyData(gPhysicalDevice, &address, 0, NULL, sizeof(value), &value);
+    return *status == noErr && miPhysicalConfirmMute(muted, actual, ^MIPhysicalReadResult(BOOL *sample) {
+        if (miLiveBluetoothInputForUID(gPhysicalUID) != gPhysicalDevice) return MIPhysicalLostDevice;
+        return miPhysicalReadMuted(gPhysicalDevice, sample) ? MIPhysicalReadOK : MIPhysicalRetryRead;
+    });
+}
+
 static BOOL miPhysicalWriteMuted(BOOL muted, NSString *source) {
     @synchronized (gPhysicalLock) {
         if (gPhysicalFinished || !validBluetoothDevice(gPhysicalDevice, kAudioDevicePropertyScopeInput)
@@ -958,14 +987,9 @@ static BOOL miPhysicalWriteMuted(BOOL muted, NSString *source) {
                 source, muted ? 1 : 0, currentMuted ? 1 : 0]);
             return YES;
         }
-        AudioObjectPropertyAddress address = {
-            kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, kAudioObjectPropertyElementMain
-        };
-        UInt32 value = muted ? 1 : 0;
-        OSStatus status = AudioObjectSetPropertyData(gPhysicalDevice, &address, 0, NULL, sizeof(value), &value);
+        OSStatus status = noErr;
         BOOL actual = NO;
-        BOOL readable = miPhysicalReadMuted(gPhysicalDevice, &actual);
-        BOOL confirmed = status == noErr && readable && actual == muted;
+        BOOL confirmed = miPhysicalSetAndConfirm(muted, &actual, &status);
         if (confirmed) {
             gPhysicalChangedMute = YES;
             gPhysicalLastWrittenMuted = muted;
@@ -988,6 +1012,9 @@ static void miPhysicalFinish(BOOL restore, NSString *message) {
         if (gPhysicalInterruptionObserver)
             [[NSNotificationCenter defaultCenter] removeObserver:gPhysicalInterruptionObserver];
         gPhysicalInterruptionObserver = nil;
+        if (gPhysicalResumptionObserver)
+            [[NSNotificationCenter defaultCenter] removeObserver:gPhysicalResumptionObserver];
+        gPhysicalResumptionObserver = nil;
         if (gPhysicalWatchdogTimer) dispatch_source_cancel(gPhysicalWatchdogTimer);
         gPhysicalWatchdogTimer = nil;
         [gPhysicalSession stopRunning];
@@ -1011,14 +1038,9 @@ static void miPhysicalFinish(BOOL restore, NSString *message) {
                 emitLine([NSString stringWithFormat:@"STATUS|physical-restore|restored=0|reason=hardware-changed-externally|muted=%d",
                     currentMuted ? 1 : 0]);
             } else {
-                AudioObjectPropertyAddress address = {
-                    kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, kAudioObjectPropertyElementMain
-                };
-                UInt32 value = gPhysicalOriginalMuted ? 1 : 0;
-                OSStatus status = AudioObjectSetPropertyData(gPhysicalDevice, &address, 0, NULL, sizeof(value), &value);
+                OSStatus status = noErr;
                 BOOL actual = NO;
-                BOOL readable = miPhysicalReadMuted(gPhysicalDevice, &actual);
-                BOOL restored = status == noErr && readable && actual == gPhysicalOriginalMuted;
+                BOOL restored = miPhysicalSetAndConfirm(gPhysicalOriginalMuted, &actual, &status);
                 emitLine([NSString stringWithFormat:@"STATUS|physical-restore|restored=%d|muted=%d",
                     restored ? 1 : 0, actual ? 1 : 0]);
             }
@@ -1028,23 +1050,18 @@ static void miPhysicalFinish(BOOL restore, NSString *message) {
     CFRunLoopStop(CFRunLoopGetMain());
 }
 
-static BOOL miPhysicalEnsurePermission(void) {
-    AVAudioApplication *application = [AVAudioApplication sharedInstance];
-    if (application.recordPermission == AVAudioApplicationRecordPermissionGranted) return YES;
-    if (application.recordPermission != AVAudioApplicationRecordPermissionUndetermined) return NO;
-    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
-    [AVAudioApplication requestRecordPermissionWithCompletionHandler:^(BOOL granted) {
-        (void)granted;
-        dispatch_semaphore_signal(finished);
-    }];
-    while (dispatch_semaphore_wait(finished, DISPATCH_TIME_NOW) != 0)
-        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
-    return [AVAudioApplication sharedInstance].recordPermission == AVAudioApplicationRecordPermissionGranted;
+// The same AVAudioApplication handler receives local changes and Bluetooth
+// requests. Mirroring a hardware observation into the app must never write it back.
+static BOOL miPhysicalSetApplicationMute(BOOL muted, MIPhysicalOrigin origin, NSError **error) {
+    atomic_store(&gPhysicalOrigin, origin);
+    BOOL accepted = [AVAudioApplication.sharedInstance setInputMuted:muted error:error];
+    atomic_store(&gPhysicalOrigin, MIPhysicalSystemRequest);
+    return accepted;
 }
 
 static void miPhysicalRequestMuted(BOOL muted) {
     NSError *error = nil;
-    if (![[AVAudioApplication sharedInstance] setInputMuted:muted error:&error]) {
+    if (!miPhysicalSetApplicationMute(muted, MIPhysicalManualRequest, &error)) {
         emitLine([NSString stringWithFormat:@"ERROR|physical-request|requested=%d|%@", muted ? 1 : 0,
             error.localizedDescription ?: @"macOS rejected the input mute state change."]);
         return;
@@ -1067,7 +1084,7 @@ static int miVoicePhysicalMain(void) {
         emitLine(@"ERROR|physical|selected Bluetooth input UID is unavailable, is not the resolved device, or has no settable input mute");
         return 1;
     }
-    if (!miPhysicalEnsurePermission()) {
+    if (AVAudioApplication.sharedInstance.recordPermission != AVAudioApplicationRecordPermissionGranted) {
         emitLine(@"ERROR|physical|microphone permission is required");
         return 1;
     }
@@ -1110,11 +1127,26 @@ static int miVoicePhysicalMain(void) {
                 usingBlock:^(__unused NSNotification *notification) {
                     gPhysicalInterrupted = YES;
                 }];
+    gPhysicalResumptionObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:AVCaptureSessionInterruptionEndedNotification
+                    object:gPhysicalSession
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(__unused NSNotification *notification) {
+                    gPhysicalInterrupted = NO;
+                    gPhysicalWatchdogFailures = 0;
+                }];
 
     NSError *handlerError = nil;
     BOOL handlerInstalled = [[AVAudioApplication sharedInstance]
         setInputMuteStateChangeHandler:^BOOL(BOOL inputShouldBeMuted) {
-            return miPhysicalWriteMuted(inputShouldBeMuted, @"system-request");
+            MIPhysicalOrigin origin = atomic_load(&gPhysicalOrigin);
+            if (origin == MIPhysicalAppSync) {
+                BOOL actual = NO;
+                return miLiveBluetoothInputForUID(gPhysicalUID) == gPhysicalDevice
+                    && miPhysicalReadMuted(gPhysicalDevice, &actual) && actual == inputShouldBeMuted;
+            }
+            return miPhysicalWriteMuted(inputShouldBeMuted,
+                origin == MIPhysicalManualRequest ? @"local-manual" : @"system-request");
         } error:&handlerError];
     if (!handlerInstalled) {
         miPhysicalFinish(NO, handlerError.localizedDescription ?: @"macOS rejected the input mute handler.");
@@ -1130,7 +1162,7 @@ static int miVoicePhysicalMain(void) {
                     BOOL muted = state.boolValue;
                     dispatch_async(gPhysicalLogQueue, ^{
                         @synchronized (gPhysicalLock) {
-                            emitLine([NSString stringWithFormat:@"EVENT|source=physical-confirmation|action=%@|muted=%d",
+                            emitLine([NSString stringWithFormat:@"EVENT|source=application-state|action=%@|application=%d",
                                 muted ? @"mute" : @"unmute", muted ? 1 : 0]);
                         }
                     });
@@ -1145,7 +1177,7 @@ static int miVoicePhysicalMain(void) {
     }
     gPhysicalOriginalMuted = currentMuted;
     NSError *syncError = nil;
-    if (![[AVAudioApplication sharedInstance] setInputMuted:gPhysicalOriginalMuted error:&syncError]) {
+    if (!miPhysicalSetApplicationMute(gPhysicalOriginalMuted, MIPhysicalAppSync, &syncError)) {
         miPhysicalFinish(NO, syncError.localizedDescription ?: @"Could not synchronize the initial application mute state.");
         return 1;
     }
@@ -1167,6 +1199,18 @@ static int miVoicePhysicalMain(void) {
             || miLiveBluetoothInputForUID(gPhysicalUID) != gPhysicalDevice;
         if (!unhealthy) {
             gPhysicalWatchdogFailures = 0;
+            BOOL hardwareMuted = NO;
+            @synchronized(gPhysicalLock) {
+                if (!miPhysicalReadMuted(gPhysicalDevice, &hardwareMuted)) return;
+                BOOL last = gPhysicalChangedMute ? gPhysicalLastWrittenMuted : gPhysicalOriginalMuted;
+                if (hardwareMuted == last) return;
+                // Another app took ownership. Preserve its choice when stopping.
+                gPhysicalOriginalMuted = hardwareMuted;
+                gPhysicalChangedMute = NO;
+                emitLine([NSString stringWithFormat:@"STATUS|physical|source=external|muted=%d", hardwareMuted ? 1 : 0]);
+            }
+            if (!miPhysicalSetApplicationMute(hardwareMuted, MIPhysicalAppSync, NULL))
+                miPhysicalFinish(NO, @"The hardware mute state changed and could not be synchronized.");
             return;
         }
         if (++gPhysicalWatchdogFailures < 2) return;
@@ -1188,10 +1232,13 @@ static int miVoicePhysicalMain(void) {
                 if ([command isEqual:@"MUTE"]) miPhysicalRequestMuted(YES);
                 else if ([command isEqual:@"UNMUTE"]) miPhysicalRequestMuted(NO);
                 else if ([command isEqual:@"STOP"]) miPhysicalFinish(YES, nil);
+                else if ([command isEqual:@"QUIT"]) miPhysicalFinish(NO, nil);
             });
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            miPhysicalFinish(YES, nil);
+            // Only explicit STOP authorizes restoring the original mute. If the
+            // parent crashed, never reopen a microphone the user just muted.
+            miPhysicalFinish(NO, nil);
         });
     });
     CFRunLoopRun();
@@ -1306,8 +1353,11 @@ static NSString *muteStateName(BOOL confirmed, BOOL muted) {
 }
 
 static NSTimeInterval const MIPhysicalPollInterval = 1.0;
+static NSString *const MIPhysicalPreference = @"MachiyaAirPodsMute";
 
 @interface MIVoiceManager : NSObject
+@property(nonatomic, readonly) NSUserDefaults *preferences;
+@property(nonatomic) BOOL resumeOnLaunch;
 @property(nonatomic) MIVoiceState state;
 @property(nonatomic) MIVoiceMode mode;
 @property(nonatomic) BOOL muted;
@@ -1340,7 +1390,8 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
 @end
 
 @interface MIVoiceManager ()
-- (void)armPhysical;
+- (instancetype)initWithPreferences:(NSUserDefaults *)preferences;
+- (void)armPhysicalResumingOnLaunch:(BOOL)resume;
 - (void)pollPhysical;
 - (void)launchPhysicalHelper;
 - (void)recoverPhysicalHelperWithFault:(NSString *)fault;
@@ -1350,15 +1401,39 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
 
 @implementation MIVoiceManager
 
-- (instancetype)init {
+- (instancetype)initWithPreferences:(NSUserDefaults *)preferences {
     if ((self = [super init])) {
+        _preferences = preferences;
         _state = MIVoiceStopped;
         _mode = MIVoiceModePhysical;
         _events = [NSMutableArray array];
         _outputBuffer = [NSMutableString string];
         _errorBuffer = [NSMutableString string];
+        NSDictionary *choice = [preferences dictionaryForKey:MIPhysicalPreference];
+        NSString *uid = choice[@"uid"];
+        NSString *name = choice[@"name"];
+        if ([uid isKindOfClass:NSString.class] && uid.length
+                && [name isKindOfClass:NSString.class] && name.length) {
+            _selectedInputUID = [uid copy];
+            _selectedInputName = [name copy];
+            _resumeOnLaunch = choice[@"resume"] == (__bridge id)kCFBooleanTrue;
+        }
     }
     return self;
+}
+
+- (void)saveInput {
+    if (!_selectedInputUID.length || !_selectedInputName.length) return;
+    [_preferences setObject:@{@"uid": _selectedInputUID, @"name": _selectedInputName,
+                              @"resume": (_resumeOnLaunch && _state == MIVoiceActive) ? @YES : @NO}
+                     forKey:MIPhysicalPreference];
+}
+
+- (void)selectInput:(NSDictionary<NSString *, NSString *> *)device {
+    _selectedInputUID = [device[@"id"] copy];
+    _selectedInputName = [device[@"name"] copy];
+    _resumeOnLaunch = NO;
+    [self saveInput];
 }
 
 - (void)addEvent:(NSString *)event {
@@ -1396,21 +1471,24 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
     }
 }
 
-- (void)armPhysical {
+- (void)armPhysicalResumingOnLaunch:(BOOL)resume {
     if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [self armPhysical]; });
+        dispatch_async(dispatch_get_main_queue(), ^{ [self armPhysicalResumingOnLaunch:resume]; });
         return;
     }
+    if (!_selectedInputUID.length) [self chooseDeviceForInput:YES];
     @synchronized(self) {
         if (_armed) {
-            [self addEvent:@"start ignored: AirPods Mute is already armed for the selected microphone"];
+            if (resume && !_resumeOnLaunch) {
+                _resumeOnLaunch = YES;
+                if (_state == MIVoiceActive) [self saveInput];
+                [self addEvent:@"resume on launch requested for the armed microphone"];
+            }
             return;
         }
-        if (!_selectedInputUID.length) {
-            [self addEvent:@"start rejected: no Bluetooth microphone was explicitly selected"];
-            dispatch_async(dispatch_get_main_queue(), ^{ [self showMessage:@"Choose a Bluetooth microphone first. Machiya will not substitute the default microphone." title:@"Voice Input"]; });
-            return;
-        }
+        if (!_selectedInputUID.length) return;
+        _resumeOnLaunch = resume;
+        if (!resume) [self saveInput];
         _mode = MIVoiceModePhysical;
         _armed = YES;
         _armedInputUID = [_selectedInputUID copy];
@@ -1444,7 +1522,7 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
         });
         _pollTimer = timer;
         dispatch_resume(timer);
-        [self addEvent:[NSString stringWithFormat:@"armed physical AirPods Mute for Bluetooth microphone %@ (%@); active until Stop or quit",
+        [self addEvent:[NSString stringWithFormat:@"armed physical AirPods Mute for Bluetooth microphone %@ (%@)",
             _armedInputName ?: @"selected microphone", _armedInputUID]];
     }
 }
@@ -1486,17 +1564,26 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
         control.retry_delay_ms = _retryDelay > 0 ? (uint64_t)(_retryDelay * 1000.0) : 0;
         MachiyaVoicePhysicalAction action = machiya_voice_physical_decide(&control);
         switch (action) {
-            case MACHIYA_VOICE_PHYSICAL_PERMANENT_FAILURE:
-            case MACHIYA_VOICE_PHYSICAL_WAIT_FOR_PERMISSION:
+            case MACHIYA_VOICE_PHYSICAL_REQUEST_PERMISSION:
                 _permissionWait = YES;
-                if (_state != MIVoiceWaitingForPermission) {
+                // The app owns the prompt. Only the armed timer can launch a helper,
+                // so a late answer after Stop has no effect on a cancelled session.
+                [AVAudioApplication requestRecordPermissionWithCompletionHandler:^(BOOL granted) {
+                    (void)granted;
+                }];
+                __attribute__((fallthrough));
+            case MACHIYA_VOICE_PHYSICAL_PERMANENT_FAILURE:
+            case MACHIYA_VOICE_PHYSICAL_WAIT_FOR_PERMISSION: {
+                NSString *message = permission == AVAudioApplicationRecordPermissionDenied
+                    ? @"Allow Machiya in System Settings → Privacy & Security → Microphone."
+                    : @"Waiting for the macOS microphone permission prompt.";
+                if (_state != MIVoiceWaitingForPermission || ![_lastError isEqualToString:message]) {
                     _state = MIVoiceWaitingForPermission;
-                    _lastError = permission == AVAudioApplicationRecordPermissionDenied
-                        ? @"Microphone permission is denied; AirPods Mute is waiting without retrying."
-                        : @"Microphone permission is still pending; AirPods Mute is waiting without retrying.";
+                    _lastError = message;
                     [self addEvent:_lastError];
                 }
                 break;
+            }
             case MACHIYA_VOICE_PHYSICAL_WAIT_FOR_UID:
                 if (_state != MIVoiceWaitingForDevice) {
                     _state = MIVoiceWaitingForDevice;
@@ -1526,13 +1613,12 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
     @synchronized(self) {
         if (!_armed || _task) return;
         AVAudioApplicationRecordPermission permission = AVAudioApplication.sharedInstance.recordPermission;
-        if (permission != AVAudioApplicationRecordPermissionGranted
-                && (permission == AVAudioApplicationRecordPermissionDenied || _permissionWait)) return;
+        if (permission != AVAudioApplicationRecordPermissionGranted) return;
         if (miLiveBluetoothInputForUID(_armedInputUID) == kAudioObjectUnknown) {
             _state = MIVoiceWaitingForDevice;
             return;
         }
-        if (_state == MIVoiceInputMuteUnavailable) _lastError = nil;
+        _lastError = nil;
         _state = MIVoiceStarting;
         _launchDate = [NSDate date];
         _nextRetryDate = nil;
@@ -1703,7 +1789,7 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
 
 - (void)startPhysical:(BOOL)physical {
     if (physical) {
-        [self armPhysical];
+        [self armPhysicalResumingOnLaunch:NO];
         return;
     }
     @synchronized(self) {
@@ -1838,8 +1924,8 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
             return;
         }
         if ([line isEqual:@"READY|physical=1"]) {
-            [self latchMutedFromLine:line];
             _state = MIVoiceActive;
+            if (_resumeOnLaunch) [self saveInput];
             _manualPending = NO;
             _lastError = nil;
             _retryAttempt = 0;
@@ -1883,8 +1969,13 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
             return;
         }
         if ([line hasPrefix:@"STATUS|physical-request|"] || [line hasPrefix:@"STATUS|physical|"]) {
-            [self latchMutedFromLine:line];
+            if ([line containsString:@"readback=0"]) _muteConfirmed = NO;
+            else [self latchMutedFromLine:line];
             if ([line hasPrefix:@"STATUS|physical-request|"]) _manualPending = NO;
+            [self addEvent:line];
+            return;
+        }
+        if ([line hasPrefix:@"EVENT|"] && _mode == MIVoiceModePhysical) {
             [self addEvent:line];
             return;
         }
@@ -1915,8 +2006,12 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
     }
 }
 
-- (void)stop {
+- (void)stopForQuit:(BOOL)quitting {
     @synchronized(self) {
+        if (!quitting && _resumeOnLaunch) {
+            _resumeOnLaunch = NO;
+            [self saveInput];
+        }
         if (_state == MIVoiceStopping) return;
         if (_state == MIVoiceStopped && !_armed && !_task) {
             _pollGeneration++;
@@ -1926,14 +2021,14 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
         }
         BOOL physical = _mode == MIVoiceModePhysical;
         NSString *targetUID = _armedInputUID.length ? _armedInputUID : _selectedInputUID;
-        BOOL allowRestore = NO;
+        BOOL liveHelper = NO;
         if (physical) {
             MachiyaVoicePhysicalState stopping = {0};
             stopping.armed = _armed;
             stopping.stop_requested = true;
             stopping.chosen_uid_present = miLiveBluetoothInputForUID(targetUID) != kAudioObjectUnknown;
             stopping.helper_running = _task.isRunning;
-            allowRestore = machiya_voice_physical_decide(&stopping) == MACHIYA_VOICE_PHYSICAL_STOP_WITH_RESTORE;
+            liveHelper = machiya_voice_physical_decide(&stopping) == MACHIYA_VOICE_PHYSICAL_STOP_WITH_RESTORE;
         }
         _armed = NO;
         _state = MIVoiceStopping;
@@ -1954,8 +2049,8 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
             : @"stop requested; helper output is stopped before the mute tap is removed"];
         if (_task && _task.isRunning) {
             if (physical) {
-                if (allowRestore) {
-                    NSData *data = [@"STOP\n" dataUsingEncoding:NSUTF8StringEncoding];
+                if (liveHelper) {
+                    NSData *data = [(quitting ? @"QUIT\n" : @"STOP\n") dataUsingEncoding:NSUTF8StringEncoding];
                     NSFileHandle *input = _inputPipe.fileHandleForWriting;
                     if (input) @try { [input writeData:data]; } @catch (__unused NSException *exception) {}
                     for (NSUInteger attempt = 0; attempt < 50 && _task.isRunning; attempt++)
@@ -2046,6 +2141,8 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
     NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 340, 28) pullsDown:NO];
     for (NSDictionary *device in devices) {
         [popup addItemWithTitle:[NSString stringWithFormat:@"%@ — %@", device[@"name"], device[@"id"]]];
+        if (forInput && [device[@"id"] isEqualToString:_selectedInputUID])
+            [popup selectItemAtIndex:popup.numberOfItems - 1];
     }
     alert.accessoryView = popup;
     if ([alert runModal] != NSAlertFirstButtonReturn) return;
@@ -2054,8 +2151,7 @@ static NSTimeInterval const MIPhysicalPollInterval = 1.0;
     @synchronized(self) {
         if (![self selectionsAreLocked]) {
             if (forInput) {
-                _selectedInputUID = chosen[@"id"];
-                _selectedInputName = chosen[@"name"];
+                [self selectInput:chosen];
             } else {
                 _selectedOutputUID = chosen[@"id"];
                 _selectedOutputName = chosen[@"name"];
@@ -2085,20 +2181,34 @@ static MIVoiceManager *gManager;
 
 static void ensureManager(void) {
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ gManager = [[MIVoiceManager alloc] init]; });
+    dispatch_once(&once, ^{
+        gManager = [[MIVoiceManager alloc] initWithPreferences:NSUserDefaults.standardUserDefaults];
+    });
+}
+
+void mi_voice_resume_if_enabled(void) {
+    ensureManager();
+    // Never open a permission prompt during startup, including after a privacy reset.
+    if (!gManager.resumeOnLaunch) return;
+    if (AVAudioApplication.sharedInstance.recordPermission == AVAudioApplicationRecordPermissionGranted) {
+        [gManager armPhysicalResumingOnLaunch:YES];
+    } else {
+        gManager.lastError = @"Start AirPods Mute to check microphone permission.";
+    }
 }
 
 void mi_voice_select_input(void) { ensureManager(); [gManager chooseDeviceForInput:YES]; }
 void mi_voice_select_output(void) { ensureManager(); [gManager chooseDeviceForInput:NO]; }
 void mi_voice_start_physical(void) { ensureManager(); [gManager startPhysical:YES]; }
+void mi_voice_start_and_resume(void) { ensureManager(); [gManager armPhysicalResumingOnLaunch:YES]; }
 void mi_voice_start_virtual(void) { ensureManager(); [gManager startPhysical:NO]; }
-void mi_voice_stop(void) { ensureManager(); [gManager stop]; }
+void mi_voice_stop(void) { ensureManager(); [gManager stopForQuit:NO]; }
 void mi_voice_mute(void) { ensureManager(); [gManager sendManualMuted:YES]; }
 void mi_voice_unmute(void) { ensureManager(); [gManager sendManualMuted:NO]; }
 
 void mi_voice_shutdown(void) {
     ensureManager();
-    [gManager stop];
+    [gManager stopForQuit:YES];
 }
 
 static char *copyString(NSString *value) {
@@ -2114,6 +2224,8 @@ char *mi_voice_status(void) {
         NSString *output = gManager.selectedOutputName.length ? gManager.selectedOutputName : @"no carrier output selected";
         NSString *mute = muteStateName(gManager.state == MIVoiceActive && gManager.muteConfirmed, gManager.muted);
         NSString *state = stateName(gManager.state);
+        if (physical && gManager.resumeOnLaunch)
+            state = [state stringByAppendingString:@" · resume on launch"];
         if (gManager.manualPending) state = [state stringByAppendingString:@" (manual request pending)"];
         if (gManager.lastError.length && gManager.state != MIVoiceActive)
             state = [state stringByAppendingFormat:@" · %@", gManager.lastError];
@@ -2139,8 +2251,8 @@ char *mi_voice_diagnostics(void) {
             [text appendString:@"\nSafety:\n"
                 @"- Physical mode mutes only the selected Bluetooth microphone's input endpoint. It checks the stable UID before every write and reads the hardware value back.\n"
                 @"- A temporary capture session on the explicitly selected UID discards samples and never records, saves, or sends audio.\n"
-                @"- The AVAudioApplication mute handler mirrors the requested state to the selected hardware input and the notification confirms it. No virtual input or playback path is created.\n"
-                @"- The original hardware mute state is restored on STOP or stdin EOF only while the selected UID still identifies that device.\n"
+                @"- Only CoreAudio readback confirms hardware mute. App notifications describe the application state. No virtual input or playback path is created.\n"
+                @"- Stop can restore the previous state of the selected microphone. Quitting or disconnecting leaves mute untouched.\n"
                 @"- Audio stays in memory; nothing is recorded, saved, or sent over the network.\n\n"];
         } else {
             [text appendString:@"\nSafety:\n"
